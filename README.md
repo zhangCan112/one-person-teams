@@ -56,6 +56,6 @@ scripts/host.ts   UI 托管进程：静态文件 + 转发 /api、事件流与终
 docs/             ADR 与计划
 ```
 
-`plugins/` 下每个目录是一个插件，登记在根目录 `opencode.jsonc` 的 `plugins` 里，只在这个仓库的会话里生效。目前有 `plugins/glm-quota-wakeup`（智谱额度耗尽后按重置时间自动唤醒会话）；每个插件目录里有说明和选项。
+`plugins/` 下每个目录是一个插件，用绝对路径登记在全局配置 `~/.config/opencode/opencode.jsonc` 的 `plugins` 里，所以对所有项目的会话生效，仓库里改了代码就全局生效。目前有 `plugins/glm-quota-wakeup`（智谱额度耗尽后按重置时间自动唤醒会话）；每个插件目录里有说明和选项。
 
 官方 API 客户端等 `@opencode/*` 包的版本只写在根 `package.json` 的 `catalog` 里（`@opencode/client` 等均为 2.4.5）。升级：先升级全局 OpenCode，再把这些版本改到同一版本，然后 `bun install && bun test`。

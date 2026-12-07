@@ -16,9 +16,17 @@
 
 任务在自有 Web UI 的自动化任务页面里可见，名字以 `[额度唤醒]` 开头。
 
+## 安装
+
+插件用绝对路径登记在全局配置 `~/.config/opencode/opencode.jsonc` 里，对所有项目的会话生效：
+
+```jsonc
+"plugins": [{ "package": "E:\\one-person-teams\\plugins\\glm-quota-wakeup" }]
+```
+
 ## 选项
 
-写在 `opencode.jsonc` 里插件条目的 `options` 中，都不写也能工作。
+写在全局配置里这个插件条目的 `options` 中，都不写也能工作。
 
 | 选项 | 默认 | 说明 |
 | --- | --- | --- |
