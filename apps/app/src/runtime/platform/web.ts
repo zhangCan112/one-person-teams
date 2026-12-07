@@ -61,6 +61,10 @@ function getCurrentServerUrl() {
   if (import.meta.env.VITE_OPENCODE_SERVER_MODE === "none") return undefined
 
   if (import.meta.env.DEV) {
+    // The dev server forwards `/api` to the OpenCode server (see vite.config.ts), so it is the server URL.
+    // VITE_OPENCODE_SERVER_DIRECT talks to a server directly instead, as upstream's `bun dev serve` setup does.
+    if (import.meta.env.VITE_OPENCODE_SERVER_DIRECT !== "true") return location.origin + basePath
+
     const loopback =
       location.hostname === "localhost" || location.hostname === "[::1]" || location.hostname.startsWith("127.")
 

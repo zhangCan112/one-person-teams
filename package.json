@@ -1,6 +1,87 @@
 {
+  "$schema": "https://json.schemastore.org/package.json",
   "name": "one-person-teams",
   "private": true,
+  "type": "module",
   "packageManager": "bun@1.4.4",
-  "workspaces": ["apps/*"]
+  "scripts": {
+    "dev": "bun scripts/dev.ts",
+    "build": "bun run --cwd apps/app build",
+    "start": "bun run build && bun run host",
+    "host": "bun scripts/host.ts",
+    "typecheck": "bun run --cwd apps/app typecheck:tsc && bun run --cwd apps/ui typecheck:tsc && bun run --cwd apps/session-ui typecheck:tsc && bun run --cwd apps/gui-plugins typecheck:tsc && bun run --cwd apps/plugin typecheck:tsc && bun run --cwd apps/patchmark typecheck",
+    "test": "bun run --cwd apps/app test:unit && bun run --cwd apps/app test:browser && bun run --cwd apps/ui test && bun run --cwd apps/session-ui test && bun run --cwd apps/gui-plugins test && bun run --cwd apps/plugin test && bun run --cwd apps/patchmark test"
+  },
+  "workspaces": {
+    "packages": ["apps/*"],
+    "catalog": {
+      "prettier": "3.6.2",
+      "@corvu/drawer": "0.2.4",
+      "@effect/platform-node": "4.1.0",
+      "@hona/strobe": "0.44.1",
+      "@kobalte/core": "0.13.13",
+      "@lydell/node-pty": "1.2.0-beta.12",
+      "@opencode/ai": "2.4.5",
+      "@opencode/client": "2.4.5",
+      "@opencode/plugin": "2.4.5",
+      "@opencode/plugin-browser": "2.4.5",
+      "@opencode/protocol": "2.4.5",
+      "@opencode/schema": "2.4.5",
+      "@opencode/theme": "2.4.5",
+      "@opencode/util": "2.4.5",
+      "@opentui/core": "0.9.13",
+      "@opentui/keymap": "0.9.13",
+      "@opentui/solid": "0.9.13",
+      "@pierre/diffs": "1.6.1",
+      "@pierre/highlights": "0.2.0",
+      "@playwright/test": "1.60.0",
+      "@sentry/solid": "10.71.0",
+      "@sentry/vite-plugin": "5.4.0",
+      "@solidjs/meta": "0.29.4",
+      "@solidjs/router": "1.0.0",
+      "@solid-primitives/event-listener": "2.4.6",
+      "@solid-primitives/media": "2.3.6",
+      "@solid-primitives/resize-observer": "2.2.0",
+      "@solid-primitives/storage": "4.4.0",
+      "@tanstack/solid-virtual": "3.13.37",
+      "@tsconfig/bun": "1.0.9",
+      "@tsconfig/node22": "22.0.2",
+      "@types/bun": "1.4.3",
+      "@types/node": "24.12.2",
+      "@typescript/native": "npm:typescript@7.1.0-beta",
+      "diff": "8.0.4",
+      "effect": "4.1.0",
+      "fuzzysort": "3.1.0",
+      "marked": "18.0.11",
+      "solid-js": "1.9.17",
+      "solid-list": "0.3.0",
+      "solid-sonner": "0.3.1",
+      "tailwindcss": "4.1.11",
+      "typescript": "npm:@typescript/typescript6@6.0.2",
+      "vite": "7.3.7",
+      "vite-plugin-solid": "2.11.10"
+    }
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.1",
+    "prettier": "catalog:",
+    "ws": "8.18.3"
+  },
+  "trustedDependencies": ["electron"],
+  "overrides": {
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "bun-types": "1.4.4",
+    "effect": "catalog:",
+    "solid-js": "catalog:"
+  },
+  "patchedDependencies": {
+    "@corvu/drawer@0.2.4": "patches/@corvu%2Fdrawer@0.2.4.patch",
+    "@dnd-kit/dom@0.5.0": "patches/@dnd-kit%2Fdom@0.5.0.patch",
+    "@kobalte/core@0.13.13": "patches/@kobalte%2Fcore@0.13.13.patch",
+    "@pierre/trees@1.0.0-beta.6": "patches/@pierre%2Ftrees@1.0.0-beta.6.patch",
+    "@tanstack/virtual-core@3.17.8": "patches/@tanstack%2Fvirtual-core@3.17.8.patch",
+    "solid-js@1.9.17": "patches/solid-js@1.9.17.patch",
+    "vite@8.2.4": "patches/vite@8.2.4.patch"
+  }
 }

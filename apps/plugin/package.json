@@ -42,15 +42,15 @@
   ],
   "dependencies": {
     "@ai-sdk/provider": "3.0.19",
-    "@opencode/ai": "workspace:*",
-    "@opencode/client": "workspace:*",
-    "@opencode/protocol": "workspace:*",
-    "@opencode/schema": "workspace:*",
-    "@opencode/util": "workspace:*",
+    "@opencode/ai": "catalog:",
+    "@opencode/client": "catalog:",
+    "@opencode/protocol": "catalog:",
+    "@opencode/schema": "catalog:",
+    "@opencode/util": "catalog:",
     "effect": "catalog:"
   },
   "peerDependencies": {
-    "@opencode/theme": "workspace:*",
+    "@opencode/theme": "catalog:",
     "@opentui/core": ">=0.8.0",
     "@opentui/solid": ">=0.8.0",
     "electron": "*",
@@ -82,7 +82,7 @@
     }
   },
   "devDependencies": {
-    "@opencode/theme": "workspace:*",
+    "@opencode/theme": "catalog:",
     "@opentui/core": "catalog:",
     "@opentui/solid": "catalog:",
     "@tsconfig/bun": "catalog:",

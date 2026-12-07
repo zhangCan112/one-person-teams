@@ -1,0 +1,160 @@
+// UI 托管进程：把构建出来的自有 Web UI 提供给浏览器，并把 OpenCode 的 API 请求转交给本机的官方托管服务。
+//
+//   bun run host            只启动托管进程（需要先 `bun run build`）
+//   bun start               先构建，再启动托管进程
+//
+// 环境变量：
+//   OPENCODE_SERVER_URL   官方托管服务的地址；不设时用 `opencode service status` 查
+//   UI_PORT               托管进程监听的端口，默认 5173
+//   UI_OPEN               设为 0 时不自动打开浏览器
+//
+// 它只通过官方公开的 HTTP API 和托管服务对话，不读官方的状态文件，也不替用户启停托管服务。
+
+import { existsSync, readFileSync } from "node:fs"
+import WebSocket from "ws"
+import { managedServiceUrl } from "./service-url"
+
+const hostname = "127.0.0.1"
+const port = Number(process.env.UI_PORT ?? 5173)
+const target = managedServiceUrl()
+const dist = new URL("../apps/app/dist/", import.meta.url)
+
+// 路径以这些前缀开头的请求属于官方 Server，其余都是 Web UI 自己的文件。
+const forwarded = ["/api", "/auth"]
+// 属于 Web UI 但不能回落到 index.html 的路径。
+const notFound = ["/_assets", "/icons"]
+
+const packageJson = JSON.parse(readFileSync(new URL("../apps/app/package.json", import.meta.url), "utf8")) as {
+  version: string
+}
+
+const isForwarded = (path: string) => forwarded.some((prefix) => path === prefix || path.startsWith(prefix + "/"))
+
+interface Sockets {
+  path: string
+  search: string
+  upstream?: WebSocket
+}
+
+if (!existsSync(new URL("index.html", dist))) {
+  console.error(`没有找到构建产物：${dist.pathname}。先执行 bun run build。`)
+  process.exit(1)
+}
+
+// 托管服务没在跑时只提示，不替用户启动。带密码的接口在这里一律返回 401，所以任何 HTTP 响应都算"在跑"。
+const reachable = await fetch(target + "/api/info")
+  .then((response) => response.status)
+  .catch((error) => {
+    console.error(`连不上官方托管服务 ${target}（${error.code ?? error.message}）。`)
+    console.error("请先启动它：opencode service start")
+    process.exit(1)
+  })
+
+console.log(`官方托管服务 ${target} 在运行（/api/info -> ${reachable}）`)
+
+// 版本提示：UI 托管进程没有密码，拿不到版本，所以只观察浏览器成功取回的那一次 /api/info。
+let versionChecked = false
+async function noteVersion(response: Response) {
+  if (versionChecked || response.status !== 200) return
+  versionChecked = true
+  const version = (await response.clone().json().catch(() => undefined))?.version
+  if (typeof version !== "string") return
+  if (version === packageJson.version) console.log(`托管服务版本 v${version}，与 Web UI 期望的一致。`)
+  else console.warn(`托管服务是 v${version}，Web UI 是对着 v${packageJson.version} 写的。用起来有问题时，先升级全局 OpenCode 或调整仓库里的版本。`)
+}
+
+const hopByHop = ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"]
+
+async function forward(request: Request, url: URL) {
+  const headers = new Headers(request.headers)
+  headers.delete("host")
+  // 让官方 Server 把这次请求看成同源：浏览器里的来源是本进程，和托管服务不同端口。
+  if (headers.has("origin")) headers.set("origin", target)
+  if (headers.has("referer")) headers.set("referer", target + url.pathname + url.search)
+  // 本进程原样转发响应体，所以不要压缩，免得解压后和头不一致。
+  headers.delete("accept-encoding")
+
+  const upstream = await fetch(target + url.pathname + url.search, {
+    method: request.method,
+    headers,
+    body: request.body ?? undefined,
+    // SAFETY: Bun 接受流式请求体，`duplex` 只是 TS 类型要求。
+    duplex: "half",
+    signal: request.signal,
+    // SAFETY: 重定向由浏览器处理，这里原样透传。
+    redirect: "manual",
+  } as RequestInit)
+
+  if (url.pathname === "/api/info") await noteVersion(upstream)
+
+  const responseHeaders = new Headers(upstream.headers)
+  for (const name of [...hopByHop, "content-encoding", "content-length"]) responseHeaders.delete(name)
+  return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders })
+}
+
+function serveFile(path: string) {
+  const file = Bun.file(new URL("./" + path, dist))
+  return new Response(file, { headers: { "cache-control": "no-cache" } })
+}
+
+function asset(path: string) {
+  const safe = path.replace(/\\/g, "/")
+  // 不允许逃出 dist 目录。
+  if (safe.includes("..") || safe.includes("\0")) return new Response("Not Found", { status: 404 })
+  if (safe === "/" || safe === "") return serveFile("index.html")
+  if (existsSync(new URL("./" + safe, dist))) return serveFile(safe)
+  // 单页应用的路由没有后缀，回落到 index.html；带后缀的找不到就是 404。
+  if (!notFound.some((prefix) => safe.startsWith(prefix)) && !/\.[a-z0-9]+$/i.test(safe)) return serveFile("index.html")
+  return new Response("Not Found", { status: 404 })
+}
+
+const server = Bun.serve({
+  hostname,
+  port,
+  idleTimeout: 0,
+  fetch(request, server) {
+    const url = new URL(request.url)
+    const path = url.pathname
+
+    if (isForwarded(path)) {
+      // 终端走 WebSocket（/api/experimental/persistent-pty/:id/connect），在 open 里接到托管服务。
+      if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+        if (server.upgrade(request, { data: { path, search: url.search } satisfies Sockets })) return
+      }
+      return forward(request, url)
+    }
+
+    if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method Not Allowed", { status: 405 })
+    return asset(path)
+  },
+  websocket: {
+    // 每个浏览器连接配一个到托管服务的上游连接，两个方向原样转发。
+    open(ws) {
+      const data = ws.data as Sockets
+      const upstream = new WebSocket(target.replace(/^http/, "ws") + data.path + data.search, { headers: { origin: target } })
+      data.upstream = upstream
+
+      upstream.on("message", (data, isBinary) => {
+        if (ws.readyState === 1) ws.send(data as Buffer, isBinary)
+      })
+      upstream.on("close", (code, reason) => ws.close(code, reason.toString()))
+      upstream.on("error", () => ws.close(1011, "upstream error"))
+    },
+    message(ws, data) {
+      const upstream = (ws.data as Sockets).upstream
+      if (upstream?.readyState === 1) upstream.send(data as Buffer)
+    },
+    close(ws) {
+      const upstream = (ws.data as Sockets).upstream
+      if (upstream && upstream.readyState <= 1) upstream.close(1000, "client closed")
+    },
+  },
+})
+
+const origin = `http://${hostname}:${server.port}`
+console.log(`自有 Web UI：${origin}  （Ctrl+C 停止）`)
+
+if (process.env.UI_OPEN !== "0") {
+  const command = process.platform === "win32" ? ["cmd", "/c", "start", "", origin] : process.platform === "darwin" ? ["open", origin] : ["xdg-open", origin]
+  Bun.spawn(command, { stdout: "ignore", stderr: "ignore" })
+}
