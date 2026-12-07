@@ -6,7 +6,6 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { Persistence } from "@/runtime/persistence/schema"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { usePlatform } from "@/runtime/platform/platform"
-import { ServerConnection, useServers } from "@/runtime/server/registry"
 import { useGlobal } from "@/runtime/server/runtime"
 import { FIRST_TIP_DELAY_MS, selectTip, TIP_INTERVAL_MS, type Tip } from "./queue"
 
@@ -22,18 +21,10 @@ const History = Persistence.struct({
 
 export function createTipToasts() {
   const global = useGlobal()
-  const servers = useServers()
   const language = useLanguage()
   const platform = usePlatform()
   const touch = createMediaQuery("(hover: none)")
 
-  const server = createMemo(() => {
-    const conn = servers.visible.find(servers.current) ?? servers.visible[0]
-
-    return conn && global.serverCtx(ServerConnection.key(conn))
-  })
-
-  const location = () => server()?.data.location
   const [awake, setAwake] = createSignal(false)
   const [hexInstalled, setHexInstalled] = createSignal<boolean>()
 
@@ -45,33 +36,8 @@ export function createTipToasts() {
   }, STARTUP_DELAY)
 
   onCleanup(() => clearTimeout(startup))
-  createEffect(() => {
-    const ctx = server()
-
-    if (!awake() || ctx?.sdk.connection.status() !== "connected") return
-    const location = ctx.data.location
-    void location
-      .syncInfo()
-      .then(() => location.mcp.server.sync())
-      .catch(() => undefined)
-  })
 
   const tips: Tip[] = [
-    {
-      id: "browse",
-      title: "tips.browse.title",
-      description: "tips.browse.description",
-      when: () =>
-        !location()
-          ?.mcp.server.list()
-          ?.some((item) => item.name === "browse"),
-      action: {
-        label: "tips.browse.install",
-        run: () => platform.openExternal(
-            "https://chromewebstore.google.com/detail/mfnicocicmmlkpjnaffgihfjhdgjkdjg?utm_source=opencode-desktop&utm_campaign=tip-browse",
-          ),
-      },
-    },
     {
       id: "hex",
       title: "tips.hex.title",
@@ -101,7 +67,7 @@ export function createTipToasts() {
   const [tick, setTick] = createSignal(0)
 
   const selected = createMemo(() => {
-    if (!awake() || !loaded() || !location()?.mcp.server.list()) return
+    if (!awake() || !loaded()) return
     tick()
     const now = Date.now()
 

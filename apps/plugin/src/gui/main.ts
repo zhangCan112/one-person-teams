@@ -1,4 +1,3 @@
-import type { BrowserWindow, NativeImage, WebContentsView } from "electron"
 import type { Schema } from "effect"
 import {
   Registry,
@@ -15,6 +14,18 @@ import {
 export * from "./core.js"
 
 export * as Plugin from "./plugin.js"
+
+// The parts of Electron the main SDK names, by shape rather than by package, so the SDK installs without Electron.
+// Each is the subset of the Electron value of the same name that this file reads; a desktop host passes the real ones.
+
+/** A native window, as Electron's `BrowserWindow`. Read by its id. */
+type BrowserWindow = { readonly id: number }
+
+/** An image, as Electron's `NativeImage`; opaque to the SDK. */
+type NativeImage = object
+
+/** A page placed in a window's layout, as Electron's `WebContentsView`; opaque to the SDK. */
+type WebContentsView = object
 
 /** The app's main windows. */
 export interface Windows {
