@@ -11,11 +11,12 @@ import { PluginCommands } from "./commands"
 import { PluginStyles, PluginThemes } from "./render"
 import { PluginServersProvider } from "./servers"
 import { PluginServerEndpoints } from "./server-shell"
+import { WebPluginBridgeSource } from "./web-bridge"
 import { createContext, useContext } from "solid-js"
 
 const HostApisContext = createContext<HostApis>()
 
-// Desktop only: a window loads the plugin GUIs main sends.
+// Desktop: a window loads the plugin GUIs main sends. Web: the ones the web bridge reads from the built-in server.
 const PluginsContext = createContext<{
   bridge: Bridge
   set: (plugins: readonly PluginGui[], reserved: readonly string[]) => void
@@ -52,9 +53,9 @@ export function PluginRoot(props: ParentProps) {
 
   const localBuiltins = builtins.filter((definition) => runsOn(definition, os))
 
-  // The GUIs of the plugins on the app's own server, as main sends them, and the plugins whose GUI cannot load because a
-  // built-in claims the id, which Extensions › Plugins shows. Settled once the loader first publishes, even empty after
-  // a failure. The web runs built-ins only.
+  // The GUIs of the plugins on the app's own server, as the bridge sends them, and the plugins whose GUI cannot load
+  // because a built-in claims the id, which Extensions › Plugins shows. Settled once the loader first publishes, even
+  // empty after a failure. Without a bridge (the web build before it had one) only built-ins run.
   const [loaded, setLoaded] = createSignal<{
     settled: boolean
     plugins: readonly PluginGui[]
@@ -121,6 +122,7 @@ export function PluginAttachment(props: ParentProps) {
     <PluginAttachmentProvider value={attachment}>
       <PluginCommands />
       <PluginServerEndpoints />
+      <WebPluginBridgeSource />
       <Show when={plugins}>{(value) => <PluginGuiLoader bridge={value().bridge} onChange={value().set} />}</Show>
       <Show when={host.ready()}>
         <MountedInterface attach={attachment.attach} />

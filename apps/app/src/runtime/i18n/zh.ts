@@ -1287,6 +1287,8 @@ export const dict = {
   "settings.plugins.part.tui": "TUI",
   "settings.plugins.parts.note":
     '开关只会关闭插件的桌面界面部分。要关闭其服务器部分，请在全局 opencode.json 的 plugins 中添加 "-<id>"；要关闭其 TUI 部分，请在 cli.json 的 plugins 中添加 "-" 加其 TUI 插件 ID。',
+  "settings.plugins.config.note":
+    '网页版没有插件开关。要关闭插件的服务器部分，请在全局 opencode.json 的 plugins 中添加 "-<id>"；要关闭其 TUI 部分，请在 cli.json 的 plugins 中添加 "-" 加其 TUI 插件 ID。',
   "settings.about.copyVersionFailed": "复制版本号失败",
   "settings.about.notices.title": "第三方声明",
   "settings.about.notices.description": "OpenCode 包含以下开源软件。",

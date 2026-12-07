@@ -1,4 +1,5 @@
 import { createBrowserDraftStore } from "@/runtime/persistence/drafts"
+import { createWebPluginBridge } from "@/runtime/plugin/web-bridge"
 import { basePath } from "./base-path"
 import type { Platform } from "./platform"
 
@@ -18,6 +19,8 @@ export function createWebPlatform(version: string) {
     },
     draftStore: createBrowserDraftStore(),
     version,
+    // The web's plugin bridge reads the built-in server's plugins through its public API (ADR 0002).
+    plugins: createWebPluginBridge(),
     openExternal(value) {
       if (!URL.canParse(value)) return
       const url = new URL(value)

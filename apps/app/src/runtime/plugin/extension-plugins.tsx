@@ -15,6 +15,7 @@ import "@/settings/settings.css"
 import { builtins } from "./builtins"
 import { usePluginHost } from "./host"
 import { useReservedPlugins } from "./root"
+import { isWebPluginBridge } from "./web-bridge"
 
 /** Update controls for the listed plugins' packages; without them the rows offer no update. */
 export type ExtensionPluginUpdates = {
@@ -210,8 +211,14 @@ function OwnServerPlugins(props: { plugins: readonly PluginInfo[]; updates?: Ext
                 {language.t("settings.plugins.reload")}
               </Button>
               {/* A built-in always runs; it keeps the switch's width, so every Reload lines up. */}
+              {/* The web bridge cannot switch a plugin: the server's public API has no enable or disable. */}
               <Show when={!input.builtin} fallback={<span class="w-6 shrink-0" aria-hidden="true" />}>
-                <Switch hideLabel checked={itemOf(id(), part)?.enabled ?? true} onChange={(next) => toggle(id(), next)}>
+                <Switch
+                  hideLabel
+                  disabled={isWebPluginBridge(bridge)}
+                  checked={itemOf(id(), part)?.enabled ?? true}
+                  onChange={(next) => toggle(id(), next)}
+                >
                   {id()}
                 </Switch>
               </Show>
@@ -230,7 +237,9 @@ function OwnServerPlugins(props: { plugins: readonly PluginInfo[]; updates?: Ext
         <For each={failedBuiltins()}>{(id) => row({ id, name: id, builtin: true })}</For>
       </SettingsList>
       <Show when={host.installed().some((item) => !item.builtin)}>
-        <p class="text-11-regular text-v2-text-text-muted">{language.t("settings.plugins.parts.note")}</p>
+        <p class="text-11-regular text-v2-text-text-muted">
+          {language.t(isWebPluginBridge(bridge) ? "settings.plugins.config.note" : "settings.plugins.parts.note")}
+        </p>
       </Show>
     </>
   )
