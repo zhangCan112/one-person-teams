@@ -8,7 +8,10 @@
     "dev": "bun scripts/dev.ts",
     "build": "bun scripts/build.ts",
     "start": "bun run build && bun run host",
+    "start:lan": "bun run build && bun run host --lan",
     "host": "bun scripts/host.ts",
+    "host:lan": "bun scripts/host.ts --lan",
+    "dev:lan": "bun scripts/dev.ts --lan",
     "typecheck": "bun run --cwd apps/app typecheck:tsc && bun run --cwd apps/ui typecheck:tsc && bun run --cwd apps/session-ui typecheck:tsc && bun run --cwd apps/gui-plugins typecheck:tsc && bun run --cwd apps/plugin typecheck:tsc && bun run --cwd apps/patchmark typecheck",
     "test": "bun run --cwd apps/app test:unit && bun run --cwd apps/app test:browser && bun run --cwd apps/ui test && bun run --cwd apps/session-ui test && bun run --cwd apps/gui-plugins test && bun run --cwd apps/plugin test && bun run --cwd apps/patchmark test"
   },
@@ -58,6 +61,7 @@
     }
   },
   "devDependencies": {
+    "@opencode/util": "catalog:",
     "@types/ws": "8.18.1",
     "prettier": "catalog:",
     "ws": "8.18.3"

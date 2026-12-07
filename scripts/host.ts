@@ -3,19 +3,23 @@
 //   bun run build           先查出官方托管服务的地址，再构建（scripts/build.ts）
 //   bun run host            只启动托管进程（需要先 `bun run build`）
 //   bun start               先构建，再启动托管进程
+//   bun start:lan           同上，但监听局域网（0.0.0.0）
 //
 // 环境变量：
 //   OPENCODE_SERVER_URL   官方托管服务的地址；不设时用 `opencode service status` 查
 //   UI_PORT               托管进程监听的端口，默认 5173
 //   UI_OPEN               设为 0 时不自动打开浏览器
+//   UI_HOST               监听的地址，默认 127.0.0.1（只有本机）；设为 0.0.0.0 时局域网里的设备也能访问，没有密码
 //
 // 它只通过官方公开的 HTTP API 和托管服务对话，不读官方的状态文件，也不替用户启停托管服务。
 
 import { existsSync, readFileSync } from "node:fs"
 import WebSocket from "ws"
+import { isLoopback, lanAddresses, lanArgs, lanWarning, listenHost, loopback } from "./listen-address"
 import { managedServiceUrl } from "./service-url"
+import { renderQr } from "./qr"
 
-const hostname = "127.0.0.1"
+const hostname = listenHost(process.env.UI_HOST, lanArgs())
 const port = Number(process.env.UI_PORT ?? 5173)
 const target = managedServiceUrl()
 const dist = new URL("../apps/app/dist/", import.meta.url)
@@ -152,8 +156,21 @@ const server = Bun.serve({
   },
 })
 
-const origin = `http://${hostname}:${server.port}`
+// 监听 0.0.0.0 或 :: 时这个地址打不开浏览器，打开本机的。
+const origin = `http://${isLoopback(hostname) ? hostname : loopback}:${server.port}`
 console.log(`自有 Web UI：${origin}  （Ctrl+C 停止）`)
+
+if (!isLoopback(hostname)) {
+  console.warn(lanWarning("UI 托管进程"))
+  if (process.platform === "win32") console.log("别的设备连不上时，检查 Windows 防火墙是否放行了 Bun。")
+  // 二维码里就是这个局域网地址，手机扫了直接打开浏览器。
+  const addresses = lanAddresses(hostname)
+  if (addresses.length === 0) console.log("没有找到局域网地址：这台机器没有连着网络。")
+  for (const [index, address] of addresses.entries()) {
+    console.log(`局域网访问 ${index + 1}/${addresses.length}：http://${address}:${server.port}`)
+    console.log(renderQr(`http://${address}:${server.port}`))
+  }
+}
 
 if (process.env.UI_OPEN !== "0") {
   const command = process.platform === "win32" ? ["cmd", "/c", "start", "", origin] : process.platform === "darwin" ? ["open", origin] : ["xdg-open", origin]
