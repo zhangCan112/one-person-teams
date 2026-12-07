@@ -3,19 +3,20 @@
 本仓库里的 Web UI 代码来自官方 OpenCode（<https://github.com/anomalyco/opencode>），MIT 许可证。
 拷贝之后本仓库的这份代码已经独立演进，不再与上游合并；下表是每一个拷贝来的目录的出处。
 
-- 来源版本：标签 `v2.4.5`，提交 `891bb1ba27226896e237752663fa4d9e5067ed1d`
+- 来源版本：标签 [`v2.4.5`](https://github.com/anomalyco/opencode/tree/v2.4.5)，提交 [`891bb1ba27226896e237752663fa4d9e5067ed1d`](https://github.com/anomalyco/opencode/commit/891bb1ba27226896e237752663fa4d9e5067ed1d)
 - 拷贝日期：2026-12-07
 - 拷贝方式：每个目录在各自的"pristine snapshot"提交里一字不改地进入本仓库，之后的改动都在后续提交里
+- 查上游原文：下表的"上游"列链到拷贝时的那个提交。想看上游现在的样子，把地址里的提交号换成 `dev`（或别的分支名）；想定位单个文件，在目录后面接上文件路径
 
 | 本仓库 | 上游 | 说明 |
 | --- | --- | --- |
-| `apps/app` | `packages/app` | Web UI 本体 |
-| `apps/ui` | `packages/ui` | 组件库与设计令牌 |
-| `apps/session-ui` | `packages/session-ui` | 会话时间线与消息渲染 |
-| `apps/gui-plugins` | `packages/gui-plugins` | 内置 GUI 插件 |
-| `apps/plugin` | `packages/plugin` | 插件 SDK（含 GUI 插件宿主契约）。npm 上的同名包缺少 `gui/host`、`gui/builtin`、`gui/updater` 这几个子路径，所以拷贝。拷贝后 `src/gui/main.ts` 不再引用 Electron 的类型（按形状本地声明），`electron` 也不再是它的开发依赖 |
-| `apps/patchmark` | `packages/patchmark` | 流式 Markdown 补丁解析。npm 上没有发布，所以拷贝 |
-| `patches/` 里的 7 个补丁 | `patches/` | 上游给 `solid-js`、`vite`、`@corvu/drawer`、`@dnd-kit/dom`、`@kobalte/core`、`@tanstack/virtual-core`、`@pierre/trees` 打的补丁 |
+| `apps/app` | [`packages/app`](https://github.com/anomalyco/opencode/tree/891bb1ba27226896e237752663fa4d9e5067ed1d/packages/app) | Web UI 本体 |
+| `apps/ui` | [`packages/ui`](https://github.com/anomalyco/opencode/tree/891bb1ba27226896e237752663fa4d9e5067ed1d/packages/ui) | 组件库与设计令牌 |
+| `apps/session-ui` | [`packages/session-ui`](https://github.com/anomalyco/opencode/tree/891bb1ba27226896e237752663fa4d9e5067ed1d/packages/session-ui) | 会话时间线与消息渲染 |
+| `apps/gui-plugins` | [`packages/gui-plugins`](https://github.com/anomalyco/opencode/tree/891bb1ba27226896e237752663fa4d9e5067ed1d/packages/gui-plugins) | 内置 GUI 插件 |
+| `apps/plugin` | [`packages/plugin`](https://github.com/anomalyco/opencode/tree/891bb1ba27226896e237752663fa4d9e5067ed1d/packages/plugin) | 插件 SDK（含 GUI 插件宿主契约）。npm 上的同名包缺少 `gui/host`、`gui/builtin`、`gui/updater` 这几个子路径，所以拷贝。拷贝后 `src/gui/main.ts` 不再引用 Electron 的类型（按形状本地声明），`electron` 也不再是它的开发依赖 |
+| `apps/patchmark` | [`packages/patchmark`](https://github.com/anomalyco/opencode/tree/891bb1ba27226896e237752663fa4d9e5067ed1d/packages/patchmark) | 流式 Markdown 补丁解析。npm 上没有发布，所以拷贝 |
+| `patches/` 里的 7 个补丁 | [`patches/`](https://github.com/anomalyco/opencode/tree/891bb1ba27226896e237752663fa4d9e5067ed1d/patches) | 上游给 `solid-js`、`vite`、`@corvu/drawer`、`@dnd-kit/dom`、`@kobalte/core`、`@tanstack/virtual-core`、`@pierre/trees` 打的补丁 |
 
 `apps/app/icons/` 原先拷自 `packages/desktop/icons/{dev,beta,prod}/`，2026-12-07 起已全部换成本仓库自己的图标（见 `docs/brand/`），不再是上游内容。
 
