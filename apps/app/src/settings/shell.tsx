@@ -7,7 +7,6 @@ import { useTabs } from "@/shell/tabs/tabs"
 import { useGlobal, useServerCtx } from "@/runtime/server/runtime"
 import { ServerConnection } from "@/runtime/server/registry"
 import type { LocalProject } from "@/shell/state/layout"
-import { DialogServer } from "@/servers/connect/dialog"
 import { LocationProvider } from "@/workspaces/location"
 import { SettingsGeneral } from "./general/general"
 import { SettingsAppearance } from "./appearance/appearance"
@@ -17,7 +16,6 @@ import { SettingsNotifications } from "./notifications/notifications"
 import { SettingsProviders } from "./providers/providers"
 import { SettingsModels } from "./models/models"
 import { SettingsServerGeneral, SettingsServerList } from "./servers/servers"
-import { SettingsServerSwitcher } from "./servers/switcher"
 import { SettingsServerUnavailable } from "./servers/unavailable"
 import { useSettingsServers, useSettingsServersLoaded } from "./servers/inventory"
 import { serverPagesConnection } from "./servers/machine"
@@ -168,7 +166,6 @@ export function SettingsScreen() {
 function RootSettings() {
   const language = useLanguage()
   const platform = usePlatform()
-  const dialog = useDialog()
   const surface = useSettingsSurface()
   const inventory = useSettingsServers()
 
@@ -198,7 +195,6 @@ function RootSettings() {
 
   const selectServer = (server: ServerConnection.Any) => surface.selectServer(ServerConnection.key(server))
 
-  const addServer = () => void dialog.push(() => <DialogServer mode="add" onSave={selectServer} />)
 
   const pluginTabs = (include: (page: { id: string; group?: "about" }) => boolean) =>
     surface.plugins
@@ -284,7 +280,6 @@ function RootSettings() {
                       entry={entry()}
                       title={language.t(serverPages[item.value].title)}
                       description={language.t(serverPages[item.value].description)}
-                      headerAction={<SettingsServerSwitcher />}
                       onManage={() => surface.openServers(entry().key)}
                       onServerChange={selectServer}
                     />
@@ -300,7 +295,6 @@ function RootSettings() {
             <SettingsPanel value="providers">
               <SettingsProviders
                 directory={undefined}
-                headerAction={<SettingsServerSwitcher />}
                 onSelectProvider={(providerID) => {
                   setState("modelProvider", providerID)
                   surface.select("models")
@@ -312,7 +306,6 @@ function RootSettings() {
                 active={surface.view().tab === "models"}
                 directory={activeDirectory()}
                 provider={state.modelProvider}
-                headerAction={<SettingsServerSwitcher />}
                 onConsumeTarget={() => setState("modelProvider", undefined)}
               />
             </SettingsPanel>
@@ -320,7 +313,6 @@ function RootSettings() {
               <SettingsExtensions
                 directory={activeDirectory()}
                 subtab={surface.view().subtab}
-                headerAction={<SettingsServerSwitcher />}
                 onSubtab={(value) => surface.subtab(value)}
               />
             </SettingsPanel>
@@ -328,7 +320,6 @@ function RootSettings() {
               <SettingsProjects
                 server={server}
                 active={surface.view().tab === "projects"}
-                headerAction={<SettingsServerSwitcher />}
                 onOpenProject={(project) =>
                   surface.openProject({
                     server: ServerConnection.key(server),
@@ -341,7 +332,6 @@ function RootSettings() {
               <SettingsWorkspaces
                 activeDirectory={activeDirectory()}
                 resetProjectFilter={() => state.worktreeFilterReset}
-                headerAction={<SettingsServerSwitcher />}
               />
             </SettingsPanel>
           </SettingsServerDataScope>
@@ -354,12 +344,11 @@ function RootSettings() {
             <SettingsServerList
               servers={inventory()}
               selected={surface.server()?.key}
-              onAddServer={addServer}
               onServerChange={selectServer}
             />
           }
         >
-          {(entry) => <SettingsServerGeneral entry={entry()} onAddServer={addServer} />}
+          {(entry) => <SettingsServerGeneral entry={entry()} />}
         </Show>
       </SettingsPanel>
     </SettingsNavigation>

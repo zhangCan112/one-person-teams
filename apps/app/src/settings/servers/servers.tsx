@@ -17,7 +17,7 @@ import { serverPagesConnection, unauthorizedHttpServer } from "./machine"
 import "@/settings/settings.css"
 
 /** The only server's connection and preferences. */
-export const SettingsServerGeneral: Component<{ entry: SettingsServer; onAddServer: () => void }> = (props) => {
+export const SettingsServerGeneral: Component<{ entry: SettingsServer; onAddServer?: () => void }> = (props) => {
   const language = useLanguage()
 
   return (
@@ -52,7 +52,8 @@ export const SettingsServerList: Component<{
   servers: readonly SettingsServer[]
   /** The server whose shell row search results reveal. */
   selected?: string
-  onAddServer: () => void
+  /** Omitted where adding a server is not offered. */
+  onAddServer?: () => void
   onServerChange: (server: ServerConnection.Any) => void
 }> = (props) => {
   const language = useLanguage()
@@ -87,7 +88,7 @@ export const SettingsServerList: Component<{
   )
 }
 
-function SettingsServersHeader(props: { title: string; onAddServer: () => void }) {
+function SettingsServersHeader(props: { title: string; onAddServer?: () => void }) {
   const language = useLanguage()
 
   return (
@@ -98,7 +99,7 @@ function SettingsServersHeader(props: { title: string; onAddServer: () => void }
           <span class="text-11-regular text-v2-text-text-muted">{language.t("settings.servers.description")}</span>
         </div>
         <div class="settings-tab-header-actions">
-          <AddServerMenu onAddServer={props.onAddServer} />
+          <Show when={props.onAddServer} keyed>{(add) => <AddServerMenu onAddServer={add} />}</Show>
         </div>
       </div>
     </div>
