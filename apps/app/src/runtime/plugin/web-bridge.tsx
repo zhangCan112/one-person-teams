@@ -29,6 +29,7 @@ export function createWebPluginBridge(): WebPluginBridge {
   const listeners = new Set<(message: BridgeMessage) => void>()
   let source: WebBridgeSource | undefined
   let machine = { state: createWebBridgeState() }
+  let stopEvents: (() => void) | undefined
 
   const dispatch = (event: WebBridgeEvent) => {
     const next = transitionWebBridge(machine.state, event)
@@ -116,9 +117,16 @@ export function createWebPluginBridge(): WebPluginBridge {
     attach(next) {
       if (next === source) return
 
+      stopEvents?.()
+      stopEvents = undefined
       source = next
 
-      if (next) dispatch({ type: "requested" })
+      if (!next) return
+
+      // The server reloads a plugin itself when its files change and says so in `plugin.updated`; listing again is
+      // cheap, and the machine coalesces a burst of events into one refresh.
+      stopEvents = next.sdk.event.on("plugin.updated", () => dispatch({ type: "requested" }))
+      dispatch({ type: "requested" })
     },
     packaged: false,
     call: () => Promise.reject(new Error("Plugin main-process calls are not available on the web")),
