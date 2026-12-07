@@ -189,7 +189,7 @@ const themeIndexAfter = themeIndexBefore.replace(
   "applyScheme, resolvedScheme, setScheme, storedScheme,",
 )
 
-const toggleFirst = `import { Switch } from "@opencode/ui/switch"
+const toggleFirst = `import { Switch } from "@opt-harness/ui/switch"
 import { useLanguage } from "@/runtime/i18n/language"
 import { resolvedScheme, setScheme } from "@/theme"
 

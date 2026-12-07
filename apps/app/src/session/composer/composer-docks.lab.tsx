@@ -3,9 +3,9 @@ import {
   activeQuestionRequest,
   CurrentSessionProviders,
   editThenTestDocument,
-} from "@opencode/session-ui/lab"
-import { SessionTimeline } from "@opencode/session-ui/timeline"
-import { motionTuning } from "@opencode/ui/motion-tuning"
+} from "@opt-harness/session-ui/lab"
+import { SessionTimeline } from "@opt-harness/session-ui/timeline"
+import { motionTuning } from "@opt-harness/ui/motion-tuning"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createEffect, on, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"

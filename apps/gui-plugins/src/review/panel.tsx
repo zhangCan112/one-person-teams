@@ -1,5 +1,5 @@
 import { createMemo, createSignal, Match, onCleanup, Show, Switch, untrack, type JSX } from "solid-js"
-import { Loader } from "@opencode/ui/loader"
+import { Loader } from "@opt-harness/ui/loader"
 import { Dynamic } from "solid-js/web"
 import type { FileDiffInfo } from "@opencode/client/promise"
 import {
@@ -9,10 +9,10 @@ import {
   SessionReviewV2Sidebar,
   SessionReviewV2SidebarToggle,
   type SessionReviewExpandMode,
-} from "@opencode/session-ui/v2/session-review-v2"
-import { SessionReviewFilePreviewV2 } from "@opencode/session-ui/v2/session-review-file-preview-v2"
-import type { LineCommentSendAction } from "@opencode/session-ui/v2/line-comment-annotations-v2"
-import { DiffChanges } from "@opencode/ui/diff-changes"
+} from "@opt-harness/session-ui/v2/session-review-v2"
+import { SessionReviewFilePreviewV2 } from "@opt-harness/session-ui/v2/session-review-file-preview-v2"
+import type { LineCommentSendAction } from "@opt-harness/session-ui/v2/line-comment-annotations-v2"
+import { DiffChanges } from "@opt-harness/ui/diff-changes"
 import type {
   SessionReviewComment,
   SessionReviewCommentActions,
@@ -21,7 +21,7 @@ import type {
   SessionReviewDiffStyle,
   SessionReviewFocus,
   SessionReviewLineComment,
-} from "@opencode/session-ui/session-review"
+} from "@opt-harness/session-ui/session-review"
 import {
   createKeyed,
   usePlugin,

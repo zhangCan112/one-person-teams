@@ -1,4 +1,4 @@
-import { showToast } from "@opencode/ui/toast"
+import { showToast } from "@opt-harness/ui/toast"
 import { Show } from "solid-js"
 import { usePlugin } from "@opencode/plugin/gui"
 import { UpdaterPreferences } from "./contract"

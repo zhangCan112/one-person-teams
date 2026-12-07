@@ -1,8 +1,10 @@
-# one-person-teams
+# opt-harness
 
 ## 自有 Web UI（`apps/`）
 
 基于官方 OpenCode 的个人 Web 端 UI。初版是官方 v2.4.5 的 Web UI 原样拷贝，之后独立演进；官方 OpenCode 本身不 fork、不修改，只通过它的公开 HTTP API 使用。背景见 [ADR 0001](docs/adr/0001-hard-fork-web-ui-public-api-only.md)，术语见 [GLOSSARY.md](GLOSSARY.md)，整体计划见 [docs/initial-web-ui-plan.md](docs/initial-web-ui-plan.md)，代码出处见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+名字：界面显示 `OPT Harness`（写在 `apps/app/src/app-name.ts`），包名 `opt-harness`。仓库里我们自己写的包用 `@opt-harness/*`；`@opencode/*` 是官方发布的 npm 包，只有 `@opencode/plugin`（`apps/plugin`，插件 SDK）是例外：它是我们拷贝的工作区包，保留原名是为了让为官方 OpenCode 写的第三方插件能直接加载。
 
 ### 前置条件
 

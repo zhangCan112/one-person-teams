@@ -1,7 +1,7 @@
-import { Icon } from "@opencode/ui/icon"
-import { Menu } from "@opencode/ui/menu"
+import { Icon } from "@opt-harness/ui/icon"
+import { Menu } from "@opt-harness/ui/menu"
 import { Popover } from "@kobalte/core/popover"
-import { createOverlayFocus } from "@opencode/ui/context/overlay-focus"
+import { createOverlayFocus } from "@opt-harness/ui/context/overlay-focus"
 import { createMemo, For, Match, Show, Switch, untrack, type Accessor, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import {

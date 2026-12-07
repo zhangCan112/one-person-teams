@@ -1,5 +1,5 @@
 import { createSignal, onCleanup, Show, untrack } from "solid-js"
-import { Loader } from "@opencode/ui/loader"
+import { Loader } from "@opt-harness/ui/loader"
 import { usePlugin } from "@opencode/plugin/gui"
 import { createOfficeWorker, type WorkerClient } from "./office-worker"
 import { OfficePages, type PaintPage } from "./pages"

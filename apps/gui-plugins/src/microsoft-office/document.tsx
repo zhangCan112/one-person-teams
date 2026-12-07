@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
-import { Button } from "@opencode/ui/button"
-import { Loader } from "@opencode/ui/loader"
+import { Button } from "@opt-harness/ui/button"
+import { Loader } from "@opt-harness/ui/loader"
 import { createLatest, usePlugin } from "@opencode/plugin/gui"
 import { createOfficeWorker, type WorkerClient } from "./office-worker"
 import {

@@ -1,4 +1,4 @@
-import { activeQuestionRequest, questionPendingDocument } from "@opencode/session-ui/lab"
+import { activeQuestionRequest, questionPendingDocument } from "@opt-harness/session-ui/lab"
 import type { FormInfo } from "@opencode/client/promise"
 import { SessionPreview } from "./lab-model"
 import { SessionQuestionDockClassic } from "./requests/session-question-dock-classic"

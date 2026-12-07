@@ -1,7 +1,7 @@
 import { createEffect, createRoot, createSignal, For, on, onCleanup, untrack } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { Icon } from "@opencode/ui/icon"
-import { Toast, toaster } from "@opencode/ui/toast"
+import { Icon } from "@opt-harness/ui/icon"
+import { Toast, toaster } from "@opt-harness/ui/toast"
 import { abort } from "@opencode/util/abort"
 import { useLanguage } from "@/runtime/i18n/language"
 import {

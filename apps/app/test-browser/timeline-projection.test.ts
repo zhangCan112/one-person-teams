@@ -8,9 +8,9 @@ import {
   Timeline,
   TimelineRow,
   type ReasoningMode,
-} from "@opencode/session-ui/timeline/projection"
-import { createNextTimelineProjection } from "@opencode/session-ui/timeline-next"
-import { timelinePresets } from "@opencode/session-ui/timeline/detail"
+} from "@opt-harness/session-ui/timeline/projection"
+import { createNextTimelineProjection } from "@opt-harness/session-ui/timeline-next"
+import { timelinePresets } from "@opt-harness/session-ui/timeline/detail"
 import { createTimelineProjection } from "../src/session/timeline/projection"
 
 const assistant = (id: string, content: SessionMessageAssistant["content"]): SessionMessageAssistant => ({

@@ -1,6 +1,6 @@
 import type { SessionMessageCompaction } from "@opencode/client/promise"
-import { Card } from "@opencode/ui/card"
-import { useI18n } from "@opencode/ui/context/i18n"
+import { Card } from "@opt-harness/ui/card"
+import { useI18n } from "@opt-harness/ui/context/i18n"
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js"
 import { BasicTool } from "../components/basic-tool"
 import { LinkedText } from "../components/linked-text"

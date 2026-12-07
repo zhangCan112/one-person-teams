@@ -1,4 +1,4 @@
-import { showToast } from "@opencode/ui/toast"
+import { showToast } from "@opt-harness/ui/toast"
 import { createSignal, lazy, onCleanup, Suspense, untrack } from "solid-js"
 import { Command, createKeyed, SettingsPage, TitlebarItem, type SetupContext, type Plugin } from "@opencode/plugin/gui"
 import { onIdle } from "@opencode/plugin/gui/builtin"

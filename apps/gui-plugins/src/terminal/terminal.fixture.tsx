@@ -1,5 +1,5 @@
 import { OpenCode } from "@opencode/client/promise"
-import { ThemeProvider } from "@opencode/ui/theme/context"
+import { ThemeProvider } from "@opt-harness/ui/theme/context"
 import { createSignal } from "solid-js"
 import { render } from "solid-js/web"
 import { PluginContext } from "@opencode/plugin/gui/host"

@@ -1,5 +1,5 @@
-import { Button } from "@opencode/ui/button"
-import { useDialog } from "@opencode/ui/context/dialog"
+import { Button } from "@opt-harness/ui/button"
+import { useDialog } from "@opt-harness/ui/context/dialog"
 import { onMount } from "solid-js"
 import type { IntegrationInfo } from "@opencode/client/promise"
 import type { ServerConnection } from "@/runtime/server/registry"

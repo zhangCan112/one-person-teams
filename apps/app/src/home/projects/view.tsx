@@ -2,20 +2,20 @@ import { createMemo, For, type JSX, onCleanup, Show, splitProps } from "solid-js
 import { createStore } from "solid-js/store"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { Popover } from "@kobalte/core/popover"
-import { createOverlayFocus } from "@opencode/ui/context/overlay-focus"
+import { createOverlayFocus } from "@opt-harness/ui/context/overlay-focus"
 import {
   displayName,
   getProjectAvatarGenerated,
   getProjectAvatarSource,
   getProjectAvatarVariant,
   ProjectAvatar,
-} from "@opencode/ui/project-avatar"
-import { Icon } from "@opencode/ui/icon"
-import { IconButton } from "@opencode/ui/icon-button"
-import { Button } from "@opencode/ui/button"
-import { Loader } from "@opencode/ui/loader"
-import { Menu } from "@opencode/ui/menu"
-import { Tooltip } from "@opencode/ui/tooltip"
+} from "@opt-harness/ui/project-avatar"
+import { Icon } from "@opt-harness/ui/icon"
+import { IconButton } from "@opt-harness/ui/icon-button"
+import { Button } from "@opt-harness/ui/button"
+import { Loader } from "@opt-harness/ui/loader"
+import { Menu } from "@opt-harness/ui/menu"
+import { Tooltip } from "@opt-harness/ui/tooltip"
 import type { HomeProjectSelection, LocalProject } from "@/shell/state/layout"
 import { ServerConnection } from "@/runtime/server/registry"
 import { useLanguage } from "@/runtime/i18n/language"
@@ -80,7 +80,6 @@ export type HomeProjectsViewProps = {
   onClearNotifications: (server: ServerConnection.Any, project: LocalProject) => void
   onHideProject: (server: ServerConnection.Any, project: LocalProject) => void
   onOpenSettings: () => void
-  onOpenHelp: () => void
   /** Opens Automations; surfaces without it (pages) leave the entry out. */
   automations?: HomeAutomationsEntry
   /** With `dropdown`, opens the panel from a compact picker at the end of Home's search field. */
@@ -379,7 +378,6 @@ function HomeProjectsPanel(props: HomeProjectsViewProps) {
         class="mb-8 mt-4 hidden shrink-0 lg:flex"
         classList={{ "!hidden": !!props.dropdown }}
         onOpenSettings={props.onOpenSettings}
-        onOpenHelp={props.onOpenHelp}
         automations={props.automations}
         language={props.language}
       />
@@ -393,7 +391,6 @@ export function HomeUtilityNav(props: {
   class?: string
   classList?: Record<string, boolean>
   onOpenSettings: () => void
-  onOpenHelp: () => void
   automations?: HomeAutomationsEntry
   language: ReturnType<typeof useLanguage>
 }) {
@@ -420,14 +417,6 @@ export function HomeUtilityNav(props: {
       >
         <Icon name="settings-gear" />
         <span class={HOME_PROJECT_NAV_LABEL}>{props.language.t("sidebar.settings")}</span>
-      </HomeProjectNavButton>
-      <HomeProjectNavButton
-        type="button"
-        class="text-v2-text-text-faint [&>[data-slot=icon-svg]]:text-v2-icon-icon-muted"
-        onClick={props.onOpenHelp}
-      >
-        <Icon name="help" />
-        <span class={HOME_PROJECT_NAV_LABEL}>{props.language.t("sidebar.help")}</span>
       </HomeProjectNavButton>
     </div>
   )

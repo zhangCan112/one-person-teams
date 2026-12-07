@@ -1,10 +1,10 @@
-import { Button } from "@opencode/ui/button"
-import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitleGroup } from "@opencode/ui/dialog"
-import { ErrorDetails } from "@opencode/ui/error-details"
-import { Icon } from "@opencode/ui/icon"
-import { Loader } from "@opencode/ui/loader"
-import { Menu } from "@opencode/ui/menu"
-import { MenuScroll } from "@opencode/ui/menu-scroll"
+import { Button } from "@opt-harness/ui/button"
+import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitleGroup } from "@opt-harness/ui/dialog"
+import { ErrorDetails } from "@opt-harness/ui/error-details"
+import { Icon } from "@opt-harness/ui/icon"
+import { Loader } from "@opt-harness/ui/loader"
+import { Menu } from "@opt-harness/ui/menu"
+import { MenuScroll } from "@opt-harness/ui/menu-scroll"
 import { getFilename } from "@opencode/util/path"
 import {
   createMemo,

@@ -1,11 +1,11 @@
 import type { SessionMessageInfo } from "@opencode/client/promise"
-import { DialogFooter, DialogHeader, DialogTitleGroup, Dialog } from "@opencode/ui/dialog"
-import { Button } from "@opencode/ui/button"
+import { DialogFooter, DialogHeader, DialogTitleGroup, Dialog } from "@opt-harness/ui/dialog"
+import { Button } from "@opt-harness/ui/button"
 import { useNavigate } from "@solidjs/router"
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js"
 import { Option, Predicate, Schema } from "effect"
 import { notifySessionTabsRemoved } from "@/shell/titlebar/session-events"
-import { useDialog } from "@opencode/ui/context/dialog"
+import { useDialog } from "@opt-harness/ui/context/dialog"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useSettings } from "@/settings/model"
 import { useWorkspaceLocation } from "@/workspaces/location"
@@ -36,9 +36,9 @@ import {
   type SessionHeaderTitleEvent,
 } from "./header-actions-machine"
 import { createTimelineProjection } from "./projection"
-import { createNextTimelineProjection } from "@opencode/session-ui/timeline-next"
+import { createNextTimelineProjection } from "@opt-harness/session-ui/timeline-next"
 import { useServer } from "@/runtime/server/current"
-import type { ReasoningMode } from "@opencode/session-ui/timeline/projection"
+import type { ReasoningMode } from "@opt-harness/session-ui/timeline/projection"
 
 const emptyMessages: SessionMessageInfo[] = []
 

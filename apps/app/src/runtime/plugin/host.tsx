@@ -32,9 +32,9 @@ import {
 } from "@opencode/plugin/gui/host"
 import type { BuiltinCatalog, BuiltinContext } from "@opencode/plugin/gui/builtin"
 import { Predicate } from "effect"
-import { useDialog } from "@opencode/ui/context/dialog"
-import { pluralCategory, resolveTemplate } from "@opencode/ui/context/i18n"
-import { registerIcons } from "@opencode/ui/icons/registry"
+import { useDialog } from "@opt-harness/ui/context/dialog"
+import { pluralCategory, resolveTemplate } from "@opt-harness/ui/context/i18n"
+import { registerIcons } from "@opt-harness/ui/icons/registry"
 import {
   LinkHandler,
   type BaseContext,

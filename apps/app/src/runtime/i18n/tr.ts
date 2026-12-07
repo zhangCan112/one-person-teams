@@ -307,8 +307,6 @@ export const dict = {
   "error.page.action.checking": "Kontrol ediliyor…",
   "error.page.action.checkUpdates": "Güncellemeleri kontrol et",
   "error.page.action.updateTo": "{{version}} sürümüne güncelle",
-  "error.page.report.prefix": "Lütfen bu hatayı OpenCode ekibine",
-  "error.page.report.discord": "Discord üzerinden bildirin",
   "error.page.version": "Sürüm: {{version}}",
 
   "error.dev.rootNotFound":
@@ -409,7 +407,6 @@ export const dict = {
   "common.key.esc": "ESC",
 
   "sidebar.settings": "Ayarlar",
-  "sidebar.help": "Yardım",
   "sidebar.project.recentSessions": "Son oturumlar",
   "sidebar.project.clearNotifications": "Bildirimleri temizle",
 
@@ -421,7 +418,7 @@ export const dict = {
   "settings.general.section.sounds": "Ses efektleri",
 
   "settings.general.row.language.title": "Dil",
-  "settings.general.row.language.description": "OpenCode'un görünüm dilini değiştirin",
+  "settings.general.row.language.description": "OPT Harness'un görünüm dilini değiştirin",
   "settings.general.row.shell.title": "Terminal Kabuğu",
   "settings.general.row.shell.description":
     "Terminalinizde kullanılacak kabuğu seçin. Uyumlu kabuklar, ajan araç çağrılarında da kullanılır.",
@@ -431,7 +428,7 @@ export const dict = {
   "settings.general.row.colorScheme.description":
     "OpenCode'un sistem, açık veya koyu temayı takip etip etmeyeceğini seçin",
   "settings.general.row.theme.title": "Tema",
-  "settings.general.row.theme.description": "OpenCode'un temasını özelleştirin.",
+  "settings.general.row.theme.description": "OPT Harness'un temasını özelleştirin.",
   "settings.general.row.font.title": "Kod yazı tipi",
   "settings.general.row.font.description": "Kod bloklarında kullanılan yazı tipini özelleştirin",
   "settings.general.row.terminalFont.title": "Terminal yazı tipi",
@@ -858,7 +855,7 @@ export const dict = {
   "settings.timeline.collapsed.label": "{{activity}} çöktü",
   "session.new.workspace.search.empty": "Eşleşen çalışma ağacı yok",
   "settings.workspaces.description": "Çalışma ağaçlarını inceleyin ve disk kullanımını yönetin",
-  "settings.workspaces.empty.description": "OpenCode'de oluşturulan çalışma ağaçları burada görünecek",
+  "settings.workspaces.empty.description": "OPT Harness'de oluşturulan çalışma ağaçları burada görünecek",
   "settings.workspaces.sessions.filtered.one": "{{count}} oturumu",
   "settings.workspaces.sessions.filtered.other": "{{count}} oturumları",
   "settings.workspaces.deleteAll.confirm.one": "Bu, {{count}} seçili çalışma ağacını kalıcı olarak silecektir.",
@@ -965,7 +962,7 @@ export const dict = {
   "palette.group.settings": "Ayarlar",
   "palette.session.location": "{{project}} · {{server}}",
   "dialog.provider.title": "Entegrasyonlar",
-  "dialog.provider.description": "OpenCode'un kullanabilmesi için hizmetleri bağlayın.",
+  "dialog.provider.description": "OPT Harness'un kullanabilmesi için hizmetleri bağlayın.",
   "dialog.provider.group.services": "Hizmetler",
   "dialog.provider.environmentOnly": "Yalnızca ortam",
   "dialog.provider.signInRequired": "Oturum açılması gerekiyor →",

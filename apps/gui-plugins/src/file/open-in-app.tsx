@@ -1,11 +1,11 @@
 import { createMemo, createSignal, For, onCleanup, Show, type JSX, type ParentProps } from "solid-js"
-import { AppIcon } from "@opencode/ui/app-icon"
-import { Icon } from "@opencode/ui/icon"
-import { Menu } from "@opencode/ui/menu"
-import { Loader } from "@opencode/ui/loader"
-import { SplitButton, SplitButtonAction, SplitButtonMenuTrigger } from "@opencode/ui/split-button"
-import { showToast } from "@opencode/ui/toast"
-import { Tooltip } from "@opencode/ui/tooltip"
+import { AppIcon } from "@opt-harness/ui/app-icon"
+import { Icon } from "@opt-harness/ui/icon"
+import { Menu } from "@opt-harness/ui/menu"
+import { Loader } from "@opt-harness/ui/loader"
+import { SplitButton, SplitButtonAction, SplitButtonMenuTrigger } from "@opt-harness/ui/split-button"
+import { showToast } from "@opt-harness/ui/toast"
+import { Tooltip } from "@opt-harness/ui/tooltip"
 import {
   createKeyed,
   usePlugin,

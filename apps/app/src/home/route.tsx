@@ -1,4 +1,4 @@
-import { ScrollView } from "@opencode/ui/scroll-view"
+import { ScrollView } from "@opt-harness/ui/scroll-view"
 import { createMediaQuery } from "@solid-primitives/media"
 import { useNavigate } from "@solidjs/router"
 import { createMemo, onMount, Show } from "solid-js"
@@ -143,7 +143,6 @@ export function HomeView(props: {
         <HomeUtilityNav
           class="flex"
           onOpenSettings={props.projects.utility.settings}
-          onOpenHelp={props.projects.utility.help}
           automations={props.projects.utility.automations}
           language={props.projects.copy.language}
         />

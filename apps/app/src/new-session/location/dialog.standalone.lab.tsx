@@ -1,4 +1,4 @@
-import { Button } from "@opencode/ui/button"
+import { Button } from "@opt-harness/ui/button"
 import { onMount } from "solid-js"
 import { createStore } from "solid-js/store"
 import {

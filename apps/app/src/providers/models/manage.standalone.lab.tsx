@@ -1,5 +1,5 @@
-import { Button } from "@opencode/ui/button"
-import { useDialog } from "@opencode/ui/context/dialog"
+import { Button } from "@opt-harness/ui/button"
+import { useDialog } from "@opt-harness/ui/context/dialog"
 import { createEffect, on, onMount } from "solid-js"
 import { DialogLabRuntime } from "@/lab/dialog-runtime"
 import { DialogManageModels } from "./manage"

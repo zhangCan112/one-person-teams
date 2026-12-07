@@ -1,4 +1,4 @@
-import { Menu } from "@opencode/ui/menu"
+import { Menu } from "@opt-harness/ui/menu"
 import { For, Show } from "solid-js"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useServerRowItems } from "@/runtime/plugin/servers"

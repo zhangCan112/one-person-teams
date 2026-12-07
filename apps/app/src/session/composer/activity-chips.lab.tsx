@@ -1,5 +1,5 @@
 import type { SessionMessageAssistantTool, SessionMessageInfo } from "@opencode/client/promise"
-import type { SessionDocument } from "@opencode/session-ui/document"
+import type { SessionDocument } from "@opt-harness/session-ui/document"
 import {
   CURRENT_SESSION_ID,
   LAB_MODEL,
@@ -7,8 +7,8 @@ import {
   editThenTestDocument,
   largeCompletedDocument,
   subagentReport,
-} from "@opencode/session-ui/lab"
-import { timelinePresets } from "@opencode/session-ui/timeline/detail"
+} from "@opt-harness/session-ui/lab"
+import { timelinePresets } from "@opt-harness/session-ui/timeline/detail"
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
 import { SessionPreview } from "@/session/lab-model"
 import type { SessionActivityItem } from "./activity-chips"

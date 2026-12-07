@@ -16,8 +16,8 @@ import {
   prefersReducedMotion,
   Spring,
   type DurationOptions,
-} from "@opencode/ui/motion"
-import { motionTuning } from "@opencode/ui/motion-tuning"
+} from "@opt-harness/ui/motion"
+import { motionTuning } from "@opt-harness/ui/motion-tuning"
 import {
   createGrowState,
   createMorphState,

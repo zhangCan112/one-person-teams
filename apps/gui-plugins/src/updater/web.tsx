@@ -1,5 +1,5 @@
-import { Icon } from "@opencode/ui/icon"
-import { showToast, toaster } from "@opencode/ui/toast"
+import { Icon } from "@opt-harness/ui/icon"
+import { showToast, toaster } from "@opt-harness/ui/toast"
 import { createSignal, lazy, onCleanup, Suspense } from "solid-js"
 import { Command, createKeyed, SettingsPage, TitlebarItem, type SetupContext } from "@opencode/plugin/gui"
 import { onIdle } from "@opencode/plugin/gui/builtin"

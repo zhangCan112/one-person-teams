@@ -1,6 +1,6 @@
 import { createMemo, lazy, onCleanup, Show, Suspense } from "solid-js"
-import { Icon } from "@opencode/ui/icon"
-import { Menu } from "@opencode/ui/menu"
+import { Icon } from "@opt-harness/ui/icon"
+import { Menu } from "@opt-harness/ui/menu"
 import {
   Command,
   createKeyed,

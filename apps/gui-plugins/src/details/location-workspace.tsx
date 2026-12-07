@@ -1,5 +1,5 @@
-import { Icon } from "@opencode/ui/icon"
-import { Menu } from "@opencode/ui/menu"
+import { Icon } from "@opt-harness/ui/icon"
+import { Menu } from "@opt-harness/ui/menu"
 import { Show } from "solid-js"
 import type { BuiltinSlotMap } from "@opencode/plugin/gui/builtin"
 import { SessionWorkspaceMenu, type WorkspaceMoveControllers } from "./workspace-menu"

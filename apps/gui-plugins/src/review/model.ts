@@ -1,6 +1,6 @@
 import type { FileDiffInfo } from "@opencode/client/promise"
-import type { SessionReviewLineComment } from "@opencode/session-ui/session-review"
-import { previewSelectedLines } from "@opencode/session-ui/pierre/selection-bridge"
+import type { SessionReviewLineComment } from "@opt-harness/session-ui/session-review"
+import { previewSelectedLines } from "@opt-harness/session-ui/pierre/selection-bridge"
 import { artifactMime } from "@opencode/util/artifact"
 import { bytesToBase64 } from "@opencode/util/base64"
 import { checksum } from "@opencode/util/encode"

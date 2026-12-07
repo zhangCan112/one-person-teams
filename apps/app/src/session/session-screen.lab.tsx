@@ -13,7 +13,7 @@ import {
   LAB_TIME,
   subagentDocument,
   terminalPassedDocument,
-} from "@opencode/session-ui/lab"
+} from "@opt-harness/session-ui/lab"
 import { SessionPreview } from "./lab-model"
 import type { SubagentStatus } from "./composer/subagent-bar"
 

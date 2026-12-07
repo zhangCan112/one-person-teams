@@ -1,5 +1,5 @@
-import { Button } from "@opencode/ui/button"
-import { displayName } from "@opencode/ui/project-avatar"
+import { Button } from "@opt-harness/ui/button"
+import { displayName } from "@opt-harness/ui/project-avatar"
 import { uuid } from "@opencode/util/uuid"
 import { Navigate, useLocation } from "@solidjs/router"
 import { Show, untrack } from "solid-js"

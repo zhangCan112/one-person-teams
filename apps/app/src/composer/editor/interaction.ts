@@ -1,7 +1,7 @@
 import { Predicate } from "effect"
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js"
 import { unwrap } from "solid-js/store"
-import { useFilteredList } from "@opencode/ui/hooks"
+import { useFilteredList } from "@opt-harness/ui/hooks"
 import { abort } from "@opencode/util/abort"
 import { createComposerAttachments, type ComposerAttachmentConfig } from "../attachments/attachments"
 import type { Upload } from "../attachments/uploads"

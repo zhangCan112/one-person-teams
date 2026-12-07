@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "name": "one-person-teams",
+  "name": "opt-harness",
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.4",

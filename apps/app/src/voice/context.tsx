@@ -1,4 +1,4 @@
-import { createSimpleContext } from "@opencode/ui/context"
+import { createSimpleContext } from "@opt-harness/ui/context"
 import { useLocation, useNavigate } from "@solidjs/router"
 import { createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import type { SessionInfo } from "@opencode/client/promise"

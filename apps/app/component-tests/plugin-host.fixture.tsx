@@ -1,8 +1,8 @@
 import type { PluginInfo, SessionMessageInfo } from "@opencode/client/promise"
-import { DialogProvider, useDialog } from "@opencode/ui/context/dialog"
-import { Icon } from "@opencode/ui/icon"
-import { Menu } from "@opencode/ui/menu"
-import { Toast } from "@opencode/ui/toast"
+import { DialogProvider, useDialog } from "@opt-harness/ui/context/dialog"
+import { Icon } from "@opt-harness/ui/icon"
+import { Menu } from "@opt-harness/ui/menu"
+import { Toast } from "@opt-harness/ui/toast"
 import {
   Panel,
   type Appearance,
@@ -48,8 +48,8 @@ import { createSessionScreenLayout } from "../src/session/screen-layout"
 import type { SessionModel } from "../src/session/model"
 import { createClosedTabs } from "../src/runtime/plugin/closed-tabs"
 import { PluginLinks, PluginSlot, PluginThemes } from "../src/runtime/plugin/render"
-import { Markdown } from "@opencode/session-ui/markdown"
-import { ThemeProvider, useTheme, type ColorScheme } from "@opencode/ui/theme/context"
+import { Markdown } from "@opt-harness/session-ui/markdown"
+import { ThemeProvider, useTheme, type ColorScheme } from "@opt-harness/ui/theme/context"
 import { persistedHandle } from "../src/runtime/plugin/stores"
 import { LanguageProvider } from "../src/runtime/i18n/language"
 import { ExtensionPlugins } from "../src/runtime/plugin/extension-plugins"

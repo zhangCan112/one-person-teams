@@ -1,6 +1,6 @@
 import { createMemo, Show } from "solid-js"
-import { Button } from "@opencode/ui/button"
-import { Select } from "@opencode/ui/select"
+import { Button } from "@opt-harness/ui/button"
+import { Select } from "@opt-harness/ui/select"
 import { useLanguage } from "@/runtime/i18n/language"
 import { SettingsRow } from "@/settings/row"
 import type { WebSearchRequestModel } from "./websearch"

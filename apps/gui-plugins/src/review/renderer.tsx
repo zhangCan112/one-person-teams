@@ -10,7 +10,7 @@ import {
   Suspense,
   untrack,
 } from "solid-js"
-import { Icon } from "@opencode/ui/icon"
+import { Icon } from "@opt-harness/ui/icon"
 import type { FileDiffInfo } from "@opencode/client/promise"
 import {
   Command,

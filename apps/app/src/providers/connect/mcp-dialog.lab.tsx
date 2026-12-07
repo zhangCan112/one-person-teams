@@ -1,5 +1,5 @@
-import { Button } from "@opencode/ui/button"
-import { useDialog } from "@opencode/ui/context/dialog"
+import { Button } from "@opt-harness/ui/button"
+import { useDialog } from "@opt-harness/ui/context/dialog"
 import type { McpServer } from "@opencode/client/promise"
 import { createSignal, onMount, untrack } from "solid-js"
 import { createStore } from "solid-js/store"

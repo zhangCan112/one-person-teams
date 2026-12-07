@@ -33,9 +33,9 @@ Bun.plugin({
 
 const { MemoryRouter, Route } = await import("@solidjs/router")
 
-const { DialogProvider, useDialog } = await import("@opencode/ui/context/dialog")
+const { DialogProvider, useDialog } = await import("@opt-harness/ui/context/dialog")
 
-const { ThemeProvider } = await import("@opencode/ui/theme/context")
+const { ThemeProvider } = await import("@opt-harness/ui/theme/context")
 
 const { createMemoryStorage, DialogLabRuntime } = await import("@/lab/dialog-runtime")
 

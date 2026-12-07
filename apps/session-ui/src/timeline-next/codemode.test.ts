@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { useI18n } from "@opencode/ui/context/i18n"
+import { useI18n } from "@opt-harness/ui/context/i18n"
 import { Predicate } from "effect"
 import type { SessionMessageInfo } from "@opencode/client/promise"
 import { currentToolImages } from "../message/current-tool-state"

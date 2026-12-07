@@ -294,8 +294,6 @@ export const dict = {
   "error.page.action.checking": "Проверка…",
   "error.page.action.checkUpdates": "Проверить обновления",
   "error.page.action.updateTo": "Обновить до {{version}}",
-  "error.page.report.prefix": "Пожалуйста, сообщите об этой ошибке команде OpenCode",
-  "error.page.report.discord": "в Discord",
   "error.page.version": "Версия: {{version}}",
 
   "error.dev.rootNotFound":
@@ -393,7 +391,6 @@ export const dict = {
   "common.key.esc": "ESC",
 
   "sidebar.settings": "Настройки",
-  "sidebar.help": "Помощь",
   "sidebar.project.recentSessions": "Недавние сессии",
   "sidebar.project.clearNotifications": "Очистить уведомления",
 
@@ -405,16 +402,16 @@ export const dict = {
   "settings.general.section.sounds": "Звуковые эффекты",
 
   "settings.general.row.language.title": "Язык",
-  "settings.general.row.language.description": "Изменить язык отображения OpenCode",
+  "settings.general.row.language.description": "Изменить язык отображения OPT Harness",
   "settings.general.row.shell.title": "Оболочка терминала",
   "settings.general.row.shell.description":
     "Выберите оболочку для терминала. Совместимые оболочки также используются агентом при вызове инструментов.",
   "settings.general.row.shell.autoDefault": "Авто (по умолчанию)",
   "settings.general.row.shell.terminalOnly": "только терминал",
   "settings.general.row.colorScheme.title": "Цветовая схема",
-  "settings.general.row.colorScheme.description": "Выберите, следует ли OpenCode системной, светлой или тёмной теме",
+  "settings.general.row.colorScheme.description": "Выберите, следует ли OPT Harness системной, светлой или тёмной теме",
   "settings.general.row.theme.title": "Тема",
-  "settings.general.row.theme.description": "Настройте оформление OpenCode.",
+  "settings.general.row.theme.description": "Настройте оформление OPT Harness.",
   "settings.general.row.font.title": "Шрифт кода",
   "settings.general.row.font.description": "Настройте шрифт, используемый в блоках кода",
   "settings.general.row.terminalFont.title": "Шрифт терминала",
@@ -880,7 +877,7 @@ export const dict = {
   "settings.timeline.collapsed.label": "{{activity}} свернуто",
   "session.new.workspace.search.empty": "Совпадающих рабочих деревьев нет",
   "settings.workspaces.description": "Просмотрите рабочие деревья и управляйте использованием диска",
-  "settings.workspaces.empty.description": "Рабочие деревья, созданные в OpenCode, появятся здесь",
+  "settings.workspaces.empty.description": "Рабочие деревья, созданные в OPT Harness, появятся здесь",
   "settings.workspaces.sessions.filtered.one": "{{count}} сессия",
   "settings.workspaces.sessions.filtered.other": "{{count}} сессии",
   "settings.workspaces.deleteAll.confirm.one": "Это навсегда удалит {{count}} выбранное рабочее дерево.",
@@ -981,7 +978,7 @@ export const dict = {
   "palette.group.settings": "Настройки",
   "palette.session.location": "{{project}} · {{server}}",
   "dialog.provider.title": "Интеграции",
-  "dialog.provider.description": "Подключите сервисы, чтобы OpenCode мог ими пользоваться.",
+  "dialog.provider.description": "Подключите сервисы, чтобы OPT Harness мог ими пользоваться.",
   "dialog.provider.group.services": "Сервисы",
   "dialog.provider.environmentOnly": "Только из окружения",
   "dialog.provider.signInRequired": "Требуется вход →",

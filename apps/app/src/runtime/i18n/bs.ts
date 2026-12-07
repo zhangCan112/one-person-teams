@@ -295,8 +295,6 @@ export const dict = {
   "error.page.action.checking": "Provjera…",
   "error.page.action.checkUpdates": "Provjeri ažuriranja",
   "error.page.action.updateTo": "Ažuriraj na {{version}}",
-  "error.page.report.prefix": "Molimo prijavi ovu grešku OpenCode timu",
-  "error.page.report.discord": "na Discordu",
   "error.page.version": "Verzija: {{version}}",
 
   "error.dev.rootNotFound":
@@ -393,7 +391,6 @@ export const dict = {
   "common.key.esc": "ESC",
 
   "sidebar.settings": "Postavke",
-  "sidebar.help": "Pomoć",
   "sidebar.project.recentSessions": "Nedavne sesije",
   "sidebar.project.clearNotifications": "Očisti obavijesti",
 
@@ -405,16 +402,16 @@ export const dict = {
   "settings.general.section.sounds": "Zvučni efekti",
 
   "settings.general.row.language.title": "Jezik",
-  "settings.general.row.language.description": "Promijeni jezik prikaza u OpenCode-u",
+  "settings.general.row.language.description": "Promijeni jezik prikaza u OPT Harness-u",
   "settings.general.row.shell.title": "Shell terminala",
   "settings.general.row.shell.description":
     "Odaberi shell koji se koristi za terminal. Kompatibilni shellovi koriste se i za pozive alata agenta.",
   "settings.general.row.shell.autoDefault": "Automatski (podrazumijevano)",
   "settings.general.row.shell.terminalOnly": "samo terminal",
   "settings.general.row.colorScheme.title": "Šema boja",
-  "settings.general.row.colorScheme.description": "Odaberi da li OpenCode prati sistemsku, svijetlu ili tamnu temu",
+  "settings.general.row.colorScheme.description": "Odaberi da li OPT Harness prati sistemsku, svijetlu ili tamnu temu",
   "settings.general.row.theme.title": "Tema",
-  "settings.general.row.theme.description": "Prilagodi temu OpenCode-a.",
+  "settings.general.row.theme.description": "Prilagodi temu OPT Harness-a.",
   "settings.general.row.font.title": "Font za kod",
   "settings.general.row.font.description": "Prilagodi font koji se koristi u blokovima koda",
   "settings.general.row.terminalFont.title": "Font terminala",
@@ -867,7 +864,7 @@ export const dict = {
   "settings.timeline.collapsed.label": "Aktivnost {{activity}} je sažeta",
   "session.new.workspace.search.empty": "Nema odgovarajućih worktreeova",
   "settings.workspaces.description": "Pregledajte worktreeove i upravljajte korištenjem diska",
-  "settings.workspaces.empty.description": "Worktreeovi kreirani u OpenCode-u pojavit će se ovdje",
+  "settings.workspaces.empty.description": "Worktreeovi kreirani u OPT Harness-u pojavit će se ovdje",
   "settings.workspaces.sessions.filtered.one": "{{count}} sesija",
   "settings.workspaces.sessions.filtered.few": "{{count}} sesije",
   "settings.workspaces.sessions.filtered.other": "{{count}} sesija",
@@ -963,7 +960,7 @@ export const dict = {
   "palette.group.settings": "Postavke",
   "palette.session.location": "{{project}} · {{server}}",
   "dialog.provider.title": "Integracije",
-  "dialog.provider.description": "Povežite servise kako bi ih OpenCode mogao koristiti.",
+  "dialog.provider.description": "Povežite servise kako bi ih OPT Harness mogao koristiti.",
   "dialog.provider.group.services": "Servisi",
   "dialog.provider.environmentOnly": "Samo okruženje",
   "dialog.provider.signInRequired": "Potrebna prijava →",
@@ -1170,7 +1167,7 @@ export const dict = {
   "home.sessions.load.failed": "Učitavanje sesija nije uspjelo",
   "home.sessions.load.timeout": "Server je predugo odgovarao",
   "tips.browse.title": "Upravljajte preglednikom",
-  "tips.browse.description": "Neka OpenCode radi u vašem pregledniku s vašim karticama, prijavama i ekstenzijama.",
+  "tips.browse.description": "Neka OPT Harness radi u vašem pregledniku s vašim karticama, prijavama i ekstenzijama.",
   "tips.browse.install": "Instaliraj",
   "tips.hex.title": "Koristite glas",
   "tips.hex.description":

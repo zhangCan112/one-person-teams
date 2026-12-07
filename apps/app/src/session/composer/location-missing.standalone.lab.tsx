@@ -1,5 +1,5 @@
 import type { SessionInfo, SessionMoveInput, WorktreeDirectory } from "@opencode/client/promise"
-import { Button } from "@opencode/ui/button"
+import { Button } from "@opt-harness/ui/button"
 import { createSignal, onMount, Show } from "solid-js"
 import {
   createMemoryStorage,

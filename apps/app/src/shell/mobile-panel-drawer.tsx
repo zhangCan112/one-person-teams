@@ -1,6 +1,6 @@
 import { createEffect, on, Show, type JSX, type ParentProps } from "solid-js"
 import { createStore } from "solid-js/store"
-import { Button } from "@opencode/ui/button"
+import { Button } from "@opt-harness/ui/button"
 import { DrawerContext } from "@opencode/plugin/gui/host"
 import { useLanguage } from "@/runtime/i18n/language"
 import { MobileDrawer, MobileDrawerClose, MobileDrawerContent, MobileDrawerLabel } from "./mobile-drawer"

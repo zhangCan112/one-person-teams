@@ -5,7 +5,7 @@ import type {
   SessionMessageUser,
   SessionStatus,
 } from "@opencode/client/promise"
-import { useI18n } from "@opencode/ui/context/i18n"
+import { useI18n } from "@opt-harness/ui/context/i18n"
 import { SessionTurn } from "@opencode/util/session-turn"
 import { Predicate } from "effect"
 import {
@@ -22,10 +22,10 @@ import {
   type Accessor,
   type JSX,
 } from "solid-js"
-import { DiffChanges } from "@opencode/ui/diff-changes"
-import { Icon } from "@opencode/ui/icon"
-import { Spring, frameLoop, prefersReducedMotion } from "@opencode/ui/motion"
-import { springStyle } from "@opencode/ui/motion/solid"
+import { DiffChanges } from "@opt-harness/ui/diff-changes"
+import { Icon } from "@opt-harness/ui/icon"
+import { Spring, frameLoop, prefersReducedMotion } from "@opt-harness/ui/motion"
+import { springStyle } from "@opt-harness/ui/motion/solid"
 import { Dynamic } from "solid-js/web"
 import type { SessionUserActions, SessionUserAttachmentReference, SessionUserComment } from "../actions"
 import { useData } from "../context"
@@ -55,7 +55,7 @@ import {
   shouldSnapUserRun,
   transitionSteerArrival,
 } from "../timeline/steer-arrival-machine"
-import { Badge } from "@opencode/ui/badge"
+import { Badge } from "@opt-harness/ui/badge"
 import { attached } from "../components/message-file"
 import { findSourceExecute } from "./codemode"
 import { CompactionMessage, CompactionQueued } from "./compaction"

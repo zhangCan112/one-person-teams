@@ -209,7 +209,7 @@ export const dict = {
   "palette.session.location": "{{project}} · {{server}}",
 
   "dialog.provider.title": "Integrations",
-  "dialog.provider.description": "Connect services so OpenCode can use them.",
+  "dialog.provider.description": "Connect services so OPT Harness can use them.",
   "dialog.provider.search.placeholder": "Search providers",
   "dialog.provider.empty": "No providers found",
   "dialog.provider.group.popular": "Popular",
@@ -353,7 +353,7 @@ export const dict = {
   "provider.connect.status.waiting": "Waiting for authorization",
   "provider.connect.status.failed": "Authorization failed: {{error}}",
   "provider.connect.apiKey.description":
-    "Enter your {{provider}} API key to connect your account and use {{provider}} models in OpenCode.",
+    "Enter your {{provider}} API key to connect your account and use {{provider}} models in OPT Harness.",
   "provider.connect.apiKey.label": "{{provider}} API key",
   "provider.connect.apiKey.placeholder": "API key",
   "provider.connect.apiKey.required": "API key is required",
@@ -648,8 +648,6 @@ export const dict = {
   "error.page.action.checkUpdates": "Check for updates",
   "error.page.action.updateTo": "Update to {{version}}",
   "error.page.circular": "[Circular]",
-  "error.page.report.prefix": "Please report this error to the OpenCode team",
-  "error.page.report.discord": "on Discord",
   "error.page.version": "Version: {{version}}",
 
   "error.dev.rootNotFound":
@@ -719,7 +717,7 @@ export const dict = {
   "home.sessions.group.older": "Older",
   "home.providerTip": "Connect to 75+ providers to use other models, including Claude, GPT, Gemini, etc",
   "tips.browse.title": "Control your browser",
-  "tips.browse.description": "Let OpenCode work in your browser with your tabs, logins, and extensions.",
+  "tips.browse.description": "Let OPT Harness work in your browser with your tabs, logins, and extensions.",
   "tips.browse.install": "Install",
   "tips.hex.title": "Use your voice",
   "tips.hex.description":
@@ -932,7 +930,6 @@ export const dict = {
   "common.time.daysAgo.short": "{{count}}d ago",
 
   "sidebar.settings": "Settings",
-  "sidebar.help": "Help",
   "sidebar.inbox.empty": "Sessions you work on will appear here",
   "sidebar.inbox.section.needsAttention": "Needs attention",
   "sidebar.inbox.showMore": "Show more",
@@ -1293,7 +1290,6 @@ export const dict = {
   "settings.about.tagline": "AI can’t build great software, without you",
   "settings.about.copyright": "© Anomaly Innovations, Inc.",
   "settings.preferences.description": "Customize preferences and theme and default behavior",
-  "settings.helpFeedback": "Help & feedback",
   "settings.appearance.description": "Customize theme and fonts",
   "settings.appearance.row.tabs.title": "Tabs",
   "settings.appearance.row.tabs.description": "Choose how session tabs are arranged",
@@ -1446,15 +1442,15 @@ export const dict = {
   "settings.timeline.category.commentary": "Commentary",
 
   "settings.general.row.language.title": "Language",
-  "settings.general.row.language.description": "Change the display language for OpenCode",
+  "settings.general.row.language.description": "Change the display language for OPT Harness",
   "settings.general.row.shell.title": "Terminal shell",
   "settings.general.row.shell.description": "Shell used by the terminal and agent tools",
   "settings.general.row.shell.autoDefault": "Auto (Default)",
   "settings.general.row.shell.terminalOnly": "terminal only",
   "settings.general.row.colorScheme.title": "Color scheme",
-  "settings.general.row.colorScheme.description": "Choose whether OpenCode follows the system, light, or dark theme",
+  "settings.general.row.colorScheme.description": "Choose whether OPT Harness follows the system, light, or dark theme",
   "settings.general.row.theme.title": "Theme",
-  "settings.general.row.theme.description": "Customise how OpenCode is themed.",
+  "settings.general.row.theme.description": "Customise how OPT Harness is themed.",
   "settings.appearance.theme.search": "Search themes",
   "settings.appearance.theme.clear": "Clear filter",
   "settings.general.row.font.title": "Code Font",
@@ -1677,7 +1673,7 @@ export const dict = {
   "settings.workspaces.description": "Review worktrees and manage disk usage",
   "settings.workspaces.filter.all": "All projects",
   "settings.workspaces.empty": "No worktrees yet",
-  "settings.workspaces.empty.description": "Worktrees created in OpenCode will appear here",
+  "settings.workspaces.empty.description": "Worktrees created in OPT Harness will appear here",
   "settings.workspaces.count.one": "{{count}} worktree",
   "settings.workspaces.count.other": "{{count}} worktrees",
   "settings.workspaces.sessions.one": "{{count}} session in {{project}}",
@@ -1728,7 +1724,7 @@ export const dict = {
   "workspace.delete.button": "Delete worktree",
 
   "deepLink.open.title": "Open “{{name}}” as a project?",
-  "deepLink.open.description": "A link asked OpenCode to open this folder.",
+  "deepLink.open.description": "A link asked OPT Harness to open this folder.",
   "deepLink.open.folder": "Folder",
   "deepLink.open.prompt": "Prompt",
   "deepLink.open.warning": "Opening a folder runs the plugins and settings inside it. Only open folders you trust.",

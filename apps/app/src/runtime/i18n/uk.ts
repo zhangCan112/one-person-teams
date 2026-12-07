@@ -319,8 +319,6 @@ export const dict = {
   "error.page.action.checkUpdates": "Перевірити оновлення",
   "error.page.action.updateTo": "Оновити до {{version}}",
   "error.page.circular": "[Циклічне]",
-  "error.page.report.prefix": "Будь ласка, повідомте про цю помилку команді OpenCode",
-  "error.page.report.discord": "у Discord",
   "error.page.version": "Версія: {{version}}",
 
   "error.dev.rootNotFound":
@@ -452,7 +450,6 @@ export const dict = {
   "common.time.daysAgo.short": "{{count}} дн тому",
 
   "sidebar.settings": "Налаштування",
-  "sidebar.help": "Довідка",
   "sidebar.project.recentSessions": "Нещодавні сесії",
   "sidebar.project.clearNotifications": "Очистити сповіщення",
 
@@ -464,15 +461,15 @@ export const dict = {
   "settings.general.section.sounds": "Звукові ефекти",
 
   "settings.general.row.language.title": "Мова",
-  "settings.general.row.language.description": "Змінити мову інтерфейсу OpenCode",
+  "settings.general.row.language.description": "Змінити мову інтерфейсу OPT Harness",
   "settings.general.row.shell.title": "Оболонка термінала",
   "settings.general.row.shell.description": "Оболонка для термінала та інструментів агента",
   "settings.general.row.shell.autoDefault": "Автоматично (за замовчуванням)",
   "settings.general.row.shell.terminalOnly": "тільки термінал",
   "settings.general.row.colorScheme.title": "Кольорова схема",
-  "settings.general.row.colorScheme.description": "Виберіть, чи OpenCode використовує системну, світлу або темну тему",
+  "settings.general.row.colorScheme.description": "Виберіть, чи OPT Harness використовує системну, світлу або темну тему",
   "settings.general.row.theme.title": "Тема",
-  "settings.general.row.theme.description": "Налаштуйте тему OpenCode.",
+  "settings.general.row.theme.description": "Налаштуйте тему OPT Harness.",
   "settings.general.row.font.title": "Шрифт коду",
   "settings.general.row.font.description": "Налаштуйте шрифт, який використовується в блоках коду",
   "settings.general.row.terminalFont.title": "Шрифт термінала",
@@ -879,7 +876,7 @@ export const dict = {
   "settings.timeline.collapsed.label": "{{activity}} згорнуте",
   "session.new.workspace.search.empty": "Немає підходящих робочих дерев",
   "settings.workspaces.description": "Перегляньте робочі дерева та керуйте використанням диска",
-  "settings.workspaces.empty.description": "Робочі дерева, створені в OpenCode, з’являться тут",
+  "settings.workspaces.empty.description": "Робочі дерева, створені в OPT Harness, з’являться тут",
   "settings.workspaces.sessions.filtered.one": "{{count}} сесія",
   "settings.workspaces.sessions.filtered.other": "{{count}} сесії",
   "settings.workspaces.deleteAll.confirm.one": "Це назавжди видалить {{count}} вибране робоче дерево.",
@@ -971,7 +968,7 @@ export const dict = {
   "palette.group.settings": "Налаштування",
   "palette.session.location": "{{project}} · {{server}}",
   "dialog.provider.title": "Інтеграції",
-  "dialog.provider.description": "Підключіть сервіси, щоб OpenCode міг їх використовувати.",
+  "dialog.provider.description": "Підключіть сервіси, щоб OPT Harness міг їх використовувати.",
   "dialog.provider.group.services": "Сервіси",
   "dialog.provider.environmentOnly": "Лише середовище",
   "dialog.provider.signInRequired": "Потрібно увійти →",

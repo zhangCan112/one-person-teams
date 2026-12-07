@@ -11,7 +11,7 @@ import {
   type ParentProps,
 } from "solid-js"
 import { createStore, produce, unwrap } from "solid-js/store"
-import { Icon } from "@opencode/ui/icon"
+import { Icon } from "@opt-harness/ui/icon"
 import { encodeFilePath, getFilename, isMachinePath } from "@opencode/util/path"
 import {
   Command,

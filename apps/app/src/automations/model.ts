@@ -1,5 +1,5 @@
 import { getFilename } from "@opencode/util/path"
-import { displayName } from "@opencode/ui/project-avatar"
+import { displayName } from "@opt-harness/ui/project-avatar"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createMemo, startTransition } from "solid-js"
 import { createStore } from "solid-js/store"

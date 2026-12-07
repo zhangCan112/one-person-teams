@@ -1,5 +1,5 @@
 import { lazy, Suspense, type Component } from "solid-js"
-import { Loader } from "@opencode/ui/loader"
+import { Loader } from "@opt-harness/ui/loader"
 import type { ArtifactKind } from "@opencode/util/artifact"
 import { FileViewer, type FileViewerProps } from "@opencode/plugin/gui/file"
 import { bindPlugin, type Plugin } from "@opencode/plugin/gui"

@@ -1,5 +1,5 @@
 import type { JSX } from "solid-js"
-import { FileIcon } from "@opencode/ui/file-icon"
+import { FileIcon } from "@opt-harness/ui/file-icon"
 import { getFilename } from "@opencode/util/path"
 
 /** A file tab's trigger content. The selected tab's icon colour comes from the tab CSS. */

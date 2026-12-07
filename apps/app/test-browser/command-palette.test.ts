@@ -9,7 +9,7 @@ import {
 } from "@/shell/commands/palette"
 import { matchesCommandPaletteEntry } from "@/shell/commands/dialog"
 import { ServerConnection } from "@/runtime/server/registry"
-import { getProjectAvatarSource } from "@opencode/ui/project-avatar"
+import { getProjectAvatarSource } from "@opt-harness/ui/project-avatar"
 
 const project: Project = {
   id: "project-1",

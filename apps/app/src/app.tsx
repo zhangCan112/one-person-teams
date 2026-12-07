@@ -1,11 +1,11 @@
 import "@/index.css"
 import { VoiceProvider } from "@/voice/context"
 import { VoiceOverlay } from "@/voice/composer"
-import { DialogProvider } from "@opencode/ui/context/dialog"
-import { FileComponentProvider } from "@opencode/ui/context/file"
-import { installFocusRescue } from "@opencode/ui/context/focus-rescue"
-import { Font } from "@opencode/ui/font"
-import { ThemeProvider } from "@opencode/ui/theme/context"
+import { DialogProvider } from "@opt-harness/ui/context/dialog"
+import { FileComponentProvider } from "@opt-harness/ui/context/file"
+import { installFocusRescue } from "@opt-harness/ui/context/focus-rescue"
+import { Font } from "@opt-harness/ui/font"
+import { ThemeProvider } from "@opt-harness/ui/theme/context"
 import { MetaProvider, Title } from "@solidjs/meta"
 import { type BaseRouterProps, Router } from "@solidjs/router"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -26,6 +26,7 @@ import { ProjectIconsProvider } from "@/shell/layout/project-icons"
 import { GlobalProvider } from "@/runtime/server/runtime"
 import { SessionTitleRegeneratorProvider } from "@/session/commands/regenerate-title"
 import { LanguageProvider, UiI18nBridge, type Locale } from "@/runtime/i18n/language"
+import { APP_NAME } from "@/app-name"
 import { ServerConnection, ServersProvider } from "@/runtime/server/registry"
 import { SettingsProvider } from "@/settings/model"
 import { TabsProvider } from "@/shell/tabs/tabs"
@@ -71,7 +72,7 @@ export function AppBaseProviders(
 
   return (
     <MetaProvider>
-      <Title>OpenCode</Title>
+      <Title>{APP_NAME}</Title>
       <Font />
       <ThemeProvider onThemeApplied={(mode, scheme) => props.onThemeApplied?.(mode, scheme)}>
         <LanguageProvider locale={props.locale} onNativeTranslations={props.onNativeTranslations}>

@@ -3,7 +3,7 @@ import { parseDiffFromFile } from "@pierre/diffs"
 import { CurrentSessionProviders } from "../lab/current-session-lab"
 import { editThenTestDocument, reviewDiffs } from "../lab/current-session-fixtures"
 import { File } from "./file"
-import { Button } from "@opencode/ui/button"
+import { Button } from "@opt-harness/ui/button"
 import { SessionReview, type SessionReviewComment, type SessionReviewFocus } from "./session-review"
 
 type ReviewArgs = { split: boolean; empty: boolean; disableLineNumbers: boolean; overflow: "wrap" | "scroll" }

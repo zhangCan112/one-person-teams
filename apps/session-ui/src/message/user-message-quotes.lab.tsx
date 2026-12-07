@@ -172,7 +172,7 @@ const cases = {
     description: "A quote from outside the timeline names where it came from.",
     comments: [
       quote(
-        "error: Cannot find module '@opencode/ui/tooltip' imported from packages/session-ui/src/message/comment-card.tsx",
+        "error: Cannot find module '@opt-harness/ui/tooltip' imported from packages/session-ui/src/message/comment-card.tsx",
         "why does this only fail in the lab build?",
         terminal,
       ),
@@ -467,7 +467,7 @@ const rtlCases = {
     description: "Terminal output stays left-to-right inside a right-to-left bubble.",
     comments: [
       quote(
-        "error: Cannot find module '@opencode/ui/tooltip' imported from packages/session-ui/src/message/comment-card.tsx",
+        "error: Cannot find module '@opt-harness/ui/tooltip' imported from packages/session-ui/src/message/comment-card.tsx",
         "למה זה נכשל רק בבנייה של הסטוריז?",
         terminal,
       ),

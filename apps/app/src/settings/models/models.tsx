@@ -1,9 +1,9 @@
-import { Button } from "@opencode/ui/button"
-import { useDialog } from "@opencode/ui/context/dialog"
-import { useFilteredList } from "@opencode/ui/hooks"
-import { Icon } from "@opencode/ui/icon"
-import { Slash } from "@opencode/ui/slash"
-import { Switch } from "@opencode/ui/switch"
+import { Button } from "@opt-harness/ui/button"
+import { useDialog } from "@opt-harness/ui/context/dialog"
+import { useFilteredList } from "@opt-harness/ui/hooks"
+import { Icon } from "@opt-harness/ui/icon"
+import { Slash } from "@opt-harness/ui/slash"
+import { Switch } from "@opt-harness/ui/switch"
 import {
   batch,
   type Component,

@@ -1,4 +1,4 @@
-import { useDialog } from "@opencode/ui/context/dialog"
+import { useDialog } from "@opt-harness/ui/context/dialog"
 import { uuid } from "@opencode/util/uuid"
 import { ServerConnection, useServers } from "@/runtime/server/registry"
 import { ServerProvider } from "@/runtime/server/current"

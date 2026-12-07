@@ -1,7 +1,7 @@
 import { For, type JSX } from "solid-js"
-import { Icon } from "@opencode/ui/icon"
-import { IconButton } from "@opencode/ui/icon-button"
-import { Menu } from "@opencode/ui/menu"
+import { Icon } from "@opt-harness/ui/icon"
+import { IconButton } from "@opt-harness/ui/icon-button"
+import { Menu } from "@opt-harness/ui/menu"
 import { useLanguage } from "@/runtime/i18n/language"
 import {
   DEFAULT_RECENT_VIEW,

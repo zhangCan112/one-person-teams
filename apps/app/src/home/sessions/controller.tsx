@@ -1,8 +1,8 @@
 import type { SessionInfo } from "@opencode/client/promise"
-import { useDialog } from "@opencode/ui/context/dialog"
-import { Button } from "@opencode/ui/button"
-import { DialogFooter, DialogHeader, DialogTitleGroup, Dialog } from "@opencode/ui/dialog"
-import { prefersReducedMotion } from "@opencode/ui/motion"
+import { useDialog } from "@opt-harness/ui/context/dialog"
+import { Button } from "@opt-harness/ui/button"
+import { DialogFooter, DialogHeader, DialogTitleGroup, Dialog } from "@opt-harness/ui/dialog"
+import { prefersReducedMotion } from "@opt-harness/ui/motion"
 import { hashKey, onlineManager, useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,

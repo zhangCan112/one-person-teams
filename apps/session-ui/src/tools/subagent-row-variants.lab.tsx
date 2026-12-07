@@ -1,4 +1,4 @@
-import { TextShimmer } from "@opencode/ui/text-shimmer"
+import { TextShimmer } from "@opt-harness/ui/text-shimmer"
 import { For, type JSX } from "solid-js"
 import { CurrentSessionProviders } from "../lab/current-session-lab"
 import { labDocument, labTool } from "../lab/current-session-scenarios"

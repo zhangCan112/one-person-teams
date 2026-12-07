@@ -102,7 +102,7 @@ export const dict = {
   "settings.timeline.collapsed.label": "{{activity}} ist zusammengebrochen",
   "session.new.workspace.search.empty": "Keine passenden Arbeitsbereiche",
   "settings.workspaces.description": "Überprüfen Sie Arbeitsbereiche und verwalten Sie die Festplattennutzung",
-  "settings.workspaces.empty.description": "In OpenCode erstellte Arbeitsbereiche werden hier angezeigt",
+  "settings.workspaces.empty.description": "In OPT Harness erstellte Arbeitsbereiche werden hier angezeigt",
   "settings.workspaces.sessions.filtered.one": "{{count}}-Sitzung",
   "settings.workspaces.sessions.filtered.other": "{{count}}-Sitzungen",
   "settings.workspaces.deleteAll.confirm.one":
@@ -416,8 +416,6 @@ export const dict = {
   "error.page.action.checking": "Prüfen…",
   "error.page.action.checkUpdates": "Nach Updates suchen",
   "error.page.action.updateTo": "Auf {{version}} aktualisieren",
-  "error.page.report.prefix": "Bitte melden Sie diesen Fehler dem OpenCode-Team",
-  "error.page.report.discord": "auf Discord",
   "error.page.version": "Version: {{version}}",
   "error.dev.rootNotFound":
     "Wurzelelement nicht gefunden. Haben Sie vergessen, es in Ihre index.html aufzunehmen? Oder wurde das ID-Attribut falsch geschrieben?",
@@ -502,7 +500,6 @@ export const dict = {
   "common.loadMore": "Mehr laden",
   "common.key.esc": "ESC",
   "sidebar.settings": "Einstellungen",
-  "sidebar.help": "Hilfe",
   "sidebar.project.recentSessions": "Letzte Sitzungen",
   "sidebar.project.clearNotifications": "Benachrichtigungen löschen",
   "settings.section.server": "Server",
@@ -511,7 +508,7 @@ export const dict = {
   "settings.general.section.notifications": "Systembenachrichtigungen",
   "settings.general.section.sounds": "Soundeffekte",
   "settings.general.row.language.title": "Sprache",
-  "settings.general.row.language.description": "Die Anzeigesprache für OpenCode ändern",
+  "settings.general.row.language.description": "Die Anzeigesprache für OPT Harness ändern",
   "settings.general.row.shell.title": "Terminal-Shell",
   "settings.general.row.shell.description":
     "Wählen Sie die Shell für Ihr Terminal aus. Kompatible Shells werden auch für Tool-Aufrufe von Agenten verwendet.",
@@ -521,7 +518,7 @@ export const dict = {
   "settings.general.row.colorScheme.description":
     "Wählen Sie, ob OpenCode dem System-, hellen oder dunklen Thema folgt",
   "settings.general.row.theme.title": "Thema",
-  "settings.general.row.theme.description": "Das Thema von OpenCode anpassen.",
+  "settings.general.row.theme.description": "Das Thema von OPT Harness anpassen.",
   "settings.general.row.font.title": "Code-Schriftart",
   "settings.general.row.font.description": "Die in Codeblöcken verwendete Schriftart anpassen",
   "settings.general.row.terminalFont.title": "Terminalschriftart",
@@ -918,7 +915,7 @@ export const dict = {
   "palette.group.settings": "Einstellungen",
   "palette.session.location": "{{project}} · {{server}}",
   "dialog.provider.title": "Integrationen",
-  "dialog.provider.description": "Verbinden Sie Dienste, damit OpenCode sie nutzen kann.",
+  "dialog.provider.description": "Verbinden Sie Dienste, damit OPT Harness sie nutzen kann.",
   "dialog.provider.group.services": "Dienste",
   "dialog.provider.environmentOnly": "Nur Umgebung",
   "dialog.provider.signInRequired": "Anmeldung erforderlich →",

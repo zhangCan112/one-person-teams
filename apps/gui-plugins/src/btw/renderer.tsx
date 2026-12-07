@@ -1,5 +1,5 @@
 import { createMemo, lazy, onCleanup, Show, Suspense } from "solid-js"
-import { Icon } from "@opencode/ui/icon"
+import { Icon } from "@opt-harness/ui/icon"
 import { Command, createKeyed, usePanel, type PanelTab, type Plugin } from "@opencode/plugin/gui"
 import { BuiltinPanel, onIdle } from "@opencode/plugin/gui/builtin"
 import type Btw from "./index"

@@ -32,6 +32,10 @@ _Avoid_: 反向代理、网关、静态服务器
 
 ### 版本
 
+**OPT Harness**:
+自有 Web UI 的名字。界面里显示 `OPT Harness`，包名用 `opt-harness`，我们自己写的工作区包用 `@opt-harness/*`。例外是插件 SDK `@opencode/plugin`，它保留官方的名字，第三方插件按这个名字写。
+_Avoid_: OpenCode（指本应用时）、OPT-harness（界面里）、one-person-teams
+
 **初版**:
 自有 Web UI 的第一个可用版本，外观与功能与初始快照来源的那个官方版本保持一致，不含任何自定义功能。
 _Avoid_: MVP、v0、beta

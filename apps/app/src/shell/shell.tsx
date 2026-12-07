@@ -2,10 +2,11 @@ import { Title } from "@solidjs/meta"
 import { createEffect, createMemo, Show, Suspense, type ParentProps } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createMediaQuery } from "@solid-primitives/media"
-import { ResizeHandle } from "@opencode/ui/resize-handle"
-import { useDialog } from "@opencode/ui/context/dialog"
-import { prefersReducedMotion } from "@opencode/ui/motion"
+import { ResizeHandle } from "@opt-harness/ui/resize-handle"
+import { useDialog } from "@opt-harness/ui/context/dialog"
+import { prefersReducedMotion } from "@opt-harness/ui/motion"
 import { Titlebar } from "@/shell/titlebar/titlebar"
+import { APP_NAME } from "@/app-name"
 import { usePlatform } from "@/runtime/platform/platform"
 import { ToastRegion } from "@/shell/notifications/toast"
 import { createTipToasts } from "@/tips/model"
@@ -94,7 +95,7 @@ function SettingsWindowShell(props: ParentProps) {
         "--shell-bottom-inset": "8px",
       }}
     >
-      <Title>{`${language.t("sidebar.settings")} · OpenCode`}</Title>
+      <Title>{`${language.t("sidebar.settings")} · ${APP_NAME}`}</Title>
       <Show when={customTitlebar()}>
         <header
           data-slot="settings-window-titlebar"

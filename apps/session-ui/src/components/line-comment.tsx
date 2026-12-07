@@ -22,12 +22,12 @@ import {
   type LineCommentEditorConfig,
   type LineCommentEditorEffect,
   type LineCommentEditorEvent,
-} from "@opencode/ui/line-comment/machine"
-import { Button } from "@opencode/ui/button"
-import { FileIcon } from "@opencode/ui/file-icon"
-import { Icon } from "@opencode/ui/icon"
+} from "@opt-harness/ui/line-comment/machine"
+import { Button } from "@opt-harness/ui/button"
+import { FileIcon } from "@opt-harness/ui/file-icon"
+import { Icon } from "@opt-harness/ui/icon"
 import { installLineCommentStyles } from "./line-comment-styles"
-import { useI18n } from "@opencode/ui/context/i18n"
+import { useI18n } from "@opt-harness/ui/context/i18n"
 
 installLineCommentStyles()
 

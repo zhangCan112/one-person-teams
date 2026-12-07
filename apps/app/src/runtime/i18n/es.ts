@@ -96,7 +96,7 @@ export const dict = {
   "settings.timeline.collapsed.label": "{{activity}} colapsó",
   "session.new.workspace.search.empty": "No hay espacios de trabajo coincidentes",
   "settings.workspaces.description": "Revisar espacios de trabajo y administrar el uso del disco",
-  "settings.workspaces.empty.description": "Los espacios de trabajo creados en OpenCode aparecerán aquí",
+  "settings.workspaces.empty.description": "Los espacios de trabajo creados en OPT Harness aparecerán aquí",
   "settings.workspaces.sessions.filtered.one": "Sesión {{count}}",
   "settings.workspaces.sessions.filtered.other": "Sesiones {{count}}",
   "settings.workspaces.deleteAll.confirm.one":
@@ -511,8 +511,6 @@ export const dict = {
   "error.page.action.checking": "Comprobando…",
   "error.page.action.checkUpdates": "Buscar actualizaciones",
   "error.page.action.updateTo": "Actualizar a {{version}}",
-  "error.page.report.prefix": "Informa de este error al equipo de OpenCode",
-  "error.page.report.discord": "en Discord",
   "error.page.version": "Versión: {{version}}",
 
   "error.dev.rootNotFound":
@@ -610,7 +608,6 @@ export const dict = {
   "common.key.esc": "ESC",
 
   "sidebar.settings": "Ajustes",
-  "sidebar.help": "Ayuda",
   "sidebar.project.recentSessions": "Sesiones recientes",
   "sidebar.project.clearNotifications": "Borrar notificaciones",
 
@@ -622,15 +619,15 @@ export const dict = {
   "settings.general.section.sounds": "Efectos de sonido",
 
   "settings.general.row.language.title": "Idioma",
-  "settings.general.row.language.description": "Cambiar el idioma de visualización para OpenCode",
+  "settings.general.row.language.description": "Cambiar el idioma de visualización para OPT Harness",
   "settings.general.row.shell.title": "Shell del terminal",
   "settings.general.row.shell.description": "Shell que usan el terminal y las herramientas del agente",
   "settings.general.row.shell.autoDefault": "Automático (predeterminado)",
   "settings.general.row.shell.terminalOnly": "solo en el terminal",
   "settings.general.row.colorScheme.title": "Esquema de color",
-  "settings.general.row.colorScheme.description": "Elige si OpenCode sigue el tema del sistema, claro u oscuro",
+  "settings.general.row.colorScheme.description": "Elige si OPT Harness sigue el tema del sistema, claro u oscuro",
   "settings.general.row.theme.title": "Tema",
-  "settings.general.row.theme.description": "Personaliza el tema de OpenCode.",
+  "settings.general.row.theme.description": "Personaliza el tema de OPT Harness.",
   "settings.general.row.font.title": "Fuente de código",
   "settings.general.row.font.description": "Personaliza la fuente usada en bloques de código",
   "settings.general.row.terminalFont.title": "Fuente del terminal",
@@ -976,7 +973,7 @@ export const dict = {
   "palette.group.settings": "Ajustes",
   "palette.session.location": "{{project}} · {{server}}",
   "dialog.provider.title": "Integraciones",
-  "dialog.provider.description": "Conecta servicios para que OpenCode pueda usarlos.",
+  "dialog.provider.description": "Conecta servicios para que OPT Harness pueda usarlos.",
   "dialog.provider.group.services": "Servicios",
   "dialog.provider.environmentOnly": "Solo entorno",
   "dialog.provider.signInRequired": "Inicio de sesión requerido →",

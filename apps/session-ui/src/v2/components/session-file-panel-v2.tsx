@@ -1,5 +1,5 @@
-import { useI18n } from "@opencode/ui/context/i18n"
-import { Menu } from "@opencode/ui/menu"
+import { useI18n } from "@opt-harness/ui/context/i18n"
+import { Menu } from "@opt-harness/ui/menu"
 import { useLocale } from "@kobalte/core/i18n"
 import { Show, type JSX, type ParentProps } from "solid-js"
 import "./session-review-v2.css"

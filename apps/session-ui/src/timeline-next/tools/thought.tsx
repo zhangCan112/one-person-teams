@@ -1,6 +1,6 @@
 import type { SessionMessageAssistantReasoning } from "@opencode/client/promise"
-import { useI18n } from "@opencode/ui/context/i18n"
-import { TextShimmer } from "@opencode/ui/text-shimmer"
+import { useI18n } from "@opt-harness/ui/context/i18n"
+import { TextShimmer } from "@opt-harness/ui/text-shimmer"
 import { createMemo, Index, Show } from "solid-js"
 import { BasicTool } from "../../components/basic-tool"
 import { PacedMarkdown } from "../../message/message-content"

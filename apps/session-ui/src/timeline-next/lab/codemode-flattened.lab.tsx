@@ -1,4 +1,4 @@
-import { SegmentedControl, SegmentedControlItem } from "@opencode/ui/segmented-control"
+import { SegmentedControl, SegmentedControlItem } from "@opt-harness/ui/segmented-control"
 import { For, createEffect, createMemo, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import type { JsonValue, SessionMessageAssistant } from "@opencode/client/promise"

@@ -309,8 +309,6 @@ export const dict = {
   "error.page.action.checkUpdates": "Periksa pembaruan",
   "error.page.action.updateTo": "Perbarui ke {{version}}",
   "error.page.circular": "[Sirkular]",
-  "error.page.report.prefix": "Harap laporkan kesalahan ini ke tim OpenCode",
-  "error.page.report.discord": "di Discord",
   "error.page.version": "Versi: {{version}}",
 
   "error.dev.rootNotFound":
@@ -442,7 +440,6 @@ export const dict = {
   "common.time.daysAgo.short": "{{count}}h lalu",
 
   "sidebar.settings": "Pengaturan",
-  "sidebar.help": "Bantuan",
   "sidebar.project.recentSessions": "Sesi terbaru",
   "sidebar.project.clearNotifications": "Hapus notifikasi",
 
@@ -479,15 +476,15 @@ export const dict = {
   "settings.general.section.sounds": "Efek suara",
 
   "settings.general.row.language.title": "Bahasa",
-  "settings.general.row.language.description": "Ubah bahasa tampilan untuk OpenCode",
+  "settings.general.row.language.description": "Ubah bahasa tampilan untuk OPT Harness",
   "settings.general.row.shell.title": "Shell terminal",
   "settings.general.row.shell.description": "Shell yang digunakan oleh terminal dan alat agen",
   "settings.general.row.shell.autoDefault": "Otomatis (Bawaan)",
   "settings.general.row.shell.terminalOnly": "hanya terminal",
   "settings.general.row.colorScheme.title": "Skema warna",
-  "settings.general.row.colorScheme.description": "Pilih apakah OpenCode mengikuti tema sistem, terang, atau gelap",
+  "settings.general.row.colorScheme.description": "Pilih apakah OPT Harness mengikuti tema sistem, terang, atau gelap",
   "settings.general.row.theme.title": "Tema",
-  "settings.general.row.theme.description": "Sesuaikan tema OpenCode.",
+  "settings.general.row.theme.description": "Sesuaikan tema OPT Harness.",
   "settings.general.row.font.title": "Font kode",
   "settings.general.row.font.description": "Sesuaikan font yang digunakan di blok kode",
   "settings.general.row.terminalFont.title": "Font terminal",
@@ -865,7 +862,7 @@ export const dict = {
   "settings.timeline.collapsed.label": "{{activity}} diciutkan",
   "session.new.workspace.search.empty": "Tidak ada worktree yang cocok",
   "settings.workspaces.description": "Tinjau worktree dan kelola penggunaan disk",
-  "settings.workspaces.empty.description": "Worktree yang dibuat di OpenCode akan muncul di sini",
+  "settings.workspaces.empty.description": "Worktree yang dibuat di OPT Harness akan muncul di sini",
   "settings.workspaces.sessions.filtered.one": "{{count}} sesi",
   "settings.workspaces.sessions.filtered.other": "{{count}} sesi",
   "settings.workspaces.deleteAll.confirm.one": "Ini akan menghapus secara permanen {{count}} worktree yang dipilih.",
@@ -954,7 +951,7 @@ export const dict = {
   "palette.group.settings": "Pengaturan",
   "palette.session.location": "{{project}} · {{server}}",
   "dialog.provider.title": "Integrasi",
-  "dialog.provider.description": "Hubungkan layanan agar OpenCode dapat menggunakannya.",
+  "dialog.provider.description": "Hubungkan layanan agar OPT Harness dapat menggunakannya.",
   "dialog.provider.group.services": "Layanan",
   "dialog.provider.environmentOnly": "Hanya variabel lingkungan",
   "dialog.provider.signInRequired": "Perlu masuk →",
@@ -1160,7 +1157,7 @@ export const dict = {
   "home.sessions.load.failed": "Tidak dapat memuat sesi",
   "home.sessions.load.timeout": "Server terlalu lama menjawab",
   "tips.browse.title": "Kendalikan peramban Anda",
-  "tips.browse.description": "Biarkan OpenCode bekerja di peramban Anda dengan tab, login, dan ekstensi Anda.",
+  "tips.browse.description": "Biarkan OPT Harness bekerja di peramban Anda dengan tab, login, dan ekstensi Anda.",
   "tips.browse.install": "Instal",
   "tips.hex.title": "Gunakan suara Anda",
   "tips.hex.description":

@@ -1,9 +1,9 @@
-import { Button } from "@opencode/ui/button"
-import { Icon } from "@opencode/ui/icon"
-import { IconButton } from "@opencode/ui/icon-button"
-import { Menu } from "@opencode/ui/menu"
-import { Tabs } from "@opencode/ui/tabs"
-import { Tooltip } from "@opencode/ui/tooltip"
+import { Button } from "@opt-harness/ui/button"
+import { Icon } from "@opt-harness/ui/icon"
+import { IconButton } from "@opt-harness/ui/icon-button"
+import { Menu } from "@opt-harness/ui/menu"
+import { Tabs } from "@opt-harness/ui/tabs"
+import { Tooltip } from "@opt-harness/ui/tooltip"
 import { createMediaQuery } from "@solid-primitives/media"
 import {
   createEffect,

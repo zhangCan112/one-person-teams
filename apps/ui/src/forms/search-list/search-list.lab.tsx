@@ -1,6 +1,6 @@
 import { createEffect, createMemo } from "solid-js"
 import { createStore } from "solid-js/store"
-import { Keybind } from "@opencode/ui/keybind"
+import { Keybind } from "@opt-harness/ui/keybind"
 import { SearchHighlight, SearchList } from "./search-list"
 
 type Row = { id: string; section: string; title: string; description: string; keybind?: string[] }

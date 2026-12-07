@@ -1,7 +1,7 @@
-import { Button } from "@opencode/ui/button"
-import { Icon } from "@opencode/ui/icon"
-import { Switch } from "@opencode/ui/switch"
-import { Tabs } from "@opencode/ui/tabs"
+import { Button } from "@opt-harness/ui/button"
+import { Icon } from "@opt-harness/ui/icon"
+import { Switch } from "@opt-harness/ui/switch"
+import { Tabs } from "@opt-harness/ui/tabs"
 import { isLocationNotFoundError } from "@opencode/client/promise"
 import {
   type Component,

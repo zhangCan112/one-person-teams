@@ -1,4 +1,4 @@
-import { useI18n } from "@opencode/ui/context/i18n"
+import { useI18n } from "@opt-harness/ui/context/i18n"
 import { abort } from "@opencode/util/abort"
 import { checksum } from "@opencode/util/encode"
 import {
@@ -16,9 +16,9 @@ import {
   untrack,
 } from "solid-js"
 import { isServer, render } from "solid-js/web"
-import { Icon } from "@opencode/ui/icon"
-import { IconButton } from "@opencode/ui/icon-button"
-import { Tooltip } from "@opencode/ui/tooltip"
+import { Icon } from "@opt-harness/ui/icon"
+import { IconButton } from "@opt-harness/ui/icon-button"
+import { Tooltip } from "@opt-harness/ui/tooltip"
 import { canReusePendingBlock, completedProjection } from "./markdown-projection"
 import type { Block, Projection } from "./markdown-stream"
 import {

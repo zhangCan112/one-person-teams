@@ -11,12 +11,12 @@ import {
   untrack,
   type JSX,
 } from "solid-js"
-import { useDialog } from "@opencode/ui/context/dialog"
-import { Icon } from "@opencode/ui/icon"
-import { Button } from "@opencode/ui/button"
-import { Switch } from "@opencode/ui/switch"
-import { Tabs } from "@opencode/ui/tabs"
-import { TruncatedText } from "@opencode/ui/truncated-text"
+import { useDialog } from "@opt-harness/ui/context/dialog"
+import { Icon } from "@opt-harness/ui/icon"
+import { Button } from "@opt-harness/ui/button"
+import { Switch } from "@opt-harness/ui/switch"
+import { Tabs } from "@opt-harness/ui/tabs"
+import { TruncatedText } from "@opt-harness/ui/truncated-text"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useData } from "@/runtime/server/current"
 import { useServerSDK } from "@/runtime/server/client"

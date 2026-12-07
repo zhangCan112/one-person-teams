@@ -171,7 +171,29 @@ flowchart TD
 | `75524c6` | 删掉 "Go" 套餐升级面板和用量超限对话框 |
 | `ec78b58` | 隐藏"添加 Server"和 Server 切换器的入口，连接界面、编辑对话框和 Server 列表保留 |
 
-第 33 条（保留 PWA、官方账号登录、贡献者名单）不需要改动；第 34 条（改名换 logo）等名字定了再做。
+第 33 条（保留 PWA、官方账号登录、贡献者名单）不需要改动；第 34 条（改名换 logo）见下面的改名记录。
+
+**改名记录（2026-12-07，第 34 条的名称部分）**
+
+名字由用户定为 `OPT-harness`（One-Person Teams 的缩写 + harness）。logo 未定，这一轮没有换，图标、`Wordmark` 和 `Logo` 组件仍是上游的。
+
+| 位置 | 改动 |
+| --- | --- |
+| 根 `package.json` 的 `name` | `one-person-teams` 改为 `opt-harness`（npm 包名只能小写） |
+| 工作区包 `apps/app`、`ui`、`session-ui`、`gui-plugins`、`patchmark` | `@opencode/*` 改为 `@opt-harness/*`，引用它们的 455 个文件一并改。`apps/plugin`（插件 SDK）**保留 `@opencode/plugin`**：第三方插件按这个名字写，下一个任务"支持第三方插件的界面"要靠它 |
+| 界面显示的名字 | `OPT Harness`，集中写在 `apps/app/src/app-name.ts`。用到的地方：浏览器标题（首页、会话页、设置页）、PWA 清单 `manifest.json`、Windows 应用菜单的分组标题、连接界面的无障碍标签 |
+| 反馈入口（指向官方桌面版的 `opencode.ai/desktop-feedback`） | 删掉 4 处：崩溃页的"报告给 OpenCode 团队 / Discord"、标题栏移动端抽屉的"帮助"、首页项目列表的"帮助"、设置页的"Help & feedback"，以及设置搜索里指向它的条目 |
+| 界面文案里指"本应用"的 `OpenCode` | 8 个文案键改为 `OPT Harness`（显示语言、配色、主题、工作树空状态、连接服务、浏览器提示、API 密钥说明、深链接）。英、简中、繁中由人改；其余语言是把名字原位替换，其中芬兰语、匈牙利语、丹麦语、瑞典语的后缀和冠词手工修过 |
+
+没有改、有意保留的 `OpenCode`：
+
+- 指官方 OpenCode 本身或它的服务：`OPENCODE_SERVER_URL`、`opencode service status`、OpenCode Go / Zen / Console、`opencode.ai/docs` 等文档链接、"服务器运行的是 OpenCode x.y" 这类版本提示。
+- "关于"页：仍然写着 OpenCode、官网和商标声明。这份代码来自官方 OpenCode，这是如实的出处说明；要不要改成我们自己的关于页，待定。
+- 内置主题 `oc-2` 的名字、`Wordmark` 和图标：属于 logo，等 logo 定了一起处理。
+- 测试、lab 文件、注释里的 `OpenCode`。
+- `@opencode/client` 等官方 npm 包的类型名（如 `OpenCodeClient`）。
+
+删掉入口后不再有人用的 4 个文案键（`error.page.report.prefix`、`error.page.report.discord`、`sidebar.help`、`settings.helpFeedback`）已从所有语言文件删除。
 
 **清理中和计划不一样的地方**
 

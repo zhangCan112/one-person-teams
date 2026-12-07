@@ -21,11 +21,11 @@ import {
   type MarkdownCodeAction,
   type MarkdownCodeBlock,
   type MarkdownCodeBlocks,
-} from "@opencode/session-ui/context/markdown"
-import { SourcesProvider } from "@opencode/session-ui/context/sources"
-import { sourcesExperiment } from "@opencode/session-ui/sources/experiment"
-import { useTheme } from "@opencode/ui/theme/context"
-import type { DesktopTheme } from "@opencode/ui/theme/types"
+} from "@opt-harness/session-ui/context/markdown"
+import { SourcesProvider } from "@opt-harness/session-ui/context/sources"
+import { sourcesExperiment } from "@opt-harness/session-ui/sources/experiment"
+import { useTheme } from "@opt-harness/ui/theme/context"
+import type { DesktopTheme } from "@opt-harness/ui/theme/types"
 import {
   CodeBlock,
   CodeBlockAction,

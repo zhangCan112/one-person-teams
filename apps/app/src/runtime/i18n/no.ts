@@ -94,7 +94,7 @@ export const dict = {
   "settings.timeline.collapsed.label": "{{activity}} kollapset",
   "session.new.workspace.search.empty": "Ingen matchende arbeidsområder",
   "settings.workspaces.description": "Se gjennom arbeidsområder og administrer diskbruk",
-  "settings.workspaces.empty.description": "Arbeidstre opprettet i OpenCode vil vises her",
+  "settings.workspaces.empty.description": "Arbeidstre opprettet i OPT Harness vil vises her",
   "settings.workspaces.sessions.filtered.one": "{{count}} økt",
   "settings.workspaces.sessions.filtered.other": "{{count}} økter",
   "settings.workspaces.deleteAll.confirm.one": "Dette vil permanent slette {{count}} valgt arbeidsområde.",
@@ -483,8 +483,6 @@ export const dict = {
   "error.page.action.checking": "Sjekker…",
   "error.page.action.checkUpdates": "Se etter oppdateringer",
   "error.page.action.updateTo": "Oppdater til {{version}}",
-  "error.page.report.prefix": "Vennligst rapporter denne feilen til OpenCode-teamet",
-  "error.page.report.discord": "på Discord",
   "error.page.version": "Versjon: {{version}}",
 
   "error.dev.rootNotFound":
@@ -548,7 +546,6 @@ export const dict = {
   "common.key.esc": "ESC",
 
   "sidebar.settings": "Innstillinger",
-  "sidebar.help": "Hjelp",
   "sidebar.project.recentSessions": "Nylige sesjoner",
   "sidebar.project.clearNotifications": "Fjern varsler",
 
@@ -560,12 +557,12 @@ export const dict = {
   "settings.general.section.sounds": "Lydeffekter",
 
   "settings.general.row.language.title": "Språk",
-  "settings.general.row.language.description": "Endre visningsspråket for OpenCode",
+  "settings.general.row.language.description": "Endre visningsspråket for OPT Harness",
   "settings.general.row.colorScheme.title": "Fargevalg",
   "settings.general.row.colorScheme.description":
     "Velg om OpenCode skal følge systeminnstillingen eller bruke lyst eller mørkt tema",
   "settings.general.row.theme.title": "Tema",
-  "settings.general.row.theme.description": "Tilpass temaet i OpenCode.",
+  "settings.general.row.theme.description": "Tilpass temaet i OPT Harness.",
   "settings.general.row.font.title": "Kodefont",
   "settings.general.row.font.description": "Tilpass skrifttypen som brukes i kodeblokker",
   "settings.general.row.terminalFont.title": "Terminalskrift",
@@ -957,7 +954,7 @@ export const dict = {
   "palette.group.settings": "Innstillinger",
   "palette.session.location": "{{project}} · {{server}}",
   "dialog.provider.title": "Integrasjoner",
-  "dialog.provider.description": "Koble til tjenester slik at OpenCode kan bruke dem.",
+  "dialog.provider.description": "Koble til tjenester slik at OPT Harness kan bruke dem.",
   "dialog.provider.group.services": "Tjenester",
   "dialog.provider.environmentOnly": "Kun miljø",
   "dialog.provider.signInRequired": "Pålogging kreves →",
@@ -1158,7 +1155,7 @@ export const dict = {
   "home.sessions.load.failed": "Kunne ikke laste inn økter",
   "home.sessions.load.timeout": "Serveren brukte for lang tid på å svare",
   "tips.browse.title": "Styr nettleseren din",
-  "tips.browse.description": "La OpenCode jobbe i nettleseren din med fanene, påloggingene og utvidelsene dine.",
+  "tips.browse.description": "La OPT Harness jobbe i nettleseren din med fanene, påloggingene og utvidelsene dine.",
   "tips.browse.install": "Installer",
   "tips.hex.title": "Bruk stemmen din",
   "tips.hex.description":

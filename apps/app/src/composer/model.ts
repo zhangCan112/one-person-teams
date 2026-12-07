@@ -1,5 +1,5 @@
-import { ImagePreview } from "@opencode/ui/image-preview"
-import { useDialog } from "@opencode/ui/context/dialog"
+import { ImagePreview } from "@opt-harness/ui/image-preview"
+import { useDialog } from "@opt-harness/ui/context/dialog"
 import type { ReferenceInfo, SessionInfo } from "@opencode/client/promise"
 import type { Links, MountedSession } from "@opencode/plugin/gui"
 import { createComponent, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"

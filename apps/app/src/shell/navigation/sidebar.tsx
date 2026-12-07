@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show, startTransition, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Schema } from "effect"
-import { Menu } from "@opencode/ui/menu"
+import { Menu } from "@opt-harness/ui/menu"
 import { uuid } from "@opencode/util/uuid"
 import { useLanguage } from "@/runtime/i18n/language"
 import { Persistence } from "@/runtime/persistence/schema"

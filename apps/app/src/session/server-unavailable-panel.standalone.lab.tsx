@@ -1,4 +1,4 @@
-import { Button } from "@opencode/ui/button"
+import { Button } from "@opt-harness/ui/button"
 import { createSignal, Show } from "solid-js"
 import { DialogLabRuntime, LAB_LOCKED_SERVER, LAB_SERVER } from "@/lab/dialog-runtime"
 import { ServerProvider } from "@/runtime/server/current"

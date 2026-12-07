@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "name": "@opencode/patchmark",
+  "name": "@opt-harness/patchmark",
   "version": "2.4.5",
   "private": true,
   "type": "module",

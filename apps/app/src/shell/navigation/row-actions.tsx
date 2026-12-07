@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js"
-import { Icon } from "@opencode/ui/icon"
-import { IconButton } from "@opencode/ui/icon-button"
+import { Icon } from "@opt-harness/ui/icon"
+import { IconButton } from "@opt-harness/ui/icon-button"
 import { useLanguage } from "@/runtime/i18n/language"
 import { ROW_ACTIONS, type NavigationKey, type RowAction, type SessionRow } from "./model"
 
