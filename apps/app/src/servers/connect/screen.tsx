@@ -1,7 +1,7 @@
 import { lazy, Show, Suspense, type Component, type ComponentProps } from "solid-js"
 import { Button } from "@opt-harness/ui/button"
 import { TextInput } from "@opt-harness/ui/text-input"
-import { Wordmark } from "@opt-harness/ui/wordmark"
+import { Mark } from "@opt-harness/ui/logo"
 import { useLanguage } from "@/runtime/i18n/language"
 import { APP_NAME } from "@/app-name"
 import { createServerConnectController } from "./controller"
@@ -31,7 +31,7 @@ export function ConnectServerForm(props: {
     <main data-component="connect-server" aria-labelledby="server-connect-title">
       <div class="server-connect-content">
         <div class="server-connect-brand" role="img" aria-label={APP_NAME}>
-          <Wordmark />
+          <Mark class="size-24" />
         </div>
         <header>
           <h1 id="server-connect-title">{language.t("server.connect.title")}</h1>

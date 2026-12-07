@@ -16,7 +16,8 @@
 | `apps/plugin` | `packages/plugin` | 插件 SDK（含 GUI 插件宿主契约）。npm 上的同名包缺少 `gui/host`、`gui/builtin`、`gui/updater` 这几个子路径，所以拷贝。拷贝后 `src/gui/main.ts` 不再引用 Electron 的类型（按形状本地声明），`electron` 也不再是它的开发依赖 |
 | `apps/patchmark` | `packages/patchmark` | 流式 Markdown 补丁解析。npm 上没有发布，所以拷贝 |
 | `patches/` 里的 7 个补丁 | `patches/` | 上游给 `solid-js`、`vite`、`@corvu/drawer`、`@dnd-kit/dom`、`@kobalte/core`、`@tanstack/virtual-core`、`@pierre/trees` 打的补丁 |
-| `apps/app/icons/{dev,beta,prod}/` | `packages/desktop/icons/{dev,beta,prod}/` | 每个渠道 4 个图标文件（`icon.ico`、`icon.png`、`ios/AppIcon-60x60@3x.png`、`android/mipmap-xxxhdpi/ic_launcher.png`），构建时读取 |
+
+`apps/app/icons/` 原先拷自 `packages/desktop/icons/{dev,beta,prod}/`，2026-12-07 起已全部换成本仓库自己的图标（见 `docs/brand/`），不再是上游内容。
 
 其余 `@opencode/*` 依赖（`client`、`schema`、`protocol`、`util`、`ai`、`theme`）直接使用 npm 上官方发布的包，版本写在根 `package.json` 的 `catalog` 里。
 

@@ -1,32 +1,34 @@
 import { type ComponentProps } from "solid-js"
+import lion from "../assets/brand/lion.png"
+
+// The brand mark is the lion artwork (apps/ui/src/assets/brand/lion.png), drawn in one red; the interface's
+// own ground shows through it. `Logo` below is still the upstream lettering: the new-session wordmark's
+// lodger and brick-breaker are built on the shape of those letters, so it stays until that piece is redone.
 
 export const Mark = (props: { class?: string }) => {
-  return (
-    <svg
-      data-component="logo-mark"
-      classList={{ [props.class ?? ""]: !!props.class }}
-      viewBox="0 0 16 20"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <path data-slot="logo-logo-mark-shadow" d="M12 16H4V8H12V16Z" fill="var(--icon-weak-base)" />
-      <path data-slot="logo-logo-mark-o" d="M12 4H4V16H12V4ZM16 20H0V0H16V20Z" fill="var(--icon-strong-base)" />
-    </svg>
-  )
+  return <img data-component="logo-mark" src={lion} alt="" draggable={false} classList={{ [props.class ?? ""]: !!props.class }} />
 }
 
-export const Splash = (props: Pick<ComponentProps<"svg">, "ref" | "class">) => {
+export const Splash = (props: Pick<ComponentProps<"img">, "ref" | "class">) => {
+  return <img ref={props.ref} data-component="logo-splash" src={lion} alt="" draggable={false} classList={{ [props.class ?? ""]: !!props.class }} />
+}
+
+/** The lion beside the name, for places that show the app's identity in one line. */
+export const Lockup = (props: { class?: string }) => {
   return (
-    <svg
-      ref={props.ref}
-      data-component="logo-splash"
-      classList={{ [props.class ?? ""]: !!props.class }}
-      viewBox="0 0 80 100"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <path d="M60 80H20V40H60V80Z" fill="var(--icon-base)" />
-      <path d="M60 20H20V80H60V20ZM80 100H0V0H80V100Z" fill="var(--icon-strong-base)" />
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 234 42" fill="none" classList={{ [props.class ?? ""]: !!props.class }}>
+      <image href={lion} x="0" y="0" width="42" height="42" />
+      <text
+        x="50"
+        y="30"
+        font-family="var(--font-family-sans)"
+        font-size="25"
+        font-weight="600"
+        letter-spacing="1"
+        fill="var(--icon-strong-base)"
+      >
+        OPT HARNESS
+      </text>
     </svg>
   )
 }
@@ -41,7 +43,7 @@ export const Logo = (props: { class?: string }) => {
     >
       <g>
         <path d="M18 30H6V18H18V30Z" fill="var(--icon-weak-base)" />
-        <path d="M18 12H6V30H18V12ZM24 36H0V6H24V36Z" fill="var(--icon-base)" />
+        <path d="M18 12H6V30H18V36H0V6H24V36Z" fill="var(--icon-base)" />
         <path d="M48 30H36V18H48V30Z" fill="var(--icon-weak-base)" />
         <path d="M36 30H48V12H36V30ZM54 36H36V42H30V6H54V36Z" fill="var(--icon-base)" />
         <path d="M84 24V30H66V24H84Z" fill="var(--icon-weak-base)" />

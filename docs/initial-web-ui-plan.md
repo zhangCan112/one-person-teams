@@ -175,7 +175,7 @@ flowchart TD
 
 **改名记录（2026-12-07，第 34 条的名称部分）**
 
-名字由用户定为 `OPT-harness`（One-Person Teams 的缩写 + harness）。logo 未定，这一轮没有换，图标、`Wordmark` 和 `Logo` 组件仍是上游的。
+名字由用户定为 `OPT-harness`（One-Person Teams 的缩写 + harness）。logo 在同一天稍后选定，见下面的"logo 记录"。
 
 | 位置 | 改动 |
 | --- | --- |
@@ -189,11 +189,27 @@ flowchart TD
 
 - 指官方 OpenCode 本身或它的服务：`OPENCODE_SERVER_URL`、`opencode service status`、OpenCode Go / Zen / Console、`opencode.ai/docs` 等文档链接、"服务器运行的是 OpenCode x.y" 这类版本提示。
 - "关于"页：仍然写着 OpenCode、官网和商标声明。这份代码来自官方 OpenCode，这是如实的出处说明；要不要改成我们自己的关于页，待定。
-- 内置主题 `oc-2` 的名字、`Wordmark` 和图标：属于 logo，等 logo 定了一起处理。
+- 内置主题 `oc-2` 的显示名、图标、`Wordmark` 和 `Logo` 组件：后来已随 logo 一起处理，见"logo 记录"（`Logo` 例外，见该节末尾）。
 - 测试、lab 文件、注释里的 `OpenCode`。
 - `@opencode/client` 等官方 npm 包的类型名（如 `OpenCodeClient`）。
 
 删掉入口后不再有人用的 4 个文案键（`error.page.report.prefix`、`error.page.report.discord`、`sidebar.help`、`settings.helpFeedback`）已从所有语言文件删除。
+
+**logo 记录（2026-12-07）**
+
+用户选定的是一张舞狮头的红白图（纸剪风格），不是最初设想的"线条雄狮"。原图存在 `docs/brand/lion-source.png`，所有图标和界面里用的图都由 `docs/brand/make-assets.py` 从它生成（需要 Python 和 Pillow：`python docs/brand/make-assets.py docs/brand/lion-source.png .`）。脚本把偏灰的背景压成透明，红色统一成一种（`#C1181B`，取自原图），裁掉边距后按各个目标尺寸导出。
+
+| 位置 | 内容 |
+| --- | --- |
+| `apps/app/icons/{dev,beta,prod}/` | 构建时读取的 12 个图标文件（`vite.icons.ts`）：`icon.png` 512、`icon.ico`（16 到 256 共 7 层）、iOS 180、Android 192。三个渠道用同一张图 |
+| `apps/app/public/` 和 `apps/ui/src/assets/favicon/` | `favicon.ico`、`favicon-v3.ico`、`favicon-96x96*.png`、`apple-touch-icon*.png`、`web-app-manifest-*.png`、`social-share*.png` 全部换成狮子；两个 `favicon*.svg` 删除（它们是上游的 OpenCode 标志） |
+| `apps/ui/src/assets/brand/lion.png` | 透明底的 256px，给界面里的 `Mark`、`Lockup` 用 |
+| `@opt-harness/ui/logo` | `Mark`、`Splash` 改为显示狮子；新增 `Lockup`（狮子 + "OPT HARNESS"），崩溃页用它 |
+| 连接界面 | 左上角显示狮子（96px），不再用字标 `Wordmark` |
+| 内置主题 `oc-2` 的显示名、`site.webmanifest`、`Favicon` 组件的标题 | 改为 `OPT Harness` |
+| 浏览器通知的图标 | 从 `opencode.ai` 的外链改为本地的 `/web-app-manifest-192x192.png` |
+
+还没换的：新会话页的大字标 `NewSessionWordmark`（`apps/app/src/new-session/wordmark.tsx`）。它不只是图：字母的形状是"住客"彩蛋和打砖块小游戏的碰撞几何，`@opt-harness/ui/logo` 的 `Logo` 仍是上游的 "opencode" 字母就是为它保留的。换成狮子和新名字要重新设计这个交互，等用户决定。`OpenCodeLogo`（`apps/app/src/providers/opencode-logo.tsx`）是 OpenCode 模型提供方的标志，不属于我们的品牌，不改。
 
 **清理中和计划不一样的地方**
 
