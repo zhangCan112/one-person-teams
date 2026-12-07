@@ -1,5 +1,7 @@
 # Built-in GUI plugins
 
+> **This fork is Web UI only.** The desktop-only built-ins (`browser`, `ssh`, `pairing`, `wsl`) and the main-process entries of `debug` and `updater` were removed, and `src/main.ts` lists built-ins without a `mainEntry`. Code blocks below that quote them (including the [`src/pairing`](#build-your-first-plugin) walkthrough) illustrate the SDK and were left as upstream wrote them; they no longer refer to files in this tree.
+
 Every feature of the desktop and web app that is not the core shell is a built-in GUI plugin: the terminal, review, files, the browser, SSH, WSL, the updater and more. Each one builds only on the GUI plugin SDK in [`packages/plugin/src/gui`](../plugin/src/gui), the same `@opencode/plugin/gui` that third-party plugins use. The SDK is typed so that the common bugs fail to compile or fail the lint, and every declaration has TSDoc, so editor hovers answer most questions. This guide shows how the parts fit, with code from the plugins that ship. [Build your first plugin](#build-your-first-plugin) walks through [`src/pairing`](src/pairing), a small built-in that uses both processes. `bun run lint` checks every code block marked with its source against that source.
 
 - Window SDK: `@opencode/plugin/gui` ([`index.ts`](../plugin/src/gui/index.ts))

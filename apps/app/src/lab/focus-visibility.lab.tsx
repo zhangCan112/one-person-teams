@@ -11,7 +11,6 @@ import "@/settings/workspaces/project.css"
 import "@/shell/palette-menu.css"
 import "@/shell/search-list.css"
 import "@opencode/session-ui/sources/panel"
-import "../../../gui-plugins/src/browser/bar.css"
 import treeFocusCss from "../../../gui-plugins/src/file/tree-focus.css?inline"
 
 import { SessionFilePanelV2 } from "@opencode/session-ui/v2/session-file-panel-v2"
@@ -732,45 +731,6 @@ const surfaces: Surface[] = [
         }),
       ),
     ],
-    also: [],
-  },
-  {
-    name: "Browser device toolbar",
-    cases: (["width", "height"] as const).map((axis) => ({
-      name: `${axis === "width" ? "Side" : "Bottom"} resize grip: the preview clips the keyboard ring`,
-      failure: "Clipped",
-      target: `[data-axis="${axis}"]`,
-      keys: "Enable the browser device toolbar, choose a device size, and Tab to the resize grip.",
-      sizing: "The preview clips at its outer edge. Each grip has a 14px hit area.",
-      source: "gui-plugins/src/browser/bar.css",
-      fix: "Draw the shared 2px ring inset around the rounded hit area so the preview cannot clip it. The grip still resizes the same way.",
-      render: () => (
-        <div
-          data-component="browser-preview"
-          data-fixed
-          data-resizable
-          style={{ "grid-template": "100px / 220px", width: "234px", height: "118px", "box-sizing": "border-box" }}
-        >
-          <div class="rounded-[6px] bg-v2-background-bg-base" aria-hidden="true" />
-          <div
-            data-slot="browser-viewport-grip"
-            data-axis="width"
-            role="separator"
-            tabIndex={0}
-            aria-label="Resize viewport width"
-            aria-orientation="vertical"
-          />
-          <div
-            data-slot="browser-viewport-grip"
-            data-axis="height"
-            role="separator"
-            tabIndex={0}
-            aria-label="Resize viewport height"
-          />
-          <div data-slot="browser-viewport-grip" data-axis="corner" aria-hidden="true" />
-        </div>
-      ),
-    })),
     also: [],
   },
   {

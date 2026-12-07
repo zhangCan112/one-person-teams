@@ -6,29 +6,26 @@ import terminal from "./terminal"
 import file from "./file"
 import review from "./review"
 import details from "./details"
-import browser from "./browser"
-import pairing from "./pairing"
 import updater from "./updater"
-import ssh from "./ssh"
-import wsl from "./wsl"
 import microsoftOffice from "./microsoft-office"
 import sources from "./sources"
 import goal from "./goal"
 
-/** Built-in plugins with their main entries, by id. Lists every built-in so their ids stay reserved. */
+/**
+ * Built-in plugins with their main entries, by id. Lists every built-in so their ids stay reserved.
+ *
+ * The Web UI has no main process, so no built-in declares a `mainEntry` here; the desktop halves of `debug` and
+ * `updater`, and the desktop-only built-ins, are not part of this fork.
+ */
 export const builtins = compose({
   context,
   btw,
-  debug: { ...debug, mainEntry: () => import("./debug/main") },
+  debug,
   terminal,
   file,
   review,
   details,
-  browser: { ...browser, mainEntry: () => import("./browser/main") },
-  pairing: { ...pairing, mainEntry: () => import("./pairing/main") },
-  updater: { ...updater, mainEntry: () => import("./updater/main") },
-  ssh: { ...ssh, mainEntry: () => import("./ssh/main") },
-  wsl: { ...wsl, mainEntry: () => import("./wsl/main") },
+  updater,
   "microsoft-office": microsoftOffice,
   sources,
   goal,
