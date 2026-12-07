@@ -28,7 +28,7 @@ import { useComposerState } from "@/composer/persistence"
 import type { ComposerStateValue } from "@/composer/state"
 import { useLocal } from "@/providers/models/selection"
 import { useServer } from "@/runtime/server/current"
-import { ServerConnection, useServers } from "@/runtime/server/registry"
+import { useServers } from "@/runtime/server/registry"
 import { isServerIncompatible } from "@/runtime/server/health-machine"
 import { sessionInWorkspace, sessionProject, type SessionModel } from "@/session/model"
 import { useFile } from "@/workspaces/files/model"
@@ -99,7 +99,7 @@ export function createMountedSession(session: SessionModel) {
       return server.isLocal
     },
     get builtin() {
-      return ServerConnection.builtin(server.conn)
+      return servers.current(server.conn)
     },
     get compatible() {
       return !isServerIncompatible(server.health)

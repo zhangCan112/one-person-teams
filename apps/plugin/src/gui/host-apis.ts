@@ -25,7 +25,7 @@ export interface ServerRef {
   readonly data: Data
   /** The app's own local server, or a loopback http connection to its port. */
   readonly local: boolean
-  /** The app's own server, the desktop sidecar. */
+  /** The app's own server: the desktop sidecar, or on the web the server that served the app. Main-process capabilities are not implied; each one reports whether it is provided. */
   readonly builtin: boolean
   /** The server's version works with this app; false after a health check found it incompatible. */
   readonly compatible: boolean

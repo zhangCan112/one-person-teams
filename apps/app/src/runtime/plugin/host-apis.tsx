@@ -587,7 +587,7 @@ export function createPluginAttachment(apis: HostApis) {
         return servers.local(listed())
       },
       get builtin() {
-        return ServerConnection.builtin(listed())
+        return servers.current(listed())
       },
       get compatible() {
         return !isServerIncompatible(global.servers.health[key])
