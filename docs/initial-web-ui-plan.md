@@ -117,3 +117,42 @@ flowchart TD
 - 终端插件：已核实，它需要的终端接口在官方托管服务上始终注册、没有开关，官方默认端口在 Windows 上是 28766。UI 托管进程需要支持转发 WebSocket，这会写进第 3 步。
 - 桌面端依赖：被砍的插件引用了 electron 这类很重的开发依赖。初版期间只在构建确实需要时才装，否则不装。
 - 我不会做的事：不改你全局 OpenCode 的任何配置，不读它的状态文件，不替你启停托管服务。
+
+## 五、执行记录（2026-12-07）
+
+第 0 到第 3 步已完成，停在第 4 步"初版验收"，等你用 `bun start` 在浏览器里走一遍。提交历史：
+
+| 提交 | 内容 |
+| --- | --- |
+| `d2caeaa` | 仓库骨架、词汇表、本计划 |
+| `f442f61` | ADR 0001 |
+| `cae12a5` | 提交一：`app`、`ui`、`session-ui`、`gui-plugins` 原始拷贝（4930 个文件，一字未改） |
+| `086501e`、`5679ab2` | 补两个原始拷贝：`patchmark`（npm 上没有）、`plugin`（npm 上的包缺少 GUI 宿主用到的几个子路径） |
+| `eba59bd` | 提交二：适配改动 |
+
+**和计划不一样的地方**
+
+- 多拷了两个包：`patchmark`（`session-ui` 依赖，npm 未发布）和 `plugin`（`app` 的插件宿主要用它的 `gui/host`、`gui/builtin`、`gui/updater` 子路径，npm 上的构建产物没有这几个文件）。按第 8 条的规则办的：npm 没有就拷。
+- 图标拷了 `dev`、`beta`、`prod` 三个渠道，而不是只有 `dev`。上游的图标测试会逐个渠道构建，只拷一个渠道会让测试失败。
+- 根 `package.json` 多了三个开发依赖：`prettier`（上游 `ui` 的一个测试要用）、`ws`（UI 托管进程转发终端的 WebSocket 要用）、以及 `electron` 被列入 `trustedDependencies`（上游测试要用真 Electron）。
+- `app` 的开发依赖里加了 `@opencode/plugin-browser`，因为上游有一个测试通过 workspace 相对路径引用它，改成从 npm 包引用。
+- `app`、`session-ui` 的 Playwright 组件测试依赖上游的 `packages/lab`，没有拷。所以 `bun run typecheck` 在这两个包里会报错，全部集中在 `component-tests/` 和 `playwright.*.config.ts`，源码本身类型检查是干净的。
+- "UI 给出版本不一致提示"目前只在 UI 托管进程的终端里打印，没有做进界面（做进界面算自定义功能）。
+
+**测试现状**
+
+| 包 | 结果 |
+| --- | --- |
+| `app` | 单元 3151 通过，浏览器 394 通过，0 失败 |
+| `ui` | 696 通过，0 失败 |
+| `session-ui` | 756 通过，3 跳过，0 失败 |
+| `plugin` | 38 通过，0 失败 |
+| `patchmark` | 23 通过，0 失败 |
+| `gui-plugins` | 2131 通过，21 失败 |
+
+`gui-plugins` 的 21 个失败全在 `src/browser/` 下，是内置浏览器插件用真 Electron 跑的桌面端测试。这台机器上 Electron 必须加 `--no-sandbox` 才能启动，而测试夹具自己拉起 Electron，改不了参数。这个插件本来就是清理步骤里要砍的。
+
+**这台机器特有的两件事**
+
+- 本机有一个本地代理把 `github.com` 的证书换成了自己的（SteamTools）。Bun 不信任那张证书，所以 `bun install` 从 GitHub 拉终端组件时会失败。临时的绕法是先把那张根证书导出成 PEM，再给 Bun 设 `NODE_EXTRA_CA_CERTS` 指向它。以后重新 `bun install` 时如果再遇到 `UNABLE_TO_VERIFY_LEAF_SIGNATURE`，就是这个原因。
+- 官方托管服务的地址是 `http://127.0.0.1:28894`（`opencode service status` 查到的），不是官方默认端口。所以 UI 托管进程和 `bun dev` 都不写死端口，而是问 `opencode service status`；也可以用环境变量 `OPENCODE_SERVER_URL` 直接指定。
