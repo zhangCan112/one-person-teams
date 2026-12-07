@@ -120,7 +120,7 @@ flowchart TD
 
 ## 五、执行记录（2026-12-07）
 
-第 0 到第 3 步已完成。**第 4 步初版验收已于 2026-12-07 由用户在浏览器里走通，通过。** 下一步是第 5 步清理，按上面第 30 到 34 条执行，逐项提交。提交历史：
+第 0 到第 3 步已完成。**第 4 步初版验收已于 2026-12-07 由用户在浏览器里走通，通过。** 第 5 步清理的进行情况见下面"第 5 步清理记录"。提交历史：
 
 | 提交 | 内容 |
 | --- | --- |
@@ -136,7 +136,7 @@ flowchart TD
 - 图标拷了 `dev`、`beta`、`prod` 三个渠道，而不是只有 `dev`。上游的图标测试会逐个渠道构建，只拷一个渠道会让测试失败。
 - 根 `package.json` 多了三个开发依赖：`prettier`（上游 `ui` 的一个测试要用）、`ws`（UI 托管进程转发终端的 WebSocket 要用）、以及 `electron` 被列入 `trustedDependencies`（上游测试要用真 Electron）。
 - `app` 的开发依赖里加了 `@opencode/plugin-browser`，因为上游有一个测试通过 workspace 相对路径引用它，改成从 npm 包引用。
-- `app`、`session-ui` 的 Playwright 组件测试依赖上游的 `packages/lab`，没有拷。所以 `bun run typecheck` 在这两个包里会报错，全部集中在 `component-tests/` 和 `playwright.*.config.ts`，源码本身类型检查是干净的。
+- `app`、`session-ui` 的 Playwright 组件测试依赖上游的 `packages/lab`，没有拷。初版期间 `bun run typecheck` 因此在这两个包里报错；第 5 步把这批测试删掉之后，类型检查整个仓库是干净的。
 - "UI 给出版本不一致提示"目前只在 UI 托管进程的终端里打印，没有做进界面（做进界面算自定义功能）。
 
 **测试现状**
@@ -156,3 +156,26 @@ flowchart TD
 
 - 本机有一个本地代理把 `github.com` 的证书换成了自己的（SteamTools）。Bun 不信任那张证书，所以 `bun install` 从 GitHub 拉终端组件时会失败。临时的绕法是先把那张根证书导出成 PEM，再给 Bun 设 `NODE_EXTRA_CA_CERTS` 指向它。以后重新 `bun install` 时如果再遇到 `UNABLE_TO_VERIFY_LEAF_SIGNATURE`，就是这个原因。
 - 官方托管服务的地址是 `http://127.0.0.1:28894`（`opencode service status` 查到的），不是官方默认端口。所以 UI 托管进程和 `bun dev` 都不写死端口，而是问 `opencode service status`；也可以用环境变量 `OPENCODE_SERVER_URL` 直接指定。
+
+**第 5 步清理记录（2026-12-07）**
+
+按第 30 到 34 条逐项提交。测试全部通过，0 失败；`gui-plugins` 原有的 21 个 Electron 失败随插件一起消失。
+
+| 提交 | 内容 |
+| --- | --- |
+| `5e1a83c` | 砍掉 `browser`、`ssh`、`pairing`、`wsl` 四个内置插件，以及 `debug`、`updater` 的主进程入口和只被它们用到的依赖。`debug`、`updater` 窗口那一侧原样保留 |
+| `9857bdb` | 去掉 `electron` 依赖；删掉引导安装浏览器扩展的提示 |
+| `3c20d7c` | 删掉 Playwright e2e 和组件测试，只留插件宿主的三个参考文件 |
+| `45265b4` | 删掉 `apps/app/perf` 的基准测试 |
+| `f35cdcc` | 删掉 Sentry |
+| `75524c6` | 删掉 "Go" 套餐升级面板和用量超限对话框 |
+| `ec78b58` | 隐藏"添加 Server"和 Server 切换器的入口，连接界面、编辑对话框和 Server 列表保留 |
+
+第 33 条（保留 PWA、官方账号登录、贡献者名单）不需要改动；第 34 条（改名换 logo）等名字定了再做。
+
+**清理中和计划不一样的地方**
+
+- 为了去掉 `electron`，改了 `apps/plugin` 这份原始拷贝：`src/gui/main.ts` 把用到的三个 Electron 值改成按形状本地声明，包里不再依赖 `electron`。SDK 其余部分没动。
+- 清单之外一并删掉的：`apps/app/perf`（依赖已删的 e2e 工具，且要和上游 `origin/dev` 对比才能跑）；两个只用于发布到 npm 的小脚本（引用上游的包）；只为 Sentry 服务的崩溃页"上报"按钮；只为已删对话框服务的几个组件。
+- 用量超限对话框删掉以后，免费额度用完时不再弹窗，也不再把输入框换成升级面板，只会在时间线里看到那一步的报错，输入框照常可用。
+- 已知的残留：各语言文件里还留着不再引用的文案（`tips.browse.*`、`error.page.action.report*`、Go 套餐相关）；`apps/gui-plugins/README.md` 的指南里仍有引用已删插件的代码块，顶部加了说明。
