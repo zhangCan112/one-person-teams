@@ -5,8 +5,9 @@ import desktopPlugin, { channel } from "./vite.js"
 import { icons } from "./vite.icons"
 import { serviceWorker } from "./vite.pwa"
 
-// 官方托管服务的地址：`bun dev`（scripts/dev.ts）会先用 scripts/service-url.ts 查好放进 OPENCODE_SERVER_URL；
-// 直接在 apps/app 里跑 `bun dev` 时才在这里现查（`opencode service status` 是公开命令，不读它的状态文件）。
+// 官方托管服务的地址：`bun dev`（scripts/dev.ts）和 `bun run build`（scripts/build.ts）会先用 scripts/service-url.ts
+// 查好放进 OPENCODE_SERVER_URL；直接在 apps/app 里跑 `vite` 时才在这里现查（`opencode service status` 是公开命令，
+// 不读它的状态文件）。
 function managedServiceUrl(): string {
   if (process.env.OPENCODE_SERVER_URL) return process.env.OPENCODE_SERVER_URL.replace(/\/+$/, "")
 
@@ -26,7 +27,7 @@ function managedServiceUrl(): string {
   }
 
   throw new Error(
-    `查不到官方托管服务的地址：${String(lastError)}\n请从仓库根目录用 bun dev 启动，或用环境变量 OPENCODE_SERVER_URL 直接指定，例如 http://127.0.0.1:28766。`,
+    `查不到官方托管服务的地址：${String(lastError)}\n请从仓库根目录用 bun dev 或 bun start 启动，或用环境变量 OPENCODE_SERVER_URL 直接指定，例如 http://127.0.0.1:28766。`,
   )
 }
 

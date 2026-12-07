@@ -1,5 +1,6 @@
 // UI 托管进程：把构建出来的自有 Web UI 提供给浏览器，并把 OpenCode 的 API 请求转交给本机的官方托管服务。
 //
+//   bun run build           先查出官方托管服务的地址，再构建（scripts/build.ts）
 //   bun run host            只启动托管进程（需要先 `bun run build`）
 //   bun start               先构建，再启动托管进程
 //
