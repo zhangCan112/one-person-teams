@@ -225,6 +225,18 @@
         "solid-js": "^1.9.8",
       },
     },
+    "plugins/glm-quota-wakeup": {
+      "name": "@opt-harness/plugin-glm-quota-wakeup",
+      "version": "0.1.0",
+      "dependencies": {
+        "@opencode/plugin": "catalog:",
+      },
+      "devDependencies": {
+        "@tsconfig/bun": "catalog:",
+        "@types/bun": "catalog:",
+        "@typescript/native": "catalog:",
+      },
+    },
   },
   "patchedDependencies": {
     "@pierre/trees@1.0.0-beta.6": "patches/@pierre%2Ftrees@1.0.0-beta.6.patch",
@@ -740,6 +752,8 @@
     "@opt-harness/gui-plugins": ["@opt-harness/gui-plugins@workspace:apps/gui-plugins"],
 
     "@opt-harness/patchmark": ["@opt-harness/patchmark@workspace:apps/patchmark"],
+
+    "@opt-harness/plugin-glm-quota-wakeup": ["@opt-harness/plugin-glm-quota-wakeup@workspace:plugins/glm-quota-wakeup"],
 
     "@opt-harness/session-ui": ["@opt-harness/session-ui@workspace:apps/session-ui"],
 

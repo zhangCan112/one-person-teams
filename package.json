@@ -12,11 +12,11 @@
     "host": "bun scripts/host.ts",
     "host:lan": "bun scripts/host.ts --lan",
     "dev:lan": "bun scripts/dev.ts --lan",
-    "typecheck": "bun run --cwd apps/app typecheck:tsc && bun run --cwd apps/ui typecheck:tsc && bun run --cwd apps/session-ui typecheck:tsc && bun run --cwd apps/gui-plugins typecheck:tsc && bun run --cwd apps/plugin typecheck:tsc && bun run --cwd apps/patchmark typecheck",
-    "test": "bun run --cwd apps/app test:unit && bun run --cwd apps/app test:browser && bun run --cwd apps/ui test && bun run --cwd apps/session-ui test && bun run --cwd apps/gui-plugins test && bun run --cwd apps/plugin test && bun run --cwd apps/patchmark test"
+    "typecheck": "bun run --cwd apps/app typecheck:tsc && bun run --cwd apps/ui typecheck:tsc && bun run --cwd apps/session-ui typecheck:tsc && bun run --cwd apps/gui-plugins typecheck:tsc && bun run --cwd apps/plugin typecheck:tsc && bun run --cwd apps/patchmark typecheck && bun run --cwd plugins/glm-quota-wakeup typecheck",
+    "test": "bun run --cwd apps/app test:unit && bun run --cwd apps/app test:browser && bun run --cwd apps/ui test && bun run --cwd apps/session-ui test && bun run --cwd apps/gui-plugins test && bun run --cwd apps/plugin test && bun run --cwd apps/patchmark test && bun run --cwd plugins/glm-quota-wakeup test"
   },
   "workspaces": {
-    "packages": ["apps/*"],
+    "packages": ["apps/*", "plugins/*"],
     "catalog": {
       "prettier": "3.6.2",
       "@corvu/drawer": "0.2.4",
