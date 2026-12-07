@@ -2,7 +2,7 @@ import { createEffect } from "solid-js"
 import type { PluginInfo } from "@opencode/client/promise"
 import { pluginIdAvailable, shipsPluginGui, type Bridge, type BridgeMessage, type Installed } from "@opencode/plugin/gui/host"
 import { useGlobal } from "@/runtime/server/runtime"
-import { ServerConnection } from "@/runtime/server/registry"
+import { ServerConnection, useServers } from "@/runtime/server/registry"
 import type { ServerCtx } from "@/runtime/server/runtime"
 import { usePlatform } from "@/runtime/platform/platform"
 import { builtins } from "./builtins"
@@ -152,12 +152,14 @@ export function createWebPluginBridge(): WebPluginBridge {
 /** Attaches the web bridge to the built-in server's controller, so it reads plugins once that server is reachable. */
 export function WebPluginBridgeSource() {
   const global = useGlobal()
+  const servers = useServers()
   const bridge = usePlatform().plugins
 
   if (!isWebPluginBridge(bridge)) return null
 
   createEffect(() => {
-    const conn = global.servers.list().find(ServerConnection.builtin)
+    // The app's own server: the desktop sidecar, or on the web the server that served the app.
+    const conn = servers.list.find((conn) => servers.current(conn))
 
     bridge.attach(conn ? global.serverCtx(ServerConnection.key(conn)) : undefined)
   })

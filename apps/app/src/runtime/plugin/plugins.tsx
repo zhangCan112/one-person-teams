@@ -3,7 +3,7 @@ import type { PluginOptions } from "@opencode/plugin/gui"
 import type { Bridge, BridgePluginGui, Entry } from "@opencode/plugin/gui/host"
 import type { OpenCodeClient } from "@opencode/client/promise"
 import { useGlobal } from "@/runtime/server/runtime"
-import { ServerConnection } from "@/runtime/server/registry"
+import { ServerConnection, useServers } from "@/runtime/server/registry"
 import { pluginDefinition } from "./module"
 import {
   createPluginGuiState,
@@ -36,9 +36,11 @@ export function PluginGuiLoader(props: {
   onChange: (plugins: readonly PluginGui[], reserved: readonly string[]) => void
 }) {
   const global = useGlobal()
+  const servers = useServers()
 
   const controller = createMemo(() => {
-    const conn = global.servers.list().find(ServerConnection.builtin)
+    // The app's own server: the desktop sidecar, or on the web the server that served the app.
+    const conn = servers.list.find((conn) => servers.current(conn))
 
     return conn ? global.serverCtx(ServerConnection.key(conn)) : undefined
   })

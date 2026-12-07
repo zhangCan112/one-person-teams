@@ -20,7 +20,7 @@ import { TruncatedText } from "@opt-harness/ui/truncated-text"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useData } from "@/runtime/server/current"
 import { useServerSDK } from "@/runtime/server/client"
-import { ServerConnection } from "@/runtime/server/registry"
+import { useServers } from "@/runtime/server/registry"
 import { formatServerError } from "@/runtime/server/errors"
 import { showToast } from "@/shell/notifications/toast"
 import { useMcpController } from "@/providers/connect/mcp"
@@ -178,8 +178,10 @@ export const SettingsExtensions: Component<{
     update: (target: string) => dispatchUpdate({ type: "update.requested", target }),
   }
 
-  // The desktop window runs the GUIs of its own server's plugins, so only that server's rows control them.
-  const own = () => !!platform.plugins && ServerConnection.builtin(serverSdk.server)
+  // The desktop window runs the GUIs of its own server's plugins, so only that server's rows control them. Its own
+  // server is the sidecar, or on the web the server that served the app.
+  const servers = useServers()
+  const own = () => !!platform.plugins && servers.current(serverSdk.server)
 
   createEffect(() => {
     if (serverSdk.connection.status() !== "connected") return
