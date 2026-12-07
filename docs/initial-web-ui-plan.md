@@ -253,6 +253,23 @@ flowchart TD
 
 动手顺序，每步单独提交：桥接的核心三个方法 → 刷新页面后能看到插件的界面 → 收到 `plugin.updated` 后不刷新就更新 → `revision` 变化后只重载该插件。
 
+**进度（2026-12-08）**
+
+| 提交 | 内容 | 状态 |
+| --- | --- | --- |
+| `320e625` | Web 版插件桥接：`pluginGuis()`、`manager.list()`、`on()`；插件页开关置灰并换说明文字 | 已提交 |
+| `03b41e0` | 修"自己的服务器"的判断（见下面第一条教训） | 已提交；用户在手机端 Web 上确认 `cache-hit-meter` 的界面出现 |
+| `1662401` | 桥接订阅服务器的 `plugin.updated`，收到后重新读取并推送 | 已提交；**尚未实测**，待用户统一测试 |
+
+第三步"只重载变化的插件"不需要新代码，读代码确认如下：`plugin-gui-machine.ts` 按 `revision` 缓存已求值的定义，没变的插件沿用同一个定义对象；`instance-machine.ts` 的 `reconcile` 发现某个 id 的定义对象换了，就先 `teardown` 旧实例再从头启动，定义离开列表的插件被 `teardown` 并 `forget`（`instance-machine.test.ts` 里有对应用例）。`host.tsx` 的实例 `dispose` 在一个 batch 里撤掉该插件全部的贡献和契约。
+
+实现中学到的：
+
+- "应用自己的服务器"在 Web 上不是 `ServerConnection.builtin(conn)`（那只认桌面端的 sidecar 连接），要用 `useServers().current(conn)`，它在 Web 上认提供页面的那台。`host-apis.tsx` 和 `mounted-session.ts` 里暴露给插件的 `server.builtin` 仍是旧判断，这次没动。
+- `useServers().list` 是属性不是函数；`useGlobal().servers.list()` 才是函数。
+- 应用注册了 Service Worker，构建产物更新后浏览器可能仍跑旧版本。自己用无头 Edge 截图验证时要清掉配置目录里的 `Service Worker`、`Cache`、`Code Cache`；但登录页过不去，登录后的界面只能由用户看。构建后先等类型检查和测试的结果，再请人刷新。
+- 本机托管服务所有接口都要密码（401），密码只在用户浏览器里；需要直接调接口时请用户在控制台跑脚本，脚本写成文件让用户从文件复制（从对话里复制会被改字符）。
+
 **清理中和计划不一样的地方**
 
 - 为了去掉 `electron`，改了 `apps/plugin` 这份原始拷贝：`src/gui/main.ts` 把用到的三个 Electron 值改成按形状本地声明，包里不再依赖 `electron`。SDK 其余部分没动。
