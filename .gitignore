@@ -10,3 +10,4 @@ Thumbs.db
 # Local tooling state
 .pinpoint/
 .opencode/
+*.tsbuildinfo

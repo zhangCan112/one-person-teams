@@ -57,17 +57,7 @@ const basePath: Plugin = {
   },
 }
 
-// The e2e build also emits the fixture pages the tests open beside the app.
-const testFixtureInput = [
-  "index.html",
-  "e2e/utils/settings-wsl.html",
-  "e2e/utils/app-direction.html",
-  "e2e/utils/windows-menu.html",
-]
-
 const build: UserConfig["build"] = { assetsDir: "_assets", target: "esnext", sourcemap: true }
-
-if (process.env.VITE_OPENCODE_TEST_FIXTURES === "1") build.rolldownOptions = { input: testFixtureInput }
 
 export default defineConfig({
   // SAFETY: the plugins are typed against the different Vite versions their packages depend on, but all of them only
