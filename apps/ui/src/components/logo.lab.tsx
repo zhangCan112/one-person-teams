@@ -1,18 +1,18 @@
-import { Logo, Mark, Splash } from "./logo"
+import { Lockup, Mark, Splash } from "./logo"
 
 const docs = `### Overview
-OpenCode logo assets: mark, splash, and wordmark.
+Brand assets: the lion mark, splash, and the lockup (mark + name).
 
-Use Mark for compact spaces, Logo for headers, Splash for hero sections.
+Use Mark for compact spaces, Lockup for headers, Splash for hero sections.
 
 ### API
-- \`Mark\`, \`Splash\`, and \`Logo\` accept a CSS class for sizing. \`Splash\` also accepts a ref.
+- \`Mark\`, \`Splash\`, and \`Lockup\` accept a CSS class for sizing. \`Splash\` also accepts a ref.
 
 ### Variants and states
 - Multiple logo variants for different contexts.
 
 ### Behavior
-- Pure SVG rendering.
+- `Mark` and `Splash` are the lion image; `Lockup` is an SVG holding it and the name.
 
 ### Accessibility
 - Provide title/aria-label when logos convey meaning.
@@ -25,7 +25,7 @@ Use Mark for compact spaces, Logo for headers, Splash for hero sections.
 export default {
   title: "UI/Logo",
   id: "components-logo",
-  component: Logo,
+  component: Lockup,
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -48,8 +48,8 @@ export const Basic = {
         <Splash class="h-[100px] w-20" />
       </div>
       <div>
-        <div style={{ color: "var(--text-weak)", "font-size": "12px" }}>Logo</div>
-        <Logo class="w-[200px]" />
+        <div style={{ color: "var(--text-weak)", "font-size": "12px" }}>Lockup</div>
+        <Lockup class="w-[200px]" />
       </div>
     </div>
   ),
@@ -59,4 +59,4 @@ export const CompactMark = { render: () => <Mark /> }
 
 export const SplashMark = { render: () => <Splash class="h-[100px] w-20" /> }
 
-export const Wordmark = { render: () => <Logo class="w-[200px]" /> }
+export const HeaderLockup = { render: () => <Lockup class="w-[200px]" /> }

@@ -339,7 +339,7 @@ export const clientSettings: Entry<SettingsRootTab>[] = [
     target: "settings-sounds-interface",
     section: "settings.general.section.sounds",
     description: "settings.general.sounds.interface.description",
-    keywords: "sound audio interface effects wordmark logo",
+    keywords: "sound audio interface effects logo",
   },
 ]
 

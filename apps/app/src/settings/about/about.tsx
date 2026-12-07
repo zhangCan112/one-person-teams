@@ -2,13 +2,11 @@ import { createEffect, createMemo, createResource, createSignal, onCleanup, untr
 import { writeClipboard } from "@opt-harness/session-ui/copy"
 import { useDialog } from "@opt-harness/ui/context/dialog"
 import { Tooltip } from "@opt-harness/ui/tooltip"
+import { Lockup } from "@opt-harness/ui/logo"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { ExternalLink } from "@/runtime/platform/external-link"
 import { showToast } from "@/shell/notifications/toast"
-import legal from "./legal.svg"
-import anomalyBrush from "./anomaly-brush.svg"
-import { AnimatedWordmark } from "./animated-wordmark"
 import { FALLBACK_OTHER_CONTRIBUTORS, loadOtherContributorCount } from "./contributors"
 import {
   INITIAL_ABOUT_COPY_STATE,
@@ -18,6 +16,7 @@ import {
   type AboutCopyEvent,
 } from "./machine"
 
+// The people who wrote and illustrated the OpenCode Web UI this interface is built from.
 const writers = [
   "thdxr",
   "adamdotdev",
@@ -123,6 +122,7 @@ export function SettingsAbout(props: { active: boolean }) {
   return (
     <div class="settings-about-content">
       <div class="settings-about-intro">
+        <Lockup class="settings-about-mark" />
         <div class="settings-about-version-line">
           <Tooltip
             value={language.t(copy().copied ? "common.copied" : "ui.message.copy")}
@@ -147,20 +147,17 @@ export function SettingsAbout(props: { active: boolean }) {
         <p>{language.t("settings.about.license")}</p>
       </div>
 
-      <AnimatedWordmark active={props.active} />
+      <p class="settings-about-description">{language.t("settings.about.description")}</p>
 
+      {/* Credits and legal lines for the upstream project this interface comes from. */}
       <div class="settings-about-credits">
+        <p>{language.t("settings.about.upstream")}</p>
         <p>{language.rich("settings.about.writtenByNames", { names: language.list(writerCredits()) })}</p>
         <p>
           {language.rich("settings.about.illustratedByNames", {
             names: language.list(illustrators.map(credit)),
           })}
         </p>
-      </div>
-
-      <div class="settings-about-publication">
-        <p>{language.t("settings.about.firstPublished")}</p>
-        <p>{language.t("settings.about.firstIllustrated")}</p>
       </div>
 
       <p class="settings-about-faint">
@@ -170,7 +167,7 @@ export function SettingsAbout(props: { active: boolean }) {
       </p>
 
       <div class="settings-about-details">
-        <p>{language.t("settings.about.description")}</p>
+        <p>{language.t("settings.about.copyright")}</p>
         <p>{language.t("settings.about.trademark")}</p>
         <p>{language.t("settings.about.typeset")}</p>
         <p>
@@ -178,13 +175,6 @@ export function SettingsAbout(props: { active: boolean }) {
             {language.t("settings.about.notices.title")}
           </button>
         </p>
-      </div>
-
-      <p>{language.t("settings.about.tagline")}</p>
-      <img class="settings-about-legal" src={legal} alt="" />
-      <div class="settings-about-copyright">
-        <p>{language.t("settings.about.copyright")}</p>
-        <img class="settings-about-anomaly-brush" src={anomalyBrush} alt="" />
       </div>
     </div>
   )

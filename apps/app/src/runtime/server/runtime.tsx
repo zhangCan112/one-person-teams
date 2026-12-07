@@ -39,6 +39,7 @@ import { Persist, persisted } from "@/runtime/persistence/storage"
 import { createDesktopData } from "./data"
 import { ModelState } from "./persistence"
 import { useLanguage } from "@/runtime/i18n/language"
+import { usePlatform } from "@/runtime/platform/platform"
 import { showToast } from "@/shell/notifications/toast"
 import { formatServerError } from "./errors"
 import { useSettings } from "@/settings/model"
@@ -56,6 +57,9 @@ export const { use: useGlobal, provider: GlobalProvider } = createSimpleContext(
     const sessionPreferences = createSessionPreferences()
     const notificationCoordinator = createNotificationCoordinator()
     const owner = getOwner()
+    const language = useLanguage()
+    const platform = usePlatform()
+    const notedVersions = new Set<string>()
 
     if (!owner) throw new Error("Global provider requires a Solid owner")
 
@@ -94,7 +98,26 @@ export const { use: useGlobal, provider: GlobalProvider } = createSimpleContext(
 
     const serverHealth = useServerHealth(
       () => server.list,
-      (probe) => dispatch({ type: "health.reported", key: probe.key, auth: probe.auth, result: probe.result }),
+      (probe) => {
+        dispatch({ type: "health.reported", key: probe.key, auth: probe.auth, result: probe.result })
+
+        // The interface is written against one official version. Another one is worth a notice, not a block: the
+        // public API changes slowly and the mismatch only shows up in some features. One toast per version pair.
+        const actual = probe.result.type === "healthy" ? probe.result.version : undefined
+        const expected = platform.version
+
+        if (!actual || !expected || actual === expected) return
+
+        const pair = `${probe.key}:${actual}:${expected}`
+        if (notedVersions.has(pair)) return
+        notedVersions.add(pair)
+
+        showToast({
+          variant: "default",
+          title: language.t("server.versionMismatch.title"),
+          description: language.t("server.versionMismatch.description", { server: actual, app: expected }),
+        })
+      },
     )
 
     // Runs during updates, so listed servers have a controller before anything reads them, including on first render.

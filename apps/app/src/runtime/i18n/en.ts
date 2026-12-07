@@ -580,6 +580,8 @@ export const dict = {
 
   "server.row.incompatible":
     "This server is running OpenCode {{version}}, which isn't compatible with this app. Upgrade it to OpenCode V2 to continue.",
+  "server.versionMismatch.title": "The server runs a different OpenCode version",
+  "server.versionMismatch.description": "The server is v{{server}}; this interface was written for v{{app}}. If something does not work, upgrade OpenCode or rebuild the interface against its version.",
 
   "dialog.project.edit.title": "Edit project",
   "dialog.project.edit.icon": "Icon",
@@ -1260,14 +1262,13 @@ export const dict = {
   "settings.about.devVersion": "development",
   "settings.about.copyVersionFailed": "Failed to copy version",
   "settings.about.license": "Released under the MIT License",
+  "settings.about.upstream": "Its interface code comes from OpenCode, the open source coding agent.",
   "settings.about.writtenByNames": "Written by {{names}}",
   "settings.about.illustratedByNames": "Illustrated by {{names}}",
   "settings.about.otherContributor.one": "{{count}} other",
   "settings.about.otherContributor.other": "{{count}} others",
-  "settings.about.firstPublished": "First published in Missouri, USA",
-  "settings.about.firstIllustrated": "First illustrated in London, England",
   "settings.about.website": "www.opencode.ai",
-  "settings.about.description": "OpenCode, the open source coding agent",
+  "settings.about.description": "OPT Harness is a personal web interface for OpenCode. It is built from the OpenCode Web UI and talks to the official OpenCode through its public API.",
   "settings.about.trademark": "OpenCode is a registered trademark of Anomaly Innovations, Inc.",
   "settings.about.typeset": "Typeset in Inter and OpenMono",
   "settings.about.notices.title": "Third-party notices",
@@ -1287,7 +1288,6 @@ export const dict = {
   "settings.about.notices.crates.count.one": "{{count}} crate",
   "settings.about.notices.crates.count.other": "{{count}} crates",
   "settings.about.notices.crates.appliesTo": "Applies to {{names}}",
-  "settings.about.tagline": "AI can’t build great software, without you",
   "settings.about.copyright": "© Anomaly Innovations, Inc.",
   "settings.preferences.description": "Customize preferences and theme and default behavior",
   "settings.appearance.description": "Customize theme and fonts",
@@ -1552,7 +1552,7 @@ export const dict = {
   "settings.general.sounds.errors.description": "Play sound when an error occurs",
   "settings.general.sounds.interface.title": "Interface",
   "settings.general.sounds.interface.description":
-    "Play subtle sounds when the wordmark appears and when you play with it",
+    "Play subtle sounds for interface effects",
 
   "settings.shortcuts.title": "Keyboard shortcuts",
   "settings.shortcuts.reset.button": "Reset to defaults",

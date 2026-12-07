@@ -209,7 +209,27 @@ flowchart TD
 | 内置主题 `oc-2` 的显示名、`site.webmanifest`、`Favicon` 组件的标题 | 改为 `OPT Harness` |
 | 浏览器通知的图标 | 从 `opencode.ai` 的外链改为本地的 `/web-app-manifest-192x192.png` |
 
-还没换的：新会话页的大字标 `NewSessionWordmark`（`apps/app/src/new-session/wordmark.tsx`）。它不只是图：字母的形状是"住客"彩蛋和打砖块小游戏的碰撞几何，`@opt-harness/ui/logo` 的 `Logo` 仍是上游的 "opencode" 字母就是为它保留的。换成狮子和新名字要重新设计这个交互，等用户决定。`OpenCodeLogo`（`apps/app/src/providers/opencode-logo.tsx`）是 OpenCode 模型提供方的标志，不属于我们的品牌，不改。
+同一天稍后，用户决定把新会话页的大字标换成静态的并去掉彩蛋，已做：
+
+- 新会话页现在显示狮子加 "OPT HARNESS"（`view.tsx` 的 `NewSessionBrand`，用的是 `Lockup`），保留原来 129px 的高度，输入框位置不变。
+- 删掉整套交互：`wordmark.tsx`、`pin-board.tsx`、`pin-quads.ts`、`pin-sound.ts`、`brick-breaker.tsx`，以及 `wordmark-machine`、`pin-board-machine`、`brick-breaker-machine` 和它们的测试、lab、`wordmark.css`。约三千行。
+- `@opt-harness/ui/logo` 里上游字母的 `Logo` 一并删除；该文件现在只有 `Mark`、`Splash`、`Lockup`。
+- 设置里"界面音效"那一项保留（别处还在用），英文说明里提到字标的措辞改掉了；其他语言的对应说明还是旧措辞，等翻译时再改。
+
+`OpenCodeLogo`（`apps/app/src/providers/opencode-logo.tsx`）是 OpenCode 模型提供方的标志，不属于我们的品牌，不改。
+
+**"关于"页记录（2026-12-07）**
+
+`apps/app/src/settings/about/about.tsx` 改成我们自己的关于页，经用户同意：
+
+- 顶部是 `Lockup`（狮子加名字）、可复制的版本号、MIT 许可证，然后一句话说明 OPT Harness 是什么（`settings.about.description`）。
+- 往下是**出处说明**，保留：界面代码来自 OpenCode、上游的作者和插画作者名单、其他贡献者数、`opencode.ai`、上游的版权和商标声明、字体说明、第三方声明入口。这些是如实署名，不能删。
+- 删掉：上游的口号、首次出版地和首次插画地、Anomaly 的法务图和笔刷图、会跳字母的上游字标动画（`animated-wordmark.tsx`）。对应的 3 个文案键（`firstPublished`、`firstIllustrated`、`tagline`）从所有语言删除。
+- 新增文案键 `settings.about.upstream`，并改写 `settings.about.description`；两者只有英、简中、繁中，其他语言回退到英文。
+
+**版本不一致提示（2026-12-07，原来只在终端打印）**
+
+`apps/app/src/runtime/server/runtime.tsx`：健康检查每次拿到托管服务的版本时，和界面期望的版本（`platform.version`，来自 `apps/app/package.json`）比较。不同就弹一个提示（toast），同一对版本只提示一次。不拦截任何功能。文案键是 `server.versionMismatch.title` 和 `server.versionMismatch.description`（英、简中、繁中）。UI 托管进程在终端里的那条提示保留。
 
 **清理中和计划不一样的地方**
 
