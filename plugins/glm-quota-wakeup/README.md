@@ -18,15 +18,21 @@
 
 ## 安装
 
-插件用绝对路径登记在全局配置 `~/.config/opencode/opencode.jsonc` 里，对所有项目的会话生效：
+插件拷贝在全局插件目录 `~/.config/opencode/plugins/glm-quota-wakeup`，官方 OpenCode 会自动发现，对所有项目的会话生效。仓库里改完代码后重新拷一次：
 
-```jsonc
-"plugins": [{ "package": "E:\\one-person-teams\\plugins\\glm-quota-wakeup" }]
 ```
+bun run --cwd plugins/glm-quota-wakeup scripts/sync-global.ts
+```
+
+脚本会覆盖目标目录（`node_modules` 除外），把 `catalog:` 版本换成固定版本，再在那里装依赖。全局那份是副本，不要直接改。
 
 ## 选项
 
-写在全局配置里这个插件条目的 `options` 中，都不写也能工作。
+要调选项时，在全局配置 `~/.config/opencode/opencode.jsonc` 里按路径登记并写 `options`，都不写也能工作：
+
+```jsonc
+"plugins": [{ "package": "~/.config/opencode/plugins/glm-quota-wakeup", "options": { "fastFail": true } }]
+```
 
 | 选项 | 默认 | 说明 |
 | --- | --- | --- |
