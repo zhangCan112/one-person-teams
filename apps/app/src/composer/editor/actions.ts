@@ -2,13 +2,14 @@ import { batch, untrack, type Accessor } from "solid-js"
 import type { SetStoreFunction, Store } from "solid-js/store"
 import type {
   ComposerAgentPart,
+  ComposerAttachmentMentionPart,
   ComposerFilePart,
   ComposerSkillPart,
   ComposerSessionPart,
   ComposerPersistedState,
   ComposerPrompt,
 } from "../types"
-import { isAttachment, promptLength } from "../prompt-parts"
+import { isAttachment, mergeAdjacentText, promptLength, withOffsets } from "../prompt-parts"
 
 type ComposerStateStore = [
   Store<ComposerPersistedState> | Accessor<Store<ComposerPersistedState>>,
@@ -75,7 +76,12 @@ export function createComposerEditorActions(input: ComposerStateStoreInput) {
       setStore()("context", "items", (items) => items.filter((item) => item.key !== key))
     },
     addMention(
-      mention: ComposerFilePart | ComposerAgentPart | ComposerSkillPart | ComposerSessionPart,
+      mention:
+        | ComposerFilePart
+        | ComposerAgentPart
+        | ComposerSkillPart
+        | ComposerSessionPart
+        | ComposerAttachmentMentionPart,
       range?: { start: number; end: number },
     ) {
       const prompt = withOffsets(store().prompt)
@@ -93,7 +99,26 @@ export function createComposerEditorActions(input: ComposerStateStoreInput) {
       setStore()("cursor", start + mention.content.length + 1)
     },
     removeAttachment(id: string) {
-      setStore()("prompt", (parts) => parts.filter((part) => !isAttachment(part) || part.id !== id))
+      setStore()("prompt", (parts) => {
+        const remaining = parts.filter((part) => !isAttachment(part) || part.id !== id)
+
+        if (!remaining.some((part) => part.type === "attachment" && part.attachmentID === id)) return remaining
+
+        return withOffsets(
+          mergeAdjacentText(
+            remaining.map((part) =>
+              part.type === "attachment" && part.attachmentID === id
+                ? {
+                    type: "text" as const,
+                    content: part.content,
+                    start: 0,
+                    end: 0,
+                  }
+                : part,
+            ),
+          ),
+        )
+      })
     },
   }
 }
@@ -113,7 +138,12 @@ function insertText(prompt: ComposerPrompt, cursor: number, content: string): Co
       inserted = true
       const offset = cursor - start
 
-      return [{ ...part, content: part.content.slice(0, offset) + content + part.content.slice(offset) }]
+      return [
+        {
+          ...part,
+          content: part.content.slice(0, offset) + content + part.content.slice(offset),
+        },
+      ]
     }
 
     if (cursor > start) return [part]
@@ -134,7 +164,10 @@ function removeTextBefore(prompt: ComposerPrompt, cursor: number, content: strin
 
   if (!part || isAttachment(part) || !part.content.slice(0, cursor - part.start).endsWith(content)) return
   const offset = cursor - part.start
-  const next = { ...part, content: part.content.slice(0, offset - content.length) + part.content.slice(offset) }
+  const next = {
+    ...part,
+    content: part.content.slice(0, offset - content.length) + part.content.slice(offset),
+  }
 
   return withOffsets(parts.map((item, position) => (position === index ? next : item)))
 }
@@ -143,7 +176,12 @@ function insertMention(
   prompt: ComposerPrompt,
   start: number,
   end: number,
-  mention: ComposerFilePart | ComposerAgentPart | ComposerSkillPart | ComposerSessionPart,
+  mention:
+    | ComposerFilePart
+    | ComposerAgentPart
+    | ComposerSkillPart
+    | ComposerSessionPart
+    | ComposerAttachmentMentionPart,
 ): ComposerPrompt {
   let position = 0
   let inserted = false
@@ -176,16 +214,4 @@ function insertMention(
   if (!inserted && start === end) parts.push(mention, { type: "text", content: " ", start: 0, end: 0 })
 
   return withOffsets(parts)
-}
-
-function withOffsets(prompt: ComposerPrompt): ComposerPrompt {
-  let offset = 0
-
-  return prompt.map((part) => {
-    if (isAttachment(part)) return part
-    const next = { ...part, start: offset, end: offset + part.content.length }
-    offset = next.end
-
-    return next
-  })
 }

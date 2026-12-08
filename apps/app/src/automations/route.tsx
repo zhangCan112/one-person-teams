@@ -176,7 +176,9 @@ export function AutomationsScreen() {
                               <Icon
                                 name="fill-triangle-down"
                                 class="shrink-0 transition-transform"
-                                classList={{ "-rotate-90 rtl:rotate-90": !open() }}
+                                classList={{
+                                  "-rotate-90 rtl:rotate-90": !open(),
+                                }}
                               />
                             </button>
                           </Show>
@@ -185,6 +187,7 @@ export function AutomationsScreen() {
                               {(entry) => (
                                 <AutomationListRow
                                   entry={entry}
+                                  running={controller.running(entry)}
                                   selected={controller.selected()?.key === entry.key}
                                   onSelect={() => controller.select(entry.key)}
                                 />
@@ -206,6 +209,7 @@ export function AutomationsScreen() {
                 <AutomationInspector
                   entry={entry()}
                   busy={controller.busy()}
+                  running={controller.running(entry())}
                   context={controller.context(entry())}
                   onTogglePause={() => controller.update(entry(), entry().row.status === "paused" ? "resume" : "pause")}
                   onRunNow={() => controller.update(entry(), "run")}

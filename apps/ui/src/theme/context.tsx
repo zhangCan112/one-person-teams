@@ -33,6 +33,8 @@ const STORAGE_KEYS = {
   COLOR_SCHEME: "opencode-color-scheme",
   THEME_CSS_LIGHT: "opencode-theme-css-light",
   THEME_CSS_DARK: "opencode-theme-css-dark",
+  THEME_BG_LIGHT: "opencode-theme-bg-light",
+  THEME_BG_DARK: "opencode-theme-bg-dark",
 } as const
 
 const THEME_STYLE_ID = "oc-theme"
@@ -152,6 +154,8 @@ function drop(key: string) {
 function clear() {
   drop(STORAGE_KEYS.THEME_CSS_LIGHT)
   drop(STORAGE_KEYS.THEME_CSS_DARK)
+  drop(STORAGE_KEYS.THEME_BG_LIGHT)
+  drop(STORAGE_KEYS.THEME_BG_DARK)
 }
 
 function ensureThemeStyleElement(): HTMLStyleElement {
@@ -266,6 +270,7 @@ function applyThemeCss(theme: DesktopTheme, themeId: string, mode: ResolvedMode)
   if (meta) meta.setAttribute("content", rootBg)
 }
 
+// The preload script restores these on the next start, before the bundle runs.
 function cacheThemeVariants(theme: DesktopTheme) {
   for (const mode of ["light", "dark"] as const) {
     const isDark = mode === "dark"
@@ -274,6 +279,7 @@ function cacheThemeVariants(theme: DesktopTheme) {
     const css = themeToCss(tokens)
     const v2 = themeV2ToCss(resolveThemeVariantV2(variant, isDark))
     write(isDark ? STORAGE_KEYS.THEME_CSS_DARK : STORAGE_KEYS.THEME_CSS_LIGHT, `${css}\n  ${v2}`)
+    write(isDark ? STORAGE_KEYS.THEME_BG_DARK : STORAGE_KEYS.THEME_BG_LIGHT, getThemeCss(theme, mode).rootBg)
   }
 }
 
@@ -369,18 +375,38 @@ export const { use: useTheme, provider: ThemeProvider } = createSimpleContext({
 
       const file = getFiles()[`./themes/${effect.id}.json`]
 
-      if (!file) return dispatch({ type: "theme.load.failed", id: effect.id, attempt: effect.attempt })
+      if (!file)
+        return dispatch({
+          type: "theme.load.failed",
+          id: effect.id,
+          attempt: effect.attempt,
+        })
 
       timers.set(
         effect.attempt,
         setTimeout(() => {
           timers.delete(effect.attempt)
-          dispatch({ type: "theme.load.timed-out", id: effect.id, attempt: effect.attempt })
+          dispatch({
+            type: "theme.load.timed-out",
+            id: effect.id,
+            attempt: effect.attempt,
+          })
         }, effect.timeoutMs),
       )
       void Promise.try(file).then(
-        (mod) => dispatch({ type: "theme.loaded", id: effect.id, attempt: effect.attempt, theme: mod.default }),
-        () => dispatch({ type: "theme.load.failed", id: effect.id, attempt: effect.attempt }),
+        (mod) =>
+          dispatch({
+            type: "theme.loaded",
+            id: effect.id,
+            attempt: effect.attempt,
+            theme: mod.default,
+          }),
+        () =>
+          dispatch({
+            type: "theme.load.failed",
+            id: effect.id,
+            attempt: effect.attempt,
+          }),
       )
     }
 
@@ -391,13 +417,19 @@ export const { use: useTheme, provider: ThemeProvider } = createSimpleContext({
         if (e.key === STORAGE_KEYS.THEME_ID && e.newValue) dispatch({ type: "storage.theme.changed", id: e.newValue })
 
         if (e.key === STORAGE_KEYS.COLOR_SCHEME && e.newValue)
-          dispatch({ type: "storage.scheme.changed", scheme: parseColorScheme(e.newValue) })
+          dispatch({
+            type: "storage.scheme.changed",
+            scheme: parseColorScheme(e.newValue),
+          })
       })
 
       const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)")
 
       makeEventListener(mediaQuery, "change", () =>
-        dispatch({ type: "system.mode.changed", mode: mediaQuery.matches ? "dark" : "light" }),
+        dispatch({
+          type: "system.mode.changed",
+          mode: mediaQuery.matches ? "dark" : "light",
+        }),
       )
     })
 

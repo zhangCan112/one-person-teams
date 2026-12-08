@@ -3,6 +3,10 @@
   "name": "opt-harness",
   "private": true,
   "type": "module",
+  "prettier": {
+    "semi": false,
+    "printWidth": 120
+  },
   "packageManager": "bun@1.4.4",
   "scripts": {
     "dev": "bun scripts/dev.ts",

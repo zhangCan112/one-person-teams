@@ -12,12 +12,23 @@ const PartBase = {
   end: Schema.Number,
 }
 
-const SourceText = Schema.Struct({ value: Schema.String, start: Schema.Number, end: Schema.Number })
+const SourceText = Schema.Struct({
+  value: Schema.String,
+  start: Schema.Number,
+  end: Schema.Number,
+})
 
-const Position = Schema.Struct({ line: Schema.Number, character: Schema.Number })
+const Position = Schema.Struct({
+  line: Schema.Number,
+  character: Schema.Number,
+})
 
 const FilePartSource = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("file"), text: SourceText, path: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("file"),
+    text: SourceText,
+    path: Schema.String,
+  }),
   Schema.Struct({
     type: Schema.Literal("symbol"),
     text: SourceText,
@@ -26,10 +37,18 @@ const FilePartSource = Schema.Union([
     name: Schema.String,
     kind: Schema.Number,
   }),
-  Schema.Struct({ type: Schema.Literal("resource"), text: SourceText, clientName: Schema.String, uri: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("resource"),
+    text: SourceText,
+    clientName: Schema.String,
+    uri: Schema.String,
+  }),
 ])
 
-export const TextPart = Persistence.struct({ type: Schema.Literal("text"), ...PartBase })
+export const TextPart = Persistence.struct({
+  type: Schema.Literal("text"),
+  ...PartBase,
+})
 
 export type TextPart = typeof TextPart.Type
 
@@ -47,7 +66,11 @@ export const FileAttachmentPart = Persistence.struct({
 
 export type FileAttachmentPart = typeof FileAttachmentPart.Type
 
-export const AgentPart = Persistence.struct({ type: Schema.Literal("agent"), ...PartBase, name: Schema.String })
+export const AgentPart = Persistence.struct({
+  type: Schema.Literal("agent"),
+  ...PartBase,
+  name: Schema.String,
+})
 
 export type AgentPart = typeof AgentPart.Type
 
@@ -68,6 +91,16 @@ export const SessionPart = Persistence.struct({
 
 export type SessionPart = typeof SessionPart.Type
 
+export const AttachmentMentionPart = Persistence.struct({
+  type: Schema.Literal("attachment"),
+  ...PartBase,
+  attachmentID: Schema.String,
+  filename: Schema.String,
+  mime: Schema.String,
+})
+
+export type AttachmentMentionPart = typeof AttachmentMentionPart.Type
+
 const ImageFields = {
   type: Schema.Literal("image"),
   id: Schema.String,
@@ -79,7 +112,10 @@ const ImageFields = {
 const Image = Persistence.struct({
   ...ImageFields,
   // An empty URL is an image whose bytes are still in the draft store; see `resolveBlobUrl`.
-  blob: Schema.Struct({ id: Schema.NonEmptyString, url: Schema.String.check(Schema.isPattern(/^(blob:|data:|$)/)) }),
+  blob: Schema.Struct({
+    id: Schema.NonEmptyString,
+    url: Schema.String.check(Schema.isPattern(/^(blob:|data:|$)/)),
+  }),
 })
 
 // Draft storage keeps content-addressed blobs in the store until an image is shown or sent; a
@@ -87,7 +123,10 @@ const Image = Persistence.struct({
 export const ImageAttachmentPart = Schema.Struct({
   ...ImageFields,
   blob: Persistence.optional(
-    Schema.Struct({ id: Persistence.optional(Schema.String), url: Persistence.optional(Schema.String) }),
+    Schema.Struct({
+      id: Persistence.optional(Schema.String),
+      url: Persistence.optional(Schema.String),
+    }),
   ),
   dataUrl: Persistence.optional(Schema.String),
 }).pipe(
@@ -131,6 +170,7 @@ export const ContentPart = Schema.Union([
   AgentPart,
   SkillPart,
   SessionPart,
+  AttachmentMentionPart,
   ImageAttachmentPart,
   PathAttachmentPart,
 ])
@@ -173,7 +213,12 @@ const NoteFields = {
   icon: Schema.String,
   subject: Schema.String,
   href: Persistence.optional(Schema.String),
-  live: Persistence.optional(Persistence.struct({ subject: Schema.String, href: Persistence.optional(Schema.String) })),
+  live: Persistence.optional(
+    Persistence.struct({
+      subject: Schema.String,
+      href: Persistence.optional(Schema.String),
+    }),
+  ),
   comment: Schema.String,
 }
 
@@ -182,7 +227,10 @@ export const NoteComment = Persistence.struct(NoteFields)
 
 export type NoteComment = typeof NoteComment.Type
 
-export const NoteContextItem = Persistence.struct({ ...NoteFields, commentID: Schema.String })
+export const NoteContextItem = Persistence.struct({
+  ...NoteFields,
+  commentID: Schema.String,
+})
 
 export type NoteContextItem = typeof NoteContextItem.Type
 
@@ -225,7 +273,10 @@ export const QuoteComment = Persistence.struct(QuoteFields)
 
 export type QuoteComment = typeof QuoteComment.Type
 
-export const QuoteContextItem = Persistence.struct({ ...QuoteFields, commentID: Schema.String })
+export const QuoteContextItem = Persistence.struct({
+  ...QuoteFields,
+  commentID: Schema.String,
+})
 
 export type QuoteContextItem = typeof QuoteContextItem.Type
 
@@ -300,9 +351,15 @@ export function contextItemKey(item: ContextItem) {
   return `${key}:c=${digest.slice(0, 8)}`
 }
 
-const FileContextEntry = Schema.Struct({ ...FileContextItem.fields, key: Persistence.optional(Schema.String) }).pipe(
+const FileContextEntry = Schema.Struct({
+  ...FileContextItem.fields,
+  key: Persistence.optional(Schema.String),
+}).pipe(
   Schema.decodeTo(Persistence.struct({ ...FileContextItem.fields, key: Schema.String }).pipe(Schema.toType), {
-    decode: SchemaGetter.transform((item) => ({ ...item, key: contextItemKey(item) })),
+    decode: SchemaGetter.transform((item) => ({
+      ...item,
+      key: contextItemKey(item),
+    })),
     encode: SchemaGetter.transform((item) => item),
   }),
 )
@@ -313,7 +370,10 @@ const NoteContextEntry = Schema.Struct({
 }).pipe(
   Schema.decodeTo(Persistence.struct({ ...NoteContextItem.fields, key: Schema.String }).pipe(Schema.toType), {
     // A stored draft can outlive the app process that attached the note.
-    decode: SchemaGetter.transform((item) => ({ ...durableNote(item), key: contextItemKey(item) })),
+    decode: SchemaGetter.transform((item) => ({
+      ...durableNote(item),
+      key: contextItemKey(item),
+    })),
     encode: SchemaGetter.transform((item) => item),
   }),
 )
@@ -323,7 +383,10 @@ const QuoteContextEntry = Schema.Struct({
   key: Persistence.optional(Schema.String),
 }).pipe(
   Schema.decodeTo(Persistence.struct({ ...QuoteContextItem.fields, key: Schema.String }).pipe(Schema.toType), {
-    decode: SchemaGetter.transform((item) => ({ ...item, key: contextItemKey(item) })),
+    decode: SchemaGetter.transform((item) => ({
+      ...item,
+      key: contextItemKey(item),
+    })),
     encode: SchemaGetter.transform((item) => item),
   }),
 )
@@ -367,7 +430,12 @@ export const ComposerStore = Persistence.struct({
   model: Persistence.optional(PromptModel),
   mode: Persistence.optional(Schema.Literals(["normal", "shell"])),
   // A retry stored before it carried its payload's fingerprint cannot prove its payload, so it reads as none.
-  retry: Persistence.optional(Schema.Struct({ id: SessionMessage.ID, fingerprint: Schema.NonEmptyString })),
+  retry: Persistence.optional(
+    Schema.Struct({
+      id: SessionMessage.ID,
+      fingerprint: Schema.NonEmptyString,
+    }),
+  ),
   context: Persistence.struct({ items: Persistence.array(ContextEntry) }),
   quoteSources: Persistence.optional(Persistence.record(Schema.UndefinedOr(TimelineQuoteSource))),
 })
@@ -410,7 +478,10 @@ const HistoryPrompt = Schema.Array(Persistence.fallback(Schema.UndefinedOr(Conte
   }),
 )
 
-const HistoryEntry = Schema.Struct({ prompt: HistoryPrompt, comments: Persistence.array(PromptHistoryComment) })
+const HistoryEntry = Schema.Struct({
+  prompt: HistoryPrompt,
+  comments: Persistence.array(PromptHistoryComment),
+})
 
 export const PromptHistoryEntry = Schema.Union([HistoryEntry, HistoryPrompt]).pipe(
   Schema.decodeTo(Schema.toType(HistoryEntry), {
@@ -421,4 +492,6 @@ export const PromptHistoryEntry = Schema.Union([HistoryEntry, HistoryPrompt]).pi
 
 export type PromptHistoryEntry = typeof PromptHistoryEntry.Type
 
-export const PromptHistoryState = Persistence.struct({ entries: Persistence.array(PromptHistoryEntry) })
+export const PromptHistoryState = Persistence.struct({
+  entries: Persistence.array(PromptHistoryEntry),
+})

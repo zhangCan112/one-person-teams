@@ -54,8 +54,9 @@ const presets = {
   calm: { duration: 0.55, bounce: 0 },
 }
 
-// Opening and closing share one height spring, so a dock leaves the way it came.
-const morph = motionTuning.spring("docks.morph", {
+// Opening and closing share one height spring, so a dock leaves the way it came. A question dock also resizes on it when
+// it switches questions.
+export const morph = motionTuning.spring("docks.morph", {
   label: "Height",
   group,
   subsection,
@@ -65,7 +66,13 @@ const morph = motionTuning.spring("docks.morph", {
   presets,
 })
 
-const fadeIn = motionTuning.spring("docks.fade-in", { label: "Fade in", group, subsection, shipped: "smooth", presets })
+const fadeIn = motionTuning.spring("docks.fade-in", {
+  label: "Fade in",
+  group,
+  subsection,
+  shipped: "smooth",
+  presets,
+})
 
 // A closing face stays opaque until this much of its box is left, then fades out before the box closes.
 const fadeTail = motionTuning.number("docks.fade-tail", {
@@ -116,7 +123,13 @@ export function ComposerMorph<T extends { key: string }>(props: {
   let current = createMorphState(props.face)
   const [state, setState] = createSignal(current)
   const faceElements = new Map<number, HTMLDivElement>()
-  const frame = { type: "frame" as const, attempt: 0, dt: 0, reduced: false, dpr: 1 }
+  const frame = {
+    type: "frame" as const,
+    attempt: 0,
+    dt: 0,
+    reduced: false,
+    dpr: 1,
+  }
   let root: HTMLDivElement | undefined
   let stopFrame: (() => void) | undefined
 
@@ -241,7 +254,11 @@ export function ComposerMorph<T extends { key: string }>(props: {
         // from a ResizeObserver otherwise; these reads happen only when a flight starts.
         if (flies)
           faceElements.forEach((el, id) =>
-            dispatch({ type: "face.measured", id, height: el.getBoundingClientRect().height }),
+            dispatch({
+              type: "face.measured",
+              id,
+              height: el.getBoundingClientRect().height,
+            }),
           )
 
         dispatch({
@@ -465,7 +482,11 @@ export function Grow<T>(props: {
           reduced: prefersReducedMotion(),
           fade: !!props.fade,
           card: !!props.card,
-          curves: { open: morph(), close: props.close?.() ?? morph(), fadeIn: fadeIn() },
+          curves: {
+            open: morph(),
+            close: props.close?.() ?? morph(),
+            fadeIn: fadeIn(),
+          },
         }),
     ),
   )
