@@ -68,17 +68,9 @@ describe("buildRows", () => {
       ],
       [],
     )
-    expect(kinds(rows)).toEqual([
-      "turn:turn/msg_1",
-      "boundary:boundary/msg_2",
-      "step:step/msg_2",
-      "tool:tool/msg_2/tool_1",
-      "tool:tool/msg_2/tool_2",
-    ])
+    expect(kinds(rows)).toEqual(["turn:turn/msg_1", "step:step/msg_2", "tool:tool/msg_2/tool_1", "tool:tool/msg_2/tool_2"])
     expect(rows[0]).toMatchObject({ kind: "turn", index: 1, text: "hello" })
-    // 请求分隔行：有记录时用记录的时间和消息数，没有时用助手消息的时间。
-    expect(rows[1]).toMatchObject({ kind: "boundary", stepID: "step/msg_2", created: 1_100, messages: undefined })
-    expect(rows[2]).toMatchObject({ kind: "step", thinking: "" })
+    expect(rows[1]).toMatchObject({ kind: "step", thinking: "", step: 1 })
     expect(step(rows, "msg_2")).toMatchObject({
       firstToken: 400,
       duration: 2_000,
@@ -88,8 +80,8 @@ describe("buildRows", () => {
       toolCount: 2,
       request: undefined,
     })
-    expect(rows[3]).toMatchObject({ kind: "tool", name: "read", status: "completed", duration: 490, text: "src/a.ts" })
-    expect(rows[4]).toMatchObject({ kind: "tool", name: "bash", status: "error", text: "ls", error: "boom" })
+    expect(rows[2]).toMatchObject({ kind: "tool", name: "read", status: "completed", duration: 490, text: "src/a.ts" })
+    expect(rows[3]).toMatchObject({ kind: "tool", name: "bash", status: "error", text: "ls", error: "boom" })
   })
 
   test("还在跑的步骤和工具没有时长，流式中的工具没有参数", () => {
@@ -106,7 +98,7 @@ describe("buildRows", () => {
       [],
     )
     expect(step(rows, "msg_2")).toMatchObject({ duration: undefined, tokens: undefined, text: "", toolCount: 1 })
-    expect(rows[3]).toMatchObject({ status: "streaming", duration: undefined, text: "" })
+    expect(rows[2]).toMatchObject({ status: "streaming", duration: undefined, text: "" })
   })
 
   test("请求记录归给创建时间不晚于它的下一条助手消息，认领过的不重复用", () => {
@@ -116,11 +108,27 @@ describe("buildRows", () => {
     )
     expect(step(rows, "msg_2").request?.seq).toBe(1)
     expect(step(rows, "msg_2").request?.messages.count).toBe(12)
-    expect(rows.find((row) => row.kind === "boundary" && row.stepID === "step/msg_2")).toMatchObject({
-      created: 950,
-      messages: 12,
-    })
     expect(step(rows, "msg_4").request?.seq).toBe(2)
+  })
+
+  test("步骤行带它在轮次里的序号，第一条轮次行之前也从 1 数", () => {
+    const rows = buildRows(
+      [assistant("msg_0", 100), user("msg_1", "hi", 1_000), assistant("msg_2", 1_100), assistant("msg_3", 1_200)],
+      [],
+    )
+    expect(step(rows, "msg_0")?.step).toBe(1)
+    expect(step(rows, "msg_2")?.step).toBe(1)
+    expect(step(rows, "msg_3")?.step).toBe(2)
+  })
+
+  test("请求号按时间排序依次分配（从 1 起），分给步骤行和事件行", () => {
+    const rows = buildRows(
+      [user("msg_1", "hi", 1_000), assistant("msg_2", 1_100), user("msg_3", "go", 1_500), assistant("msg_4", 1_600)],
+      [record(3, 1_550, 12), record(1, 50), record(2, 1_050, 14)],
+    )
+    expect(step(rows, "msg_2")?.request).toMatchObject({ seq: 2, number: 2 })
+    expect(step(rows, "msg_4")?.request).toMatchObject({ seq: 3, number: 3 })
+    expect(rows.find((row) => row.id === "request/1")).toMatchObject({ kind: "event", request: { seq: 1, number: 1 } })
   })
 
   test("比助手消息早、没被认领的请求（压缩、起标题）排在那一步前面；比所有消息都晚的排在最后", () => {
@@ -129,7 +137,6 @@ describe("buildRows", () => {
       `system:system/${"a".repeat(64)}`,
       "event:request/1",
       "turn:turn/msg_1",
-      "boundary:boundary/msg_2",
       "step:step/msg_2",
       "event:request/3",
     ])
@@ -155,7 +162,6 @@ describe("buildRows", () => {
       `system:system/${"a".repeat(64)}`,
       "event:request/earlier",
       "turn:turn/msg_1",
-      "boundary:boundary/msg_2",
       "step:step/msg_2",
     ])
     expect(rows[1]).toMatchObject({ kind: "event", label: "request", text: "3" })
@@ -217,8 +223,8 @@ describe("buildRows", () => {
     expect(rows[0]).toMatchObject({ kind: "system", created: 950 })
     expect(kinds(rows).slice(0, 3)).toEqual([
       `system:system/${"a".repeat(64)}`,
-      "boundary:boundary/msg_5",
       "step:step/msg_5",
+      "turn:turn/msg_6",
     ])
   })
 
@@ -230,7 +236,7 @@ describe("buildRows", () => {
       [user("msg_1", "hi", 1_000), synthetic("msg_2", "Instructions from: apps/x/AGENTS.md…", { metadata: { instruction: { paths: ["apps/x/AGENTS.md"] } } }), assistant("msg_3", 1_200)],
       [],
     )
-    expect(kinds(rows)).toEqual(["turn:turn/msg_1", "boundary:boundary/msg_3", "step:step/msg_3"].toSpliced(1, 0, "context:context/msg_2"))
+    expect(kinds(rows)).toEqual(["turn:turn/msg_1", "context:context/msg_2", "step:step/msg_3"])
     expect(rows[1]).toMatchObject({
       kind: "context",
       messageID: "msg_2",
@@ -266,7 +272,7 @@ describe("buildRows", () => {
       ],
       [],
     )
-    expect(rows.map((row) => row.kind)).toEqual(["turn", "context", "context", "boundary", "step"])
+    expect(rows.map((row) => row.kind)).toEqual(["turn", "context", "context", "step"])
     expect(rows[1]).toMatchObject({ source: "notice", detail: "core/date" })
     expect(rows[2]).toMatchObject({ source: "automation", detail: "额度唤醒" })
   })

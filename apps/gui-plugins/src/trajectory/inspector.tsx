@@ -8,7 +8,7 @@ import { File } from "@opt-harness/session-ui/file"
 import { createKeyed, usePlugin, type MountedSession } from "@opencode/plugin/gui"
 import type definition from "./index"
 import { createTrajectoryFormatter } from "./format"
-import { headSummary, type RequestHead, type RequestRecord, type Row } from "./rows"
+import { headSummary, type RequestHead, type TrackedRequest, type Row } from "./rows"
 import { tracker } from "./tracker"
 import { stepUsage, summarizeUsage, usageRows, type StepUsage } from "./usage"
 
@@ -89,7 +89,7 @@ function useHead(session: () => MountedSession, hash: () => string) {
   }
 }
 
-function RequestSection(props: { session: () => MountedSession; request: RequestRecord }) {
+function RequestSection(props: { session: () => MountedSession; request: TrackedRequest }) {
   const ctx = usePlugin<typeof definition>()
   const head = useHead(props.session, () => props.request.head)
   const summary = createMemo(() => {
@@ -375,10 +375,12 @@ export default function Inspector(props: {
             <Show when={toolView()} keyed>
               {(value) => <ToolDetails row={value.row} tool={value.tool} />}
             </Show>
-            <Show when={row.kind === "event" || row.kind === "system"}>
-              <Section title={ctx.t("inspector.overview")}>
-                <Field label={ctx.t("inspector.field.time")} value={fmt().time(row.created)} />
-              </Section>
+            <Show when={row.kind === "event" || row.kind === "system" ? row : undefined} keyed>
+              {(value) => (
+                <Section title={ctx.t("inspector.overview")}>
+                  <Field label={ctx.t("inspector.field.time")} value={fmt().time(value.created)} />
+                </Section>
+              )}
             </Show>
             <Show when={props.row?.kind === "system" ? props.row : undefined} keyed>
               {(row) => <SystemDetails session={props.session} hash={row.hash} />}

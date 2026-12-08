@@ -114,7 +114,7 @@ export type FoldSide = "open" | "folded"
 
 /**
  * 表的折叠状态：轮次和工具调用各有一个整体开关，个别轮次或步骤可以和整体相反。
- * 默认轮次正文打开、工具调用收起，一步只占两行（分隔行和助手消息行），好看清全貌。
+ * 默认轮次正文打开、工具调用收起，一步只占两行（助手消息行和摘要行），好看清全貌。
  */
 export type Fold = {
   readonly turns: FoldSide
@@ -182,36 +182,114 @@ export function toggleFold(fold: Fold, target: FoldTarget): Fold {
 }
 
 /**
- * 已加载的窗口是不是从一轮中间开始：第一条轮次行之前还有属于某一轮的正文（分隔、步骤、工具、上下文）。
+ * 已加载的窗口是不是从一轮中间开始：第一条轮次行之前还有属于某一轮的正文（步骤、工具、上下文）。
  * 是的话要再读更早的页，直到这一轮的 `turn` 行出现，免得这些行散落在第一轮上面、没法折叠。
- * 系统提示词和事件行不算：它们是轮次之间本来就有的内容。
+ * 系统提示词、事件和摘要行不算：它们是轮次之间本来就有的内容。
  */
 export function leadingTurnNeedsParent(rows: readonly Row[]): boolean {
   for (const row of rows) {
     if (row.kind === "turn") return false
-    if (row.kind === "system" || row.kind === "event") continue
+    if (row.kind === "system" || row.kind === "event" || row.kind === "summary") continue
     return true
   }
   return false
 }
 
-/** 表里实际显示的行：收起的轮次只剩轮次行，收起调用的步骤后面不列工具调用行。 */
+/**
+ * 表里实际显示的行：收起的轮次只剩轮次行加一条摘要行，收起调用的步骤后面不列工具调用行、
+ * 也换成一条摘要行。摘要行紧跟在它的锚点行（轮次行、步骤行）后面，id 是 `summary/<of>/<target>`。
+ */
 export function visibleRows(rows: readonly Row[], fold: Fold): Row[] {
   const result: Row[] = []
   let hidden = false
   let step = ""
+  // 摘要行先记下锚点行在结果里的位置，等它折掉的行数完（下一个锚点或表尾）再插到锚点后面。
+  let turnSummary: { at: number; target: string; steps: number } | undefined
+  let callsSummary: { at: number; target: string; names: string[] } | undefined
+
+  const flushCalls = () => {
+    if (callsSummary === undefined) return
+    if (callsSummary.names.length > 0) {
+      result.splice(callsSummary.at + 1, 0, {
+        kind: "summary",
+        id: `summary/calls/${callsSummary.target}`,
+        of: "calls",
+        target: callsSummary.target,
+        steps: 0,
+        toolNames: callsSummary.names,
+      })
+    }
+    callsSummary = undefined
+  }
+
+  const flushTurn = () => {
+    if (turnSummary === undefined) return
+    result.splice(turnSummary.at + 1, 0, {
+      kind: "summary",
+      id: `summary/turn/${turnSummary.target}`,
+      of: "turn",
+      target: turnSummary.target,
+      steps: turnSummary.steps,
+      toolNames: [],
+    })
+    turnSummary = undefined
+  }
+
   for (const row of rows) {
     if (row.kind === "turn") {
+      flushCalls()
+      flushTurn()
       hidden = (fold.turns === "open") === fold.turnExceptions.includes(row.id)
       result.push(row)
+      if (hidden) turnSummary = { at: result.length - 1, target: row.id, steps: 0 }
       continue
     }
-    if (hidden) continue
-    if (row.kind === "tool" && (fold.calls === "open") === fold.callExceptions.includes(step)) continue
-    if (row.kind === "step") step = row.id
+    if (hidden) {
+      // 折着的轮次里只数步骤行，别的行（工具、上下文、事件）不算。
+      if (row.kind === "step" && turnSummary !== undefined) turnSummary.steps++
+      continue
+    }
+    if (row.kind === "tool" && (fold.calls === "open") === fold.callExceptions.includes(step)) {
+      if (callsSummary !== undefined) callsSummary.names.push(row.name)
+      continue
+    }
+    if (row.kind === "step") {
+      flushCalls()
+      step = row.id
+      result.push(row)
+      callsSummary = { at: result.length - 1, target: row.id, names: [] }
+      continue
+    }
+    flushCalls()
     result.push(row)
   }
+  flushCalls()
+  flushTurn()
   return result
+}
+
+/** 一行在轮次分区里的位置：属于第几轮，以及是不是这一轮的第一行。 */
+export type RowSection = { readonly turn: number | null; readonly start: boolean }
+
+/**
+ * 每一行属于第几轮（`null` 是「轮次之间」），以及它是不是这一轮的第一行。按行 id 查。
+ * 遇到 `turn` 行就开始新一轮，轮次号用这一行的 `index`，它自己是这一轮的第一行；
+ * 之后的行都属于这一轮，直到下一个 `turn` 行。第一条 `turn` 行之前的行是「轮次之间」，
+ * 其中第一行（如果有）算这个区域的第一行。
+ */
+export function turnSections(rows: readonly Row[]): ReadonlyMap<string, RowSection> {
+  const sections = new Map<string, RowSection>()
+  let turn: number | null = null
+  let start = true
+  for (const row of rows) {
+    if (row.kind === "turn") {
+      turn = row.index
+      start = true
+    }
+    sections.set(row.id, { turn, start })
+    start = false
+  }
+  return sections
 }
 
 /** 离底部多少像素以内算"在底部"。 */

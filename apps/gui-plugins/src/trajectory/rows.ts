@@ -12,6 +12,12 @@ export type RequestRecord = {
   readonly messages: { readonly count: number; readonly hash: string; readonly bytes: number }
 }
 
+/** 带会话内序号的请求记录：`buildRows` 把排好序的全部记录依次编号，再随步骤行和事件行给出。 */
+export type TrackedRequest = RequestRecord & {
+  /** 会话内按时间排的第几个请求，从 1 起。 */
+  readonly number: number
+}
+
 /** 一段发出去的内容里的文字（工具结果用）。形状不确定（字符串、`content` 字符串、`content` 片段数组），都认。 */
 
 /** 一份请求头部（`rpc.call` 的 `head` 的返回）。 */
@@ -43,20 +49,6 @@ export type Row =
       readonly files: number
     }
   | {
-      /** 请求分隔行：一步从这里开始，下面是助手消息行和工具调用行。点它等于点那一步。 */
-      readonly kind: "boundary"
-      readonly id: string
-      readonly messageID: string
-      /** 它属于哪一步（`step` 行的 id）。 */
-      readonly stepID: string
-      /** 请求发出的时间；插件没记时是助手消息创建的时间。 */
-      readonly created: number
-      /** 这次请求带了几条消息；插件没记就是 undefined。 */
-      readonly messages: number | undefined
-      /** 这次的请求头部是哪一份；插件没记就是 undefined。 */
-      readonly head: string | undefined
-    }
-  | {
       /** 系统提示词行：这张表最前面出一行，点开看全文。后来变了由官方的系统消息行交代（那是上下文行）。 */
       readonly kind: "system"
       readonly id: string
@@ -83,6 +75,8 @@ export type Row =
       readonly id: string
       readonly messageID: string
       readonly created: number
+      /** 这一步是它所在轮次的第几步，从 1 起；第一条 `turn` 行之前的步骤也从 1 数。 */
+      readonly step: number
       /** 首 token 的等待（毫秒），旧消息没有就是 undefined。 */
       readonly firstToken: number | undefined
       /** 这一步从发请求到工具跑完（或流结束）的时长。还在跑就是 undefined。 */
@@ -96,7 +90,7 @@ export type Row =
       readonly thinking: string
       readonly toolCount: number
       /** 这次请求发了什么；插件没记、或对不上就是 undefined。 */
-      readonly request: RequestRecord | undefined
+      readonly request: TrackedRequest | undefined
     }
   | {
       readonly kind: "tool"
@@ -121,9 +115,22 @@ export type Row =
       readonly label: Exclude<SessionMessageInfo["type"], "user" | "assistant"> | "request"
       readonly created: number
       readonly text: string
-      readonly request: RequestRecord | undefined
+      readonly request: TrackedRequest | undefined
       /** 这一行代表了几条请求记录；重试时消息没变的记录合成一行。不出就是 1。 */
       readonly count?: number
+    }
+  | {
+      /** 摘要行：一轮或一步的调用折起来后留在原地的占位。 */
+      readonly kind: "summary"
+      readonly id: string
+      /** 折起来的是一轮还是一步的调用。 */
+      readonly of: "turn" | "calls"
+      /** 被折叠的那一轮或那一步的行 id。 */
+      readonly target: string
+      /** 折掉的步骤数（`of: "turn"` 时有，否则为 0）。 */
+      readonly steps: number
+      /** 折掉的工具调用名，按出现顺序（`of: "calls"` 时有，否则为空数组）。 */
+      readonly toolNames: readonly string[]
     }
 
 const PREVIEW = 120
@@ -211,31 +218,34 @@ function contextSource(
  * 会话消息加请求记录 → 轨迹表的行，按时间先后排。
  *
  * - 一条用户消息开一个轮次，前面插一行 `turn`。
- * - 一条助手消息是一个步骤：先一行 `boundary`（请求分隔），再一行 `step`（助手消息），
- *   然后它里面的每个工具片段单独成一行。
+ * - 一条助手消息是一个步骤：一行 `step`（助手消息），然后它里面的每个工具片段单独成一行。
+ *   步骤带它在轮次里的序号和它那次请求（带会话内的请求号）。
  * - 表的最前面出一行 `system`（初始系统提示词）。
- * - 请求记录对到步骤：每条记录归给创建时间不晚于它的下一条还没认领的助手消息。
- *   对不上的（压缩、起标题的请求，或者助手消息还没出来）变成一行 `request`；
- *   消息没变的连续记录（限流重试）合成一行。
+ * - 请求记录按时间排好依次编号（第 1 个是 1），再对到步骤：每条记录归给创建时间不晚于它的
+ *   下一条还没认领的助手消息。对不上的（压缩、起标题的请求，或者助手消息还没出来）变成一行
+ *   `request` 事件行；消息没变的连续记录（限流重试）合成一行。
  */
 export function buildRows(messages: readonly SessionMessageInfo[], records: readonly RequestRecord[]): Row[] {
   const rows: Row[] = []
   const pending = [...records].sort((a, b) => a.created - b.created || a.seq - b.seq)
+  // 请求号跟着排好序的记录走：后面分给它的步骤行或事件行的都是带号的。
+  const tracked: readonly TrackedRequest[] = pending.map((record, index) => ({ ...record, number: index + 1 }))
   let claimed = 0
   let turn = 0
+  let stepInTurn = 0
 
   // 比最早一条已加载消息还早的请求对不到任何一步（更早的消息还没加载）。两条以上合成一行，免得一排"其他请求"。
   const firstCreated = messages[0]?.time.created
   if (firstCreated !== undefined) {
     const before = claimed
-    while (claimed < pending.length && pending[claimed]!.created < firstCreated) claimed++
+    while (claimed < tracked.length && tracked[claimed]!.created < firstCreated) claimed++
     if (claimed - before > 1) {
       rows.push({
         kind: "event",
         id: "request/earlier",
         messageID: "",
         label: "request",
-        created: pending[before]!.created,
+        created: tracked[before]!.created,
         text: String(claimed - before),
         request: undefined,
       })
@@ -249,10 +259,10 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
 
     // 这条消息之前发出去、却没有对应助手消息的请求。助手消息认领其中最晚的一条。
     let upto = claimed
-    while (upto < pending.length && pending[upto]!.created <= created) upto++
+    while (upto < tracked.length && tracked[upto]!.created <= created) upto++
 
     if (claimed < upto && message.type !== "assistant") {
-      rows.push(...requestEvents(pending.slice(claimed, upto), message.id))
+      rows.push(...requestEvents(tracked.slice(claimed, upto), message.id))
       claimed = upto
     }
 
@@ -272,6 +282,7 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
         continue
       }
       turn++
+      stepInTurn = 0
       rows.push({
         kind: "turn",
         id: `turn/${message.id}`,
@@ -287,8 +298,8 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
 
     if (message.type === "assistant") {
       // 紧挨着这条消息的请求就是它的；比它更早、没被认领的是别的请求（压缩、起标题）。
-      rows.push(...requestEvents(pending.slice(claimed, Math.max(claimed, upto - 1)), message.id))
-      const request = upto > claimed ? pending[upto - 1] : undefined
+      rows.push(...requestEvents(tracked.slice(claimed, Math.max(claimed, upto - 1)), message.id))
+      const request = upto > claimed ? tracked[upto - 1] : undefined
       claimed = upto
       const tools = message.content.filter((part) => part.type === "tool")
       const duration =
@@ -296,21 +307,13 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
           ? (message.time.completed ?? message.time.streamed!) - created
           : undefined
 
-      rows.push({
-        kind: "boundary",
-        id: `boundary/${message.id}`,
-        messageID: message.id,
-        stepID: `step/${message.id}`,
-        created: request?.created ?? created,
-        messages: request?.messages.count,
-        head: request?.head,
-      })
-
+      stepInTurn++
       rows.push({
         kind: "step",
         id: `step/${message.id}`,
         messageID: message.id,
         created,
+        step: stepInTurn,
         firstToken:
           message.time.firstToken !== undefined ? message.time.firstToken - created : undefined,
         duration,
@@ -372,11 +375,11 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
     })
   }
 
-  rows.push(...requestEvents(pending.slice(claimed), ""))
+  rows.push(...requestEvents(tracked.slice(claimed), ""))
 
   // 系统提示词是整张表的表头：取最早一条请求记录的头部，永远排在第一行。
   // 不用"第一条对得上助手消息的请求"——已加载的页可能从会话中间开始，那时它会在很下面，甚至这一页里没有。
-  const first = pending[0]
+  const first = tracked[0]
   if (first) rows.unshift({ kind: "system", id: `system/${first.head}`, hash: first.head, created: first.created })
 
   return rows
@@ -386,7 +389,7 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
  * 没对上任何一步的请求记录 → 事件行。限流重试时每次尝试都发一次请求、消息一字不变，
  * 这样的连续记录合成一行，`count` 写明合了几条。
  */
-function requestEvents(records: readonly RequestRecord[], messageID: string): Row[] {
+function requestEvents(records: readonly TrackedRequest[], messageID: string): Row[] {
   const rows: Extract<Row, { kind: "event" }>[] = []
   for (const record of records) {
     const previous = rows.at(-1)

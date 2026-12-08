@@ -259,11 +259,6 @@ export default function TrajectoryTab(props: {
       fold({ kind: "turn", id: row.id })
       return
     }
-    // 请求分隔行就是那一步的入口：选中那一步。
-    if (row.kind === "boundary") {
-      setView("selected", { key: props.session.key, id: row.stepID })
-      return
-    }
     // 点一步：选中它；它的调用还收着就同时放开。别的步骤不动。
     if (row.kind === "step" && row.toolCount > 0 && !callsShown(row.id)) {
       batch(() => {
@@ -679,7 +674,7 @@ function gutter(row: Row, ctx: ReturnType<typeof usePlugin<typeof definition>>):
   return <></>
 }
 
-/** 一行的种类标签；没有标签的行（分隔行）返回 undefined。 */
+/** 一行的种类标签；没有标签的行（摘要行）返回 undefined。 */
 function tagOf(row: Row): Tag | undefined {
   switch (row.kind) {
     case "turn":
@@ -692,7 +687,7 @@ function tagOf(row: Row): Tag | undefined {
       return "context"
     case "system":
       return "system"
-    case "boundary":
+    case "summary":
       return undefined
     case "event":
       return row.label === "compaction" ? "compacted" : "other"
@@ -787,16 +782,7 @@ function TrajectoryRow(props: {
         </>
       )
     }
-    if (row.kind === "boundary") {
-      return (
-        <span class="text-text-weak">
-          {ctx.t("row.request")} · {fmt().time(row.created)}
-          <Show when={row.messages} keyed>
-            {(count) => <> · {ctx.t("row.boundary.messages", { count })}</>}
-          </Show>
-        </span>
-      )
-    }
+    if (row.kind === "summary") return <></>
     if (row.kind === "event") {
       // 压缩行的标签已经说明是什么，后面直接跟摘要。
       const label = row.label === "compaction" || !KIND_LABEL[row.label] ? "" : `${ctx.t(KIND_LABEL[row.label])} · `
@@ -860,7 +846,6 @@ function TrajectoryRow(props: {
               ? "bg-yellow-500/10"
               : "hover:bg-background-weak"
       } ${props.row.kind === "turn" ? "text-12-medium text-text-strong" : isTool() ? "font-mono text-text-base" : "text-text-base"}`}
-      classList={{ "text-text-weak": props.row.kind === "boundary" }}
       style={{ height: `${ROW_HEIGHT}px` }}
       aria-selected={props.selected}
       onClick={() => props.onClick(props.row)}

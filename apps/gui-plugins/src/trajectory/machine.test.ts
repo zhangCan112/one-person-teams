@@ -6,6 +6,7 @@ import {
   FOLLOW_THRESHOLD,
   leadingTurnNeedsParent,
   toggleFold,
+  turnSections,
   visibleRows,
   selectRecords,
   transitionFollow,
@@ -92,17 +93,52 @@ describe("fold", () => {
   const rows: Row[] = [
     { kind: "turn", id: "turn/a" },
     { kind: "step", id: "step/a1" },
-    { kind: "tool", id: "tool/a1/x" },
+    { kind: "tool", id: "tool/a1/x", name: "read" },
     { kind: "turn", id: "turn/b" },
     { kind: "step", id: "step/b1" },
-    { kind: "tool", id: "tool/b1/x" },
-    // SAFETY: `visibleRows` and `toggleFold` read only `kind` and `id`.
+    { kind: "tool", id: "tool/b1/x", name: "bash" },
+    // SAFETY: `visibleRows` reads only `kind`, `id` and the tool `name`.
   ] as unknown as Row[]
   const ids = (shown: readonly { id: string }[]) => shown.map((row) => row.id)
 
   test("默认：轮次正文打开，工具调用收起", () => {
     expect(createFold()).toEqual({ turns: "open", calls: "folded", turnExceptions: [], callExceptions: [] })
-    expect(ids(visibleRows(rows, createFold()))).toEqual(["turn/a", "step/a1", "turn/b", "step/b1"])
+    expect(ids(visibleRows(rows, createFold()))).toEqual([
+      "turn/a",
+      "step/a1",
+      "summary/calls/step/a1",
+      "turn/b",
+      "step/b1",
+      "summary/calls/step/b1",
+    ])
+  })
+
+  test("折叠一步的调用后，步骤行后面跟一条摘要行，toolNames 是收起的工具名", () => {
+    const shown = visibleRows(rows, createFold())
+    const summary = (id: string) => shown.find((row) => row.id === id)
+    expect(summary("summary/calls/step/a1")).toMatchObject({ of: "calls", target: "step/a1", steps: 0, toolNames: ["read"] })
+    expect(summary("summary/calls/step/b1")).toMatchObject({ of: "calls", target: "step/b1", steps: 0, toolNames: ["bash"] })
+  })
+
+  test("折叠一轮后，轮次行后面跟一条摘要行，steps 是被折掉的步骤行数", () => {
+    const long: Row[] = [
+      { kind: "turn", id: "turn/a" },
+      { kind: "step", id: "step/a1" },
+      { kind: "step", id: "step/a2" },
+      { kind: "tool", id: "tool/a2/x", name: "write" },
+      { kind: "turn", id: "turn/b" },
+      { kind: "step", id: "step/b1" },
+      // SAFETY: `visibleRows` reads only `kind`, `id` and the tool `name`.
+    ] as unknown as Row[]
+    const shown = visibleRows(long, toggleFold(createFold(), { kind: "turn", id: "turn/a" }))
+    expect(ids(shown)).toEqual(["turn/a", "summary/turn/turn/a", "turn/b", "step/b1"])
+    expect(shown.find((row) => row.kind === "summary")).toMatchObject({
+      id: "summary/turn/turn/a",
+      of: "turn",
+      target: "turn/a",
+      steps: 2,
+      toolNames: [],
+    })
   })
 
   test("默认折叠状态每次是新对象：store 合并写不会漏到别的页签", () => {
@@ -117,25 +153,32 @@ describe("fold", () => {
     const everyTurn = ["turn/a", "turn/b"]
     // 最新一页可能从会话中间开始：最前面的几步还没有 turn 行，不属于任何已加载的轮次。
     const partial: Row[] = [
-      { kind: "boundary", id: "boundary/x" },
+      { kind: "context", id: "context/x" },
       { kind: "step", id: "step/x" },
       { kind: "turn", id: "turn/a" },
       { kind: "step", id: "step/a1" },
       { kind: "turn", id: "turn/b" },
       { kind: "step", id: "step/b1" },
-      // SAFETY: `visibleRows` reads only `kind` and `id`.
+      // SAFETY: `visibleRows` reads only `kind`, `id` and the tool `name`.
     ] as unknown as Row[]
 
     const folded = toggleFold(createFold(), { kind: "all", turns: everyTurn })
     expect(folded).toEqual({ turns: "open", calls: "folded", turnExceptions: everyTurn, callExceptions: [] })
     expect(allTurnsFolded(folded, everyTurn)).toBe(true)
-    expect(ids(visibleRows(partial, folded))).toEqual(["boundary/x", "step/x", "turn/a", "turn/b"])
+    expect(ids(visibleRows(partial, folded))).toEqual([
+      "context/x",
+      "step/x",
+      "turn/a",
+      "summary/turn/turn/a",
+      "turn/b",
+      "summary/turn/turn/b",
+    ])
 
     const expanded = toggleFold(folded, { kind: "all", turns: everyTurn })
     expect(expanded).toEqual({ turns: "open", calls: "folded", turnExceptions: [], callExceptions: [] })
     expect(allTurnsFolded(expanded, everyTurn)).toBe(false)
     expect(ids(visibleRows(partial, expanded))).toEqual([
-      "boundary/x",
+      "context/x",
       "step/x",
       "turn/a",
       "step/a1",
@@ -150,8 +193,9 @@ describe("fold", () => {
     // SAFETY: `leadingTurnNeedsParent` reads only `kind`; the ids above are the two headers it skips.
     expect(leadingTurnNeedsParent([])).toBe(false)
     expect(leadingTurnNeedsParent([header("system"), header("event"), row("turn")])).toBe(false)
+    expect(leadingTurnNeedsParent([header("system"), row("summary"), row("turn")])).toBe(false)
     expect(leadingTurnNeedsParent([header("system"), row("event", "event/compaction"), row("turn")])).toBe(false)
-    expect(leadingTurnNeedsParent([header("system"), row("boundary"), row("step"), row("turn")])).toBe(true)
+    expect(leadingTurnNeedsParent([header("system"), row("tool"), row("step"), row("turn")])).toBe(true)
     expect(leadingTurnNeedsParent([header("system"), row("context"), row("turn")])).toBe(true)
     expect(leadingTurnNeedsParent([header("system"), row("step")])).toBe(true)
     expect(leadingTurnNeedsParent([header("system")])).toBe(false)
@@ -180,22 +224,66 @@ describe("fold", () => {
 
   test("整体开关翻一面，并清掉这一面的个别例外", () => {
     const one = toggleFold(createFold(), { kind: "step", id: "step/a1" })
-    expect(ids(visibleRows(rows, one))).toEqual(["turn/a", "step/a1", "tool/a1/x", "turn/b", "step/b1"])
+    expect(ids(visibleRows(rows, one))).toEqual([
+      "turn/a",
+      "step/a1",
+      "tool/a1/x",
+      "turn/b",
+      "step/b1",
+      "summary/calls/step/b1",
+    ])
     const all = toggleFold(one, { kind: "calls" })
     expect(all).toMatchObject({ calls: "open", callExceptions: [] })
     expect(visibleRows(rows, all)).toHaveLength(rows.length)
     const folded = toggleFold(all, { kind: "step", id: "step/b1" })
     expect(ids(visibleRows(rows, folded))).not.toContain("tool/b1/x")
     expect(ids(visibleRows(rows, folded))).toContain("tool/a1/x")
+    expect(ids(visibleRows(rows, folded))).toContain("summary/calls/step/b1")
   })
 
-  test("收起的轮次只剩轮次行；单独翻一个轮次和整体相反", () => {
+  test("收起的轮次只剩轮次行和摘要行；单独翻一个轮次和整体相反", () => {
     const all = toggleFold(createFold(), { kind: "turns" })
-    expect(ids(visibleRows(rows, all))).toEqual(["turn/a", "turn/b"])
+    expect(ids(visibleRows(rows, all))).toEqual(["turn/a", "summary/turn/turn/a", "turn/b", "summary/turn/turn/b"])
     const one = toggleFold(all, { kind: "turn", id: "turn/b" })
-    expect(ids(visibleRows(rows, one))).toEqual(["turn/a", "turn/b", "step/b1"])
+    expect(ids(visibleRows(rows, one))).toEqual([
+      "turn/a",
+      "summary/turn/turn/a",
+      "turn/b",
+      "step/b1",
+      "summary/calls/step/b1",
+    ])
   })
 
+})
+
+describe("turnSections", () => {
+  const rows: Row[] = [
+    { kind: "system", id: "system/x" },
+    { kind: "event", id: "event/x" },
+    { kind: "turn", id: "turn/a", index: 3 },
+    { kind: "step", id: "step/a1" },
+    { kind: "tool", id: "tool/a1/x", name: "read" },
+    { kind: "turn", id: "turn/b", index: 4 },
+    { kind: "context", id: "context/x" },
+    // SAFETY: `turnSections` reads only `kind`, `id` and the turn row's `index`.
+  ] as unknown as Row[]
+
+  test("每行标出属于第几轮和是不是这一轮的第一行；第一条轮次行之前是「轮次之间」", () => {
+    const sections = turnSections(rows)
+    expect(sections.get("system/x")).toEqual({ turn: null, start: true })
+    expect(sections.get("event/x")).toEqual({ turn: null, start: false })
+    expect(sections.get("turn/a")).toEqual({ turn: 3, start: true })
+    expect(sections.get("step/a1")).toEqual({ turn: 3, start: false })
+    expect(sections.get("tool/a1/x")).toEqual({ turn: 3, start: false })
+    expect(sections.get("turn/b")).toEqual({ turn: 4, start: true })
+    expect(sections.get("context/x")).toEqual({ turn: 4, start: false })
+  })
+
+  test("摘要行跟着它前面那轮走，不是任何一轮的第一行", () => {
+    const shown = visibleRows(rows, toggleFold(createFold(), { kind: "turn", id: "turn/a" }))
+    const sections = turnSections(shown)
+    expect(sections.get("summary/turn/turn/a")).toEqual({ turn: 3, start: false })
+  })
 })
 
 describe("tracker 解码", () => {
