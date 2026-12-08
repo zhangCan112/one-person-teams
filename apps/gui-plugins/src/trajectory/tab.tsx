@@ -1,12 +1,14 @@
 import { batch, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createVirtualizer } from "@tanstack/solid-virtual"
+import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { Icon } from "@opt-harness/ui/icon"
 import { useI18n } from "@opt-harness/ui/context/i18n"
-import { createKeyed, usePlugin, type MountedSession } from "@opencode/plugin/gui"
+import { createKeyed, usePlugin, type MountedSession, type Persisted } from "@opencode/plugin/gui"
 import type definition from "./index"
 import { createTrajectoryFormatter } from "./format"
 import Inspector from "./inspector"
+import { clampInspectorWidth, inspectorWidthAt, layoutMode } from "./layout"
 import {
   allTurnsFolded,
   copyFold,
@@ -88,11 +90,26 @@ export type ScrollMemory = {
 
 export type ScrollPositions = Map<string, ScrollMemory>
 
-export default function TrajectoryTab(props: { session: MountedSession; scrollPositions: ScrollPositions }) {
+/** 检查器宽度的存放处：插件自己的 store。 */
+export type InspectorStore = Persisted<{ readonly width: number }, { width: number }>
+
+export default function TrajectoryTab(props: {
+  session: MountedSession
+  scrollPositions: ScrollPositions
+  inspector: InspectorStore
+}) {
   const ctx = usePlugin<typeof definition>()
   const session = () => props.session
   const data = () => props.session.server.data
   const sessionID = () => props.session.id
+
+  // 这块面板自己有多宽，决定表和检查器能不能并排。
+  const [root, setRoot] = createSignal<HTMLDivElement>()
+  const [containerWidth, setContainerWidth] = createSignal(0)
+  createResizeObserver(root, (rect) => setContainerWidth(Math.round(rect.width)))
+  // 拖动分隔条期间的宽度；没在拖就是 undefined，用 store 里存的。
+  const [dragging, setDragging] = createSignal<number>()
+  const inspectorWidth = () => clampInspectorWidth(dragging() ?? props.inspector.value.width, containerWidth())
 
   // 会话消息是一个原地追加的数组：先存进 memo 再读，memo 一直是同一个引用，下游不会跟着变。
   // 两个读者因此都直接读 store，滚动加载和流式追加才会进到表里。
@@ -203,9 +220,32 @@ export default function TrajectoryTab(props: { session: MountedSession; scrollPo
 
   const openContext = () => ctx.layout.open(CONTEXT_PANEL, props.session)
 
+  const mode = createMemo(() => layoutMode(containerWidth(), selected() !== undefined))
+
+  /** 拖分隔条：按住后指针到右边缘的距离就是检查器的宽度，松手时记进 store。 */
+  const onHandleDown = (event: PointerEvent & { currentTarget: HTMLElement }) => {
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const element = root()
+    if (element) setDragging(inspectorWidthAt(event.clientX, element.getBoundingClientRect().left, containerWidth()))
+  }
+  const onHandleMove = (event: PointerEvent) => {
+    if (dragging() === undefined) return
+    const element = root()
+    if (element) setDragging(inspectorWidthAt(event.clientX, element.getBoundingClientRect().left, containerWidth()))
+  }
+  const onHandleUp = () => {
+    const width = dragging()
+    if (width === undefined) return
+    setDragging(undefined)
+    props.inspector.update((draft) => {
+      draft.width = width
+    })
+  }
+
   return (
-    <div class="flex h-full min-h-0 min-w-0">
-      <div class="flex min-w-0 flex-1 flex-col">
+    <div ref={setRoot} class="relative flex h-full min-h-0 min-w-0">
+      <div class="flex min-w-0 flex-1 flex-col" classList={{ invisible: mode() === "cover" }}>
         <TrackerNotice state={records.state()} />
         <Show
           when={rows().length > 0}
@@ -254,15 +294,36 @@ export default function TrajectoryTab(props: { session: MountedSession; scrollPo
           </div>
         </Show>
       </div>
-      <div class="w-[320px] shrink-0">
-        <Inspector
-          session={session}
-          row={selectedRow()}
-          recordsMissing={recordsMissing()}
-          onOpenContext={openContext}
-          onClose={() => setView("selected", undefined)}
-        />
-      </div>
+      <Show when={mode() === "side"}>
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={ctx.t("inspector.resize")}
+          data-component="trajectory-resize"
+          class="flex w-2 shrink-0 cursor-col-resize items-center justify-center touch-none text-border-base hover:bg-background-weak"
+          onPointerDown={onHandleDown}
+          onPointerMove={onHandleMove}
+          onPointerUp={onHandleUp}
+          onPointerCancel={onHandleUp}
+        >
+          <span class="h-8 w-0.5 rounded-full bg-current" />
+        </div>
+      </Show>
+      <Show when={mode() !== "list"}>
+        <div
+          class="shrink-0"
+          classList={{ "absolute inset-0 z-10": mode() === "cover" }}
+          style={{ width: mode() === "side" ? `${inspectorWidth()}px` : undefined }}
+        >
+          <Inspector
+            session={session}
+            row={selectedRow()}
+            recordsMissing={recordsMissing()}
+            onOpenContext={openContext}
+            onClose={() => setView("selected", undefined)}
+          />
+        </div>
+      </Show>
     </div>
   )
 }
@@ -638,7 +699,7 @@ function TrajectoryRow(props: {
           </span>
         </Show>
       </span>
-      <span class="flex w-9 shrink-0 justify-start">
+      <span class="flex w-12 shrink-0 justify-start">
         <Show when={tag()} keyed>
           {(kind) => <span class={`rounded-sm px-1 text-11-medium ${TAG_CLASS[kind]}`}>{ctx.t(TAG_KEY[kind])}</span>}
         </Show>

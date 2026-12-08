@@ -76,4 +76,5 @@ export default {
   "inspector.field.model": "模型",
   "inspector.openContext": "在「上下文」中檢視原始訊息",
   "inspector.close": "關閉詳情",
+  "inspector.resize": "拖寬詳情",
 }

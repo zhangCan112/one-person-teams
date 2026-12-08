@@ -76,4 +76,5 @@ export default {
   "inspector.field.model": "Model",
   "inspector.openContext": "View raw message in Context",
   "inspector.close": "Close details",
+  "inspector.resize": "Resize details",
 }

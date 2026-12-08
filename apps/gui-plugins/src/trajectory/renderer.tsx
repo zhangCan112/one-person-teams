@@ -49,7 +49,7 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
       id: "main",
       region: "side",
       // The table and the inspector sit side by side.
-      width: 760,
+      width: 860,
       mobile: { title: ctx.t("panel.mobile.title"), order: 50, kind: "menu", icon: ICON },
       list: (input) => (input.open.includes("main") ? [tab] : []),
       closed: () => ({ icon: ICON }),
@@ -58,7 +58,7 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
         return (
           <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             <Suspense fallback={<div class="flex-1" />}>
-              <TrajectoryTab session={props.session} scrollPositions={scrollPositions} />
+              <TrajectoryTab session={props.session} scrollPositions={scrollPositions} inspector={ctx.stores.inspector} />
             </Suspense>
           </div>
         )
