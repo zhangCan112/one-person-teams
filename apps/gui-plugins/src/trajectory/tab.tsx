@@ -290,18 +290,24 @@ function VirtualList(props: {
   /** 上次离开时的滚动位置；读者当时在底部就没有这一项。 */
   restoreTop: number | undefined
 }) {
+  // 只把已经进文档、有了所属窗口的容器交给虚拟列表：`ref` 执行时元素还没插入，`ownerDocument.defaultView` 是 null，
+  // 虚拟列表会因此拿不到 `targetWindow`，静默跳过滚动监听和尺寸观察，之后也不补挂（容器换了才重挂）。
+  // 这个判断必须走 signal：`props.scroller` 是普通值，直接读 `isConnected` 没人追踪，挂载后不会重新交给虚拟列表。
+  const hasWindow = (element: HTMLDivElement) => element.isConnected && element.ownerDocument.defaultView !== null
+  const [attached, setAttached] = createSignal(hasWindow(props.scroller))
+  let frame = 0
+  const checkAttached = () => {
+    if (hasWindow(props.scroller)) setAttached(true)
+    else frame = requestAnimationFrame(checkAttached)
+  }
+  onMount(checkAttached)
+  onCleanup(() => cancelAnimationFrame(frame))
+
   const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
     get count() {
       return props.rows().length
     },
-    // 只把已经挂进文档的元素交给虚拟列表：`ref` 执行时元素还没插入，`ownerDocument.defaultView` 是 null，
-    // 虚拟列表会因此拿不到 `targetWindow`，之后不再挂滚动监听（容器换了才重挂）。和 `file/list.tsx` 同法。
-    getScrollElement: () => (props.scroller.isConnected ? props.scroller : null),
-    // 初始尺寸取容器自己的大小：容器量到之前也要能画出第一屏的行，后来的量测再按实际视口修正。
-    initialRect: {
-      width: props.scroller.clientWidth || 440,
-      height: props.scroller.clientHeight || 600,
-    },
+    getScrollElement: () => (attached() ? props.scroller : null),
     estimateSize: () => ROW_HEIGHT,
     overscan: 12,
     get getItemKey() {
