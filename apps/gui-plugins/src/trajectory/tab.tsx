@@ -26,8 +26,19 @@ import {
 import { loadedMessages } from "./tracker"
 import { buildRows, type Row } from "./rows"
 import { syncRecords } from "./records"
+import {
+  createSearchState,
+  findMatches,
+  normalizeQuery,
+  searchCount,
+  searchableParts,
+  transitionSearch,
+  type SearchEvent,
+  type SearchState,
+} from "./search"
 
 const ROW_HEIGHT = 30
+const EMPTY_IDS: readonly string[] = []
 
 /** 「上下文」页签的面板键：`<插件 id>:<面板 id>`。 */
 const CONTEXT_PANEL = "context:main"
@@ -136,6 +147,57 @@ export default function TrajectoryTab(props: {
   const callsShown = (step: string) => (view.fold.calls === "open") !== view.fold.callExceptions.includes(step)
   const visible = createMemo(() => visibleRows(rows(), view.fold))
   const turnIDs = createMemo(() => rows().filter((row) => row.kind === "turn").map((row) => row.id))
+
+  // 搜索。匹配规则在 search.ts；这里只把状态机接上输入框和虚拟列表。
+  const [search, setSearch] = createSignal<SearchState>(createSearchState())
+  const [searchInput, setSearchInput] = createSignal<HTMLInputElement>()
+  /** 要滚到哪一行、第几次：同一条命中再按回车也要再滚一次，所以带序号。 */
+  const [reveal, setReveal] = createSignal<{ readonly id: string; readonly n: number }>()
+  const parts = createMemo(() => searchableParts(loadedMessages(props.session)))
+  const matchesFor = (value: string) => findMatches(parts(), normalizeQuery(value))
+  const searchQuery = () => {
+    const state = search()
+    return state.status === "open" ? state.query : ""
+  }
+  const searchHits = createMemo(() => {
+    const query = searchQuery()
+    return query ? findMatches(parts(), query) : EMPTY_IDS
+  })
+  const searchActive = () => {
+    const state = search()
+    return state.status === "open" ? state.rowIDs[state.active] : undefined
+  }
+  /** 揭示一行：被折叠藏起来的先展开，再让虚拟列表滚过去。 */
+  const revealRow = (rowID: string) => {
+    let turn: string | undefined
+    for (const row of rows()) {
+      if (row.kind === "turn") turn = row.id
+      if (row.id === rowID) break
+    }
+    const current = view.fold
+    if (turn && (current.turns === "open") === current.turnExceptions.includes(turn)) fold({ kind: "turn", id: turn })
+    if (rowID.startsWith("tool/") && !callsShown(`step/${rowID.slice("tool/".length, rowID.lastIndexOf("/"))}`)) {
+      fold({ kind: "step", id: `step/${rowID.slice("tool/".length, rowID.lastIndexOf("/"))}` })
+    }
+    setReveal({ id: rowID, n: (reveal()?.n ?? 0) + 1 })
+  }
+  const dispatchSearch = (event: SearchEvent) => {
+    const next = transitionSearch(search(), event)
+    if (next.state === search()) return
+    setSearch(next.state)
+    for (const effect of next.effects) {
+      if (effect.type === "focus-input") searchInput()?.focus()
+      else if (effect.type === "blur-input") searchInput()?.blur()
+      else revealRow(effect.rowID)
+    }
+  }
+  // 来了新消息、加载了更早的页：命中的行会变，交给状态机决定当前位置保不保。
+  createKeyed(
+    () => (searchQuery() ? searchHits() : undefined),
+    (hits) => {
+      if (hits) dispatchSearch({ type: "results.changed", rowIDs: hits })
+    },
+  )
 
   const [scroller, setScroller] = createSignal<HTMLDivElement>()
   // 上次离开时在往上读，就仍然算暂停：回来时接着那个位置，不跟着最新一行走。
@@ -255,7 +317,16 @@ export default function TrajectoryTab(props: {
             </div>
           }
         >
-          <FoldBar state={view.fold} turns={turnIDs()} onToggle={fold} />
+          <FoldBar
+            state={view.fold}
+            turns={turnIDs()}
+            onToggle={fold}
+            searching={search().status === "open"}
+            onSearch={() => dispatchSearch({ type: "open" })}
+          />
+          <Show when={search().status === "open"}>
+            <SearchBar state={search()} onEvent={dispatchSearch} matchesFor={matchesFor} setInput={setSearchInput} />
+          </Show>
           <div class="relative flex min-h-0 flex-1 flex-col">
             <div ref={setScroller} class="min-h-0 flex-1 overflow-y-auto" data-scrollable onScroll={onScroll} tabIndex={-1}>
               <Show when={scroller()} keyed>
@@ -274,6 +345,9 @@ export default function TrajectoryTab(props: {
                     allRows={() => rows().length}
                     leadingNeedsParent={() => leadingTurnNeedsParent(rows())}
                     restoreTop={remembered?.following === false ? remembered.top : undefined}
+                    reveal={reveal}
+                    searchActive={searchActive}
+                    searchHits={searchHits}
                   />
                 )}
               </Show>
@@ -350,6 +424,12 @@ function VirtualList(props: {
   leadingNeedsParent: () => boolean
   /** 上次离开时的滚动位置；读者当时在底部就没有这一项。 */
   restoreTop: number | undefined
+  /** 要滚到的行；每次换一个新对象，同一个再滚一次也换新。 */
+  reveal: () => { readonly id: string; readonly n: number } | undefined
+  /** 搜索当前所在的行。 */
+  searchActive: () => string | undefined
+  /** 搜索命中的全部行。 */
+  searchHits: () => readonly string[]
 }) {
   // 只把已经进文档、有了所属窗口的容器交给虚拟列表：`ref` 执行时元素还没插入，`ownerDocument.defaultView` 是 null，
   // 虚拟列表会因此拿不到 `targetWindow`，静默跳过滚动监听和尺寸观察，之后也不补挂（容器换了才重挂）。
@@ -422,6 +502,17 @@ function VirtualList(props: {
     },
   )
 
+  // 搜索要揭示一行：按它在当前显示的行里的下标滚过去。行还没展开时调用方已经先展开了折叠。
+  createKeyed(
+    () => props.reveal(),
+    (target) => {
+      const index = props.rows().findIndex((row) => row.id === target.id)
+      if (index >= 0) virtualizer.scrollToIndex(index, { align: "auto" })
+    },
+  )
+
+  const hitSet = createMemo(() => new Set(props.searchHits()))
+
   return (
     <div class="relative" style={{ height: `${virtualizer.getTotalSize()}px` }}>
       <For each={entries()}>
@@ -434,6 +525,8 @@ function VirtualList(props: {
               row={entry.row!}
               selected={entry.row!.id === props.selected()}
               callsShown={entry.row!.kind === "step" && props.callsShown(entry.row!.id)}
+              searchActive={entry.row!.id === props.searchActive()}
+              searchHit={hitSet().has(entry.row!.id)}
               onToggle={props.onStepToggle}
               onClick={props.onRowClick}
             />
@@ -445,7 +538,14 @@ function VirtualList(props: {
 }
 
 /** 整体折叠开关：轮次的正文、工具调用各开或收。按下的样子表示现在是收起的。 */
-function FoldBar(props: { state: Fold; turns: readonly string[]; onToggle: (target: FoldTarget) => void }) {
+function FoldBar(props: {
+  state: Fold
+  turns: readonly string[]
+  onToggle: (target: FoldTarget) => void
+  /** 搜索栏开着；再按一次只是聚焦输入框。 */
+  searching: boolean
+  onSearch: () => void
+}) {
   const ctx = usePlugin<typeof definition>()
   const entry = (target: FoldTarget, label: string, folded: boolean) => (
     <button
@@ -479,6 +579,82 @@ function FoldBar(props: { state: Fold; turns: readonly string[]; onToggle: (targ
           {ctx.t(all() ? "fold.all.expand" : "fold.all")}
         </button>
       </Show>
+      <button
+        type="button"
+        aria-pressed={props.searching}
+        aria-label={ctx.t("search.open")}
+        data-component="trajectory-search-toggle"
+        class="flex h-6 items-center gap-1 rounded-md px-2 text-11-medium text-text-weak hover:bg-background-weak hover:text-text-base"
+        classList={{ "bg-background-strong": props.searching, "ml-auto": props.turns.length === 0 }}
+        onClick={props.onSearch}
+      >
+        <Icon name="magnifying-glass" />
+      </button>
+    </div>
+  )
+}
+
+/**
+ * 搜索栏。回车下一个、Shift+回车上一个、Esc 关闭；只搜已加载的消息，
+ * 所以"没有结果"只说明加载出来的部分里没有。
+ */
+function SearchBar(props: {
+  state: SearchState
+  onEvent: (event: SearchEvent) => void
+  matchesFor: (value: string) => readonly string[]
+  setInput: (element: HTMLInputElement) => void
+}) {
+  const ctx = usePlugin<typeof definition>()
+  const state = () => (props.state.status === "open" ? props.state : undefined)
+  const count = createMemo(() => {
+    const current = state()
+    if (!current) return ""
+    const shown = searchCount(current)
+    return shown || (current.value.trim() ? ctx.t("search.none") : "")
+  })
+  const none = () => (state()?.rowIDs.length ?? 0) === 0
+  const step = (delta: number) => props.onEvent({ type: "move", delta })
+  const button = (label: string, run: () => void, icon: string, flip: boolean) => (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={none()}
+      class="flex h-5 w-5 items-center justify-center rounded-sm text-text-weak hover:bg-background-weak hover:text-text-strong disabled:opacity-40 disabled:hover:bg-transparent"
+      onClick={run}
+    >
+      <Icon name={icon} class={flip ? "rotate-180" : undefined} />
+    </button>
+  )
+
+  return (
+    <div class="flex items-center gap-2 border-b border-border-base px-3 py-1" data-component="trajectory-search">
+      <Icon name="magnifying-glass" class="shrink-0 text-text-weak" />
+      <input
+        ref={props.setInput}
+        type="text"
+        spellcheck={false}
+        value={state()?.value ?? ""}
+        placeholder={ctx.t("search.placeholder")}
+        aria-label={ctx.t("search.placeholder")}
+        class="min-w-0 flex-1 bg-transparent text-12-regular text-text-strong outline-none placeholder:text-text-weak"
+        onInput={(event) => {
+          const value = event.currentTarget.value
+          props.onEvent({ type: "query.changed", value, rowIDs: props.matchesFor(value) })
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault()
+            step(event.shiftKey ? -1 : 1)
+          } else if (event.key === "Escape") props.onEvent({ type: "close" })
+        }}
+      />
+      <span class="shrink-0 text-11-regular text-text-weak" data-slot="trajectory-search-count">
+        {count()}
+      </span>
+      {button(ctx.t("search.previous"), () => step(-1), "arrow-up", true)}
+      {button(ctx.t("search.next"), () => step(1), "arrow-up", false)}
+      {button(ctx.t("search.close"), () => props.onEvent({ type: "close" }), "close", false)}
     </div>
   )
 }
@@ -528,6 +704,9 @@ function TrajectoryRow(props: {
   selected: boolean
   /** 步骤行的工具调用现在是否列出来。 */
   callsShown: boolean
+  /** 搜索当前所在的行，和其余命中的行。 */
+  searchActive: boolean
+  searchHit: boolean
   onToggle: (row: Row) => void
   onClick: (row: Row) => void
 }) {
@@ -671,8 +850,15 @@ function TrajectoryRow(props: {
       data-kind={props.row.kind}
       data-row-id={props.row.id}
       data-selected={props.selected ? "" : undefined}
+      data-search-active={props.searchActive ? "" : undefined}
       class={`flex w-full items-center gap-2 border-b border-border-base pr-2 pl-1 text-left text-12-regular ${
-        props.selected ? "bg-background-strong" : "hover:bg-background-weak"
+        props.searchActive
+          ? "bg-yellow-500/25"
+          : props.selected
+            ? "bg-background-strong"
+            : props.searchHit
+              ? "bg-yellow-500/10"
+              : "hover:bg-background-weak"
       } ${props.row.kind === "turn" ? "text-12-medium text-text-strong" : isTool() ? "font-mono text-text-base" : "text-text-base"}`}
       classList={{ "text-text-weak": props.row.kind === "boundary" }}
       style={{ height: `${ROW_HEIGHT}px` }}

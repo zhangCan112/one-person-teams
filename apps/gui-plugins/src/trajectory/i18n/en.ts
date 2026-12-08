@@ -77,4 +77,10 @@ export default {
   "inspector.openContext": "View raw message in Context",
   "inspector.close": "Close details",
   "inspector.resize": "Resize details",
+  "search.open": "Search",
+  "search.placeholder": "Search loaded rows",
+  "search.none": "No matches",
+  "search.previous": "Previous match",
+  "search.next": "Next match",
+  "search.close": "Close search",
 }

@@ -77,4 +77,10 @@ export default {
   "inspector.openContext": "在「上下文」中查看原始消息",
   "inspector.close": "关闭详情",
   "inspector.resize": "拖宽详情",
+  "search.open": "搜索",
+  "search.placeholder": "搜索已加载的行",
+  "search.none": "没有匹配",
+  "search.previous": "上一个匹配",
+  "search.next": "下一个匹配",
+  "search.close": "关闭搜索",
 }

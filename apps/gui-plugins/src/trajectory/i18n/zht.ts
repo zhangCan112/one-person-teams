@@ -77,4 +77,10 @@ export default {
   "inspector.openContext": "在「上下文」中檢視原始訊息",
   "inspector.close": "關閉詳情",
   "inspector.resize": "拖寬詳情",
+  "search.open": "搜尋",
+  "search.placeholder": "搜尋已載入的列",
+  "search.none": "沒有符合",
+  "search.previous": "上一個符合",
+  "search.next": "下一個符合",
+  "search.close": "關閉搜尋",
 }
