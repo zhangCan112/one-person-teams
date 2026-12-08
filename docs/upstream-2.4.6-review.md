@@ -184,3 +184,19 @@ preload 脚本读取 `opencode-theme-bg-light/dark` 缓存，在 bundle 执行�
 3. 然后评估两个中等特性：子代理模型图标、@mention 附件。
 4. 上下文占用面板单独立项（自研，依赖新增的两个 experimental 端点）。
 5. 新版导航的视图菜单/第三行/Custom 布局单独排期，等新版导航确定继续走再做。
+
+## 六、落地状态（2026-12-08，worktree `upstream-246-features`）
+
+已从上面的候选里搬运并合入：
+
+- 自动化“运行中”状态（#68521）
+- 图片预览左右方向键翻图（#68452）
+- 自定义主题启动背景（#68561）
+- 列表滚动时不再连续弹 tooltip 的修复
+- @mention 已附加的提示词附件（#68157），含发送、回显和队列编辑中的 mention 保留
+- 子代理活动胶囊的供应商 logo、模型名和 effort 提示（#68460）
+- 新问题卡片折叠与切换问题的高度弹簧（#68559）
+
+同时补上了仓库缺失的 Prettier 配置（`semi: false`、`printWidth: 120`），与上游保持一致。
+
+验证：`bun run typecheck`、app unit/browser、ui、session-ui、gui-plugins、plugin、patchmark 和两个自定义插件测试全部通过，`bun run build` 通过。未搬运：新版导航的视图菜单/Custom 行布局、Go 用量设置项、上下文占用面板（服务端端点已就绪，UI 仍建议单独立项）。
