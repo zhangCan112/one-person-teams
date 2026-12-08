@@ -278,8 +278,13 @@ export interface Panel {
   /**
    * Where the panel renders.
    * - `side`: tabs in the side region's strip.
+   * - `main`: a page beside the conversation. The session's top-level strip lists the tab after the conversation, and
+   *   while it is selected the panel covers the whole session area, the conversation included. The render sees
+   *   `usePanel().placement() === "main"`. A `main` tab is a page, not an open tab: list it in `list` whether or not
+   *   the user has stored it, give it `closable: false`, and expect no other tabs beside it. The host stores only
+   *   which page is selected, so `Panel.wide`, `Panel.width` and the side region's stored tab ids do not apply.
    */
-  readonly region: "side"
+  readonly region: "side" | "main"
   /** Asks for the wider session minimum while the side region is open. Reactive. */
   readonly wide?: boolean
   /**

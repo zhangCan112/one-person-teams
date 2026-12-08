@@ -1033,6 +1033,28 @@ export const { use: useTabs, provider: TabsProvider } = createSimpleContext({
 
         setRegions(key, size, value)
       },
+      /** A per-tab region value that is not an open flag or a size, e.g. the session's top-level page. */
+      regionValue(tab: Tab | undefined, name: "mainTab") {
+        if (!tab) return
+
+        return regions[tabKey(tab)]?.[name]
+      },
+      setRegionValue(tab: Tab | undefined, name: "mainTab", value: string | undefined) {
+        if (!tab) return
+        const key = tabKey(tab)
+        const current = regions[key]
+
+        if (current?.[name] === value) return
+
+        if (!current) {
+          if (value === undefined) return
+          setRegions(key, { [name]: value })
+
+          return
+        }
+
+        setRegions(key, name, value)
+      },
     }
 
     return {

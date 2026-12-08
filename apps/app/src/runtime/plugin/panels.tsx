@@ -211,6 +211,21 @@ export function createRegion(input: {
     if (next.length !== all.length) input.tabs().setAll(next)
   })
 
+  // A panel that moved to the session's top-level pages leaves its stored side keys behind once: its tabs are pages
+  // now, always listed there, so nothing the strip kept is reachable.
+  createEffect(() => {
+    const prefixes = host
+      .items(BuiltinPanel)
+      .flatMap((item) => (item.value.region === "main" ? [`${item.plugin}:`] : []))
+
+    if (prefixes.length === 0) return
+
+    const all = stored()
+    const next = all.filter((key) => !prefixes.some((prefix) => key.startsWith(prefix)))
+
+    if (next.length !== all.length) input.tabs().setAll(next)
+  })
+
   const strip = createMemo(() => {
     const listed = stored().flatMap((key) => {
       const entry = byKey().get(key)
@@ -557,7 +572,8 @@ export type Region = ReturnType<typeof createRegion>
  * stays mounted, hidden, while the pane selects nothing.
  */
 export function RegionContent(props: {
-  pane: RegionPane
+  /** The pane's entries, its shown entry and a plugin's open tab ids; a region pane or the top-level pages' own. */
+  pane: Pick<RegionPane, "entries" | "selected" | "openFor">
   view: MountedSession
   screen: SessionScreen
   frame: Omit<PanelFrame, "visible" | "open"> & { shown: Accessor<boolean> }
@@ -693,7 +709,7 @@ function groupKey(entry: RegionEntry) {
 }
 
 /** Keeps session and tab getters live while the owning screen stays constant. Spreading would snapshot getters. */
-function panelInput<T extends object>(view: Accessor<MountedSession>, screen: SessionScreen, fields: T) {
+export function panelInput<T extends object>(view: Accessor<MountedSession>, screen: SessionScreen, fields: T) {
   return mergeProps(
     {
       get session() {

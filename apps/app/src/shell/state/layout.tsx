@@ -70,6 +70,9 @@ export type TabRegions = {
   setBottomHeight(height: number): void
   splitRatio: Accessor<number | undefined>
   setSplitRatio(ratio: number): void
+  /** The session's top-level page the tab shows: a main panel's tab key, or undefined for the conversation. */
+  mainTab: Accessor<string | undefined>
+  setMainTab(tab: string | undefined): void
 }
 
 export type LayoutRoute =
@@ -640,6 +643,11 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
             /** The user has dragged the divider, so the width is theirs rather than the default. */
             resized: createMemo(() => regions.sessionWidth() !== undefined),
             resize: regions.setSessionWidth,
+          },
+          /** The session's top-level page strip: the selected page's key, or undefined for the conversation. */
+          main: {
+            selected: regions.mainTab,
+            select: regions.setMainTab,
           },
         }
       },

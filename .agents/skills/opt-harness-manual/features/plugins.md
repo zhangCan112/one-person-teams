@@ -6,6 +6,8 @@
 2. **内置 GUI 插件**（`apps/gui-plugins/`）：自有 Web UI 的窗内功能，每个都是独立文件夹，经 GUI 插件 SDK 注册面板、命令、设置页和槽位。
 3. **第三方 GUI 插件**：别人为官方 OpenCode 写的 `./gui-experimental` 界面代码包；自有 Web UI 通过托管服务公开接口 `GET /api/plugin/gui` 取得并在窗口里执行。见 ADR 0002。
 
+面板落在两类位置：`region: "side"` 是会话侧栏页签；`region: "main"` 是会话顶部页签条里的整页页面（对话是第一个页签），宿主在 `apps/app/src/runtime/plugin/main-tabs.tsx`。
+
 插件开关只关窗口里的界面；服务端插件是否加载由官方配置文件 `plugins` 决定。
 
 ## 入口

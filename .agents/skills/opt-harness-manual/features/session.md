@@ -14,7 +14,8 @@
 - `apps/app/src/session/route.tsx` — 解析参数、选择 server、装配 provider
 - `apps/app/src/session/session-resolution.ts`、`resolution-machine.ts` — 会话是否存在、是否属于该 server、重定向与错误
 - `apps/app/src/session/model.ts` — 会话页控制器：身份、数据、历史、标题、忙碌状态
-- `apps/app/src/session/screen.tsx` — 屏幕布局：时间线、输入区、侧边面板、移动端视图
+- `apps/app/src/session/screen.tsx` — 屏幕布局：时间线、输入区、侧边面板、主页签层、移动端视图
+- `apps/app/src/runtime/plugin/main-tabs.tsx` — 顶级页签条（对话 + `region: "main"` 的面板页）与整页内容层
 - `apps/app/src/session/session-frame.tsx` — 会话面板外观
 - `apps/app/src/session/session-identity-header.tsx` — 会话标题、位置、分支与菜单
 - `apps/app/src/session/header/` — 头部动作、适配测量、工作指示器

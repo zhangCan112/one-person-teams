@@ -59,6 +59,8 @@ export const Regions = Schema.Record(
       bottom: Schema.optional(Schema.Boolean),
       bottomHeight: Schema.optional(Schema.Finite),
       splitRatio: Schema.optional(Schema.Finite),
+      // The session's top-level page the tab shows: a main panel's tab key, or absent for the conversation.
+      mainTab: Schema.optional(Schema.String),
     }).pipe(Schema.encodeKeys({ side: "review" })),
   ),
 )

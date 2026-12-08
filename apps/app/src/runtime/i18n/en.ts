@@ -735,6 +735,8 @@ export const dict = {
   "session.tab.recentHint": "Hold {{key}} for recently closed",
   "session.tab.showMore": "Show more",
   "session.tab.new": "New tab",
+  "session.tab.conversation": "Chat",
+  "session.main.pages": "Session pages",
   "session.tab.unknown": "Unknown Session",
   "session.panel.reviewAndFiles": "Review and files",
   "session.panel.bottom": "Bottom panel",

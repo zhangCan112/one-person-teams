@@ -25,6 +25,7 @@ import { useLayout } from "@/shell/state/layout"
 import { SessionPanelFrame } from "@/session/session-frame"
 import { createWebLinks, PluginLinks } from "@/runtime/plugin/render"
 import { createPanelSidebar, createRegion, MobilePanel } from "@/runtime/plugin/panels"
+import { createMainTabs, MainTabsContent, MainTabsStrip } from "@/runtime/plugin/main-tabs"
 import { createMobileViews, MobileViewTabs } from "@/runtime/plugin/mobile"
 import { usePluginAttachment } from "@/runtime/plugin/host-apis"
 import { createMountedSession, type ScreenPrompt } from "@/runtime/plugin/mounted-session"
@@ -104,6 +105,19 @@ function SessionScreenContent(props: {
 
   onCleanup(attachment.region(region))
   const mobile = createMobileViews()
+
+  // The session's top-level pages: the conversation plus every main panel's page, the trajectory first among them.
+  const mainTabs = createMainTabs({
+    view: props.view,
+    screen: props.screen,
+    selected: () => session.layout.view().main.selected(),
+    select: (key) => session.layout.view().main.select(key),
+  })
+
+  const mainSelected = createMemo(() => mainTabs.selected() !== undefined)
+
+  // Once a page has shown, it stays mounted while the conversation shows, so switching back keeps its state.
+  const mainMounted = createMemo<boolean>((mounted) => mounted || mainSelected(), false)
 
   const bottomTabs = createMemo(() => region.pane("bottom").keys().length > 0)
   const bottomOpen = createMemo(() => bottomTabs() && session.layout.view().bottom.opened())
@@ -373,6 +387,10 @@ function SessionScreenContent(props: {
 
   const sessionPanelContent = () => (
     <>
+      {/* The session's pages strip, inside the conversation card; the selected page's card draws the same strip. */}
+      <Show when={isDesktop() && !!session.identity.params.id && mainTabs.providers().length > 0}>
+        <MainTabsStrip tabs={mainTabs} view={props.view()} screen={props.screen} />
+      </Show>
       <ComposerDropzone
         active={composer.drop.active()}
         input={composer.drop.input()}
@@ -495,6 +513,7 @@ function SessionScreenContent(props: {
             ref={chat}
             class="relative z-10 min-w-0 shrink-0 flex flex-col min-h-0 h-full flex-1 md:flex-none"
             data-slot="session-chat-panel"
+            classList={{ hidden: mainSelected() }}
             data-scrollbar-hidden={store.timelineScrollbarHidden}
             onPointerMove={revealTimelineScrollbar}
             onPointerDown={revealTimelineScrollbar}
@@ -569,6 +588,24 @@ function SessionScreenContent(props: {
                   </div>
                 </div>
               </div>
+            </div>
+          </Show>
+
+          {/* The session's selected main page across the whole row, over the conversation and the side region. It
+              stays mounted once shown, hidden, so returning to it keeps its state. */}
+          <Show when={isDesktop() && !!session.identity.params.id && mainMounted()}>
+            <div
+              data-slot="session-main-panel"
+              class="absolute inset-0 z-30 min-h-0"
+              classList={{ hidden: !mainSelected() }}
+            >
+              <MainTabsContent
+                tabs={mainTabs}
+                view={props.view()}
+                screen={props.screen}
+                sidebar={sidebar}
+                visible={mainSelected}
+              />
             </div>
           </Show>
         </div>

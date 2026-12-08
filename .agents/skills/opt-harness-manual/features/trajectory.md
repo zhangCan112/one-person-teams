@@ -4,7 +4,7 @@
 
 ## 入口
 
-- 会话侧栏 › Trajectory：`apps/gui-plugins/src/trajectory/renderer.tsx` 注册页签与会话菜单
+- 会话顶部页签条（对话 | Trajectory）：`apps/gui-plugins/src/trajectory/renderer.tsx` 注册 `region: "main"` 的页面页签
 - 页签主体：`apps/gui-plugins/src/trajectory/tab.tsx`
 - 宽屏检查器可拖宽，宽度存在插件存储的 `inspector` 键（`plugin.trajectory` 命名空间）
 

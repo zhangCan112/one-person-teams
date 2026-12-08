@@ -89,9 +89,10 @@ export interface PanelFrame {
   /**
    * Where the render is placed.
    * - `side`: the side region.
+   * - `main`: the session's top-level page area (`Panel.region: "main"`).
    * - `mobile`: a narrow-screen view (`Panel.mobile`).
    */
-  readonly placement: Accessor<"side" | "mobile">
+  readonly placement: Accessor<"side" | "main" | "mobile">
   /** Leave room at the end of a header for the host's region toggle. */
   readonly reserve: Accessor<boolean>
   /** Plays size animations; false while the user drags a region edge. */
