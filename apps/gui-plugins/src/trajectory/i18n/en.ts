@@ -18,6 +18,8 @@ export default {
   "row.tag.other": "Event",
   "inspector.system": "System prompt",
   "inspector.context": "Injected message",
+  "inspector.source.chars.one": "{{count}} char",
+  "inspector.source.chars.other": "{{count}} chars",
   "fold.turns": "Turns",
   "fold.calls": "Calls",
   "row.empty": "Nothing recorded yet",

@@ -19,10 +19,10 @@ const isStep = (row: Row): row is StepRow => row.kind === "step"
 const isToolRow = (row: Row): row is ToolRow => row.kind === "tool"
 const isTool = (part: SessionMessageAssistant["content"][number]): part is ToolPart => part.type === "tool"
 
-/** 一段 JSON 的只读显示，和「上下文」里的原始消息同一个组件。 */
+/** 一段原文的只读显示，和「上下文」里的原始消息同一个组件。字符串原样显示，其余按 JSON 排版。 */
 export function JsonBlock(props: { value: unknown; name: string }) {
   const file = createMemo(() => {
-    const contents = JSON.stringify(props.value, null, 2)
+    const contents = typeof props.value === "string" ? props.value : JSON.stringify(props.value, null, 2)
     return { name: props.name, contents, cacheKey: checksum(contents) }
   })
   return <File mode="text" file={file()} overflow="wrap" class="select-text" />
@@ -147,7 +147,7 @@ function SystemDetails(props: { session: () => MountedSession; hash: string }) {
   const head = useHead(props.session, () => props.hash)
   const sources = createMemo(() => {
     const value = head()?.head
-    return value ? headSummary(value).sources.map((source, index) => ({ key: source.key, text: headText(value.system, index) })) : undefined
+    return value ? headSummary(value).sources : undefined
   })
 
   return (
@@ -158,27 +158,22 @@ function SystemDetails(props: { session: () => MountedSession; hash: string }) {
       >
         {(value) => (
           <For each={value()}>
-            {(source, index) => (
-              <div class="flex flex-col gap-1">
-                <div class="truncate font-mono text-12-regular text-text-weak">{source.key || "—"}</div>
-                <JsonBlock
-                  value={source.text}
-                  name={`${(source.key || `source-${index()}`).replaceAll("/", "-")}.md`}
-                />
-              </div>
+            {(source) => (
+              <details class="rounded-md border border-border-base px-2 py-1">
+                <summary class="flex cursor-pointer list-none items-center justify-between gap-2 text-12-regular select-none [&::-webkit-details-marker]:hidden">
+                  <span class="min-w-0 truncate font-mono text-text-strong">{source.key || "—"}</span>
+                  <span class="shrink-0 text-text-weak">{ctx.plural("inspector.source.chars", source.chars)}</span>
+                </summary>
+                <div class="mt-2 max-h-80 overflow-y-auto" data-scrollable>
+                  <JsonBlock value={source.text} name={`${source.key.replaceAll("/", "-") || "prompt"}.md`} />
+                </div>
+              </details>
             )}
           </For>
         )}
       </Show>
     </Section>
   )
-}
-
-function headText(system: readonly unknown[], index: number): string {
-  const part = system[index]
-  // SAFETY: `headSummary` already read this entry as an object with an optional `text`.
-  const text = (part as { text?: unknown } | undefined)?.text
-  return typeof text === "string" ? text : JSON.stringify(part, null, 2)
 }
 
 function StepOverview(props: { row: StepRow; message: SessionMessageAssistant }) {

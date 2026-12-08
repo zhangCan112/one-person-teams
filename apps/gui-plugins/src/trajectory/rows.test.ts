@@ -232,6 +232,18 @@ describe("buildRows", () => {
     ])
   })
 
+  test("标了 instruction 的消息（中途加载的下级 AGENTS.md）一定成一行上下文，哪怕它带着 id", () => {
+    const snap = [
+      { role: "user", content: [{ type: "text", text: "hello" }], metadata: {} },
+      { role: "user", id: "msg_x", content: [{ type: "text", text: "Instructions from: sub/AGENTS.md" }], metadata: { instruction: {} } },
+    ]
+    const rows = buildRows([user("msg_1", "hello", 900), assistant("msg_2", 1_000), assistant("msg_3", 1_300)], [
+      { ...record(1, 950, 1), snapshot: 7 },
+      { ...record(2, 1_250, 2), snapshot: 7 },
+    ], new Map([[7, snap]]))
+    expect(rows.filter((row) => row.kind === "context").map((row) => row.text)).toEqual(["Instructions from: sub/AGENTS.md"])
+  })
+
   test("没有快照的旧记录不出上下文行", () => {
     const rows = buildRows([user("msg_1", "hello", 900), assistant("msg_2", 1_000)], [record(1, 950, 2)])
     expect(rows.some((row) => row.kind === "context")).toBe(false)
@@ -239,26 +251,44 @@ describe("buildRows", () => {
 })
 
 describe("headSummary", () => {
-  test("系统提示词按来源给出字数，工具数和选项照给", () => {
-    const summary = headSummary({
-      hash: "a".repeat(64),
-      system: [
-        { type: "text", text: "you are", metadata: { experimental: { instructions: { key: "core/instructions" } } } },
-        { type: "text", text: "date" },
-      ],
-      tools: { read: {}, bash: {} },
-      options: { maxTokens: 1 },
-      bytes: 20,
-      refs: 1,
-      firstSeen: 1,
-    })
-    expect(summary).toEqual({
+  const head = {
+    hash: "a".repeat(64),
+    system: [
+      { type: "text", text: "you are an agent" },
+      {
+        type: "text",
+        text: "# Code Mode\ncatalog",
+        metadata: {
+          experimental: {
+            instructions: [
+              { key: "core/codemode", text: "# Code Mode\ncatalog" },
+              { key: "core/instructions", text: "Instructions from: AGENTS.md" },
+            ],
+          },
+        },
+      },
+    ],
+    tools: { read: {}, bash: {} },
+    options: { maxTokens: 1 },
+    bytes: 20,
+    refs: 1,
+    firstSeen: 1,
+  }
+
+  test("按来源拆开：带来源清单的段每个来源一项，带全文；没有清单的段自成一项", () => {
+    expect(headSummary(head)).toEqual({
       sources: [
-        { key: "core/instructions", chars: 7 },
-        { key: "", chars: 4 },
+        { key: "", chars: 16, text: "you are an agent" },
+        { key: "core/codemode", chars: 19, text: "# Code Mode\ncatalog" },
+        { key: "core/instructions", chars: 28, text: "Instructions from: AGENTS.md" },
       ],
       tools: 2,
       options: { maxTokens: 1 },
     })
+  })
+
+  test("来源清单形状不对时退回整段的文字，不抛错", () => {
+    const odd = { ...head, system: [{ type: "text", text: "body", metadata: { experimental: { instructions: { key: "k" } } } }] }
+    expect(headSummary(odd).sources).toEqual([{ key: "", chars: 4, text: "body" }])
   })
 })

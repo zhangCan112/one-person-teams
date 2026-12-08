@@ -181,6 +181,25 @@ function messageRole(message: unknown): string {
     : ""
 }
 
+/** 这条消息是不是中途注入的说明（官方给它标 `metadata.instruction`，比如读到了下级的 AGENTS.md）。 */
+function isInstruction(message: unknown): boolean {
+  if (typeof message !== "object" || message === null) return false
+  const metadata = (message as { metadata?: { instruction?: unknown } }).metadata
+  return metadata !== null && typeof metadata === "object" && metadata.instruction !== undefined
+}
+
+function contextRow(request: RequestRecord, index: number, text: string): Row {
+  if (request.snapshot === undefined) throw new Error("上下文行的记录必须带快照序号")
+  return {
+    kind: "context",
+    id: `context/${request.seq}/${index}`,
+    index,
+    snapshot: request.snapshot,
+    created: request.created,
+    text,
+  }
+}
+
 /**
  * 会话消息加请求记录 → 轨迹表的行，按时间先后排。
  *
@@ -302,19 +321,17 @@ export function buildRows(
                 ? request.messages.count
                 : 0
         const list = request.snapshot === undefined ? undefined : snapshots.get(request.snapshot)
-        if (from !== undefined && list) {
+        if (from !== undefined && list && request.snapshot !== undefined) {
           list.slice(from, request.messages.count).forEach((item, offset) => {
             const role = messageRole(item)
             const text = preview(messageText(item))
+            // 标了 instruction 的是中途注入的说明（下级 AGENTS.md），一定列出。
+            if (isInstruction(item)) {
+              rows.push(contextRow(request, from + offset, text))
+              return
+            }
             if (role === "assistant" || role === "tool" || (role === "user" && userTexts.has(text))) return
-            rows.push({
-              kind: "context",
-              id: `context/${request.seq}/${from + offset}`,
-              index: from + offset,
-              snapshot: request.snapshot as number,
-              created: request.created,
-              text,
-            })
+            rows.push(contextRow(request, from + offset, text))
           })
         }
         lastRecord = request
@@ -419,15 +436,26 @@ function eventText(message: Exclude<SessionMessageInfo, { type: "user" | "assist
   }
 }
 
-/** 请求头部的概述：系统提示词各来源的字数、工具数、选项，检查器直接显示。 */
-export function headSummary(head: RequestHead): { sources: { key: string; chars: number }[]; tools: number; options: Record<string, unknown> } {
-  const sources = head.system.map((part) => {
-    const item = part as { text?: unknown; metadata?: { experimental?: { instructions?: { key?: unknown } } } }
-    const key = item.metadata?.experimental?.instructions?.key
-    return {
-      key: typeof key === "string" ? key : "",
-      chars: typeof item.text === "string" ? item.text.length : 0,
+type Source = { key: string; chars: number; text: string }
+
+/**
+ * 请求头部的系统提示词，按来源拆开。一段文字可以带一份来源清单
+ * （`metadata.experimental.instructions`，`{ key, text }` 的数组：运行规则、项目 `AGENTS.md`、日期、环境各一项），
+ * 清单里每项一个来源；没有清单的段自成一项。清单形状不对时退回整段文字。
+ */
+export function headSummary(head: RequestHead): { sources: Source[]; tools: number; options: Record<string, unknown> } {
+  const sources = head.system.flatMap((part) => {
+    const item = part as { text?: unknown; metadata?: { experimental?: { instructions?: unknown } } }
+    const list = item.metadata?.experimental?.instructions
+    if (Array.isArray(list)) {
+      const named = list.flatMap((entry) => {
+        const source = entry as { key?: unknown; text?: unknown } | null
+        return typeof source?.key === "string" && typeof source.text === "string" ? [{ key: source.key, chars: source.text.length, text: source.text }] : []
+      })
+      if (named.length > 0) return named
     }
+    const text = typeof item.text === "string" ? item.text : ""
+    return [{ key: "", chars: text.length, text }]
   })
   return { sources, tools: Object.keys(head.tools).length, options: head.options }
 }

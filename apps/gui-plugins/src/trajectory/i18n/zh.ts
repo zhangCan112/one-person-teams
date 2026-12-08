@@ -20,6 +20,8 @@ export default {
   "row.tag.other": "事件",
   "inspector.system": "系统提示词",
   "inspector.context": "注入的消息",
+  "inspector.source.chars.one": "{{count}} 字",
+  "inspector.source.chars.other": "{{count}} 字",
   "fold.turns": "轮次",
   "fold.calls": "调用",
   "row.kind.compaction": "已压缩",
