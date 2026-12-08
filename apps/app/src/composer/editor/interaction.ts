@@ -28,7 +28,7 @@ import {
   type ComposerSavedDraft,
 } from "../suggestions/machine"
 import { getCursorPosition, setCursorPosition, setSelectionRange } from "./dom"
-import { clonePrompt, isAttachment, promptLength } from "../prompt-parts"
+import { clonePrompt, insertAttachmentMention, isAttachment, promptLength } from "../prompt-parts"
 import type { ComposerDelivery, ComposerQueue } from "../adapter"
 import { isCommentItem } from "../state"
 import { createQuoteCommentController, type QuoteCommentController } from "../quote-comment-machine"
@@ -42,7 +42,9 @@ import {
   type MentionSearchEvent,
 } from "./mention-search-machine"
 
-const MENTION_CONTEXT_CLOSED: MentionSearchEvent = Object.freeze({ type: "context.closed" })
+const MENTION_CONTEXT_CLOSED: MentionSearchEvent = Object.freeze({
+  type: "context.closed",
+})
 
 export type ComposerSelectControl = {
   options: Accessor<ComposerOption[]>
@@ -59,7 +61,6 @@ export type ComposerEditorView = {
   }
   agent?: ComposerSelectControl
   variant?: ComposerSelectControl
-  speed?: ComposerSelectControl
   submit: {
     available?: Accessor<boolean>
     stopping: Accessor<boolean>
@@ -91,9 +92,13 @@ export type ComposerCommentSend = {
   onSubmit: (key: string, comment: string) => Promise<boolean>
 }
 
-const DRAFT_EDITED: ComposerInteractionEvent = Object.freeze({ type: "draft.edited" })
+const DRAFT_EDITED: ComposerInteractionEvent = Object.freeze({
+  type: "draft.edited",
+})
 
-const HISTORY_RESET: ComposerInteractionEvent = Object.freeze({ type: "history.reset" })
+const HISTORY_RESET: ComposerInteractionEvent = Object.freeze({
+  type: "history.reset",
+})
 
 const NO_IDS: readonly string[] = Object.freeze([])
 
@@ -179,7 +184,11 @@ export function createComposerEditor(input: {
   // The draft holds the only copy of the mode, so hydration, queue edits and sends change it without the editor.
   const mode = () => selectComposerMode(draft.state)
 
-  createEffect(on(mode, (next) => dispatch({ type: "mode.synced", mode: next }), { defer: true }))
+  createEffect(
+    on(mode, (next) => dispatch({ type: "mode.synced", mode: next }), {
+      defer: true,
+    }),
+  )
   // Another draft replaces this one, so neither recalled history nor its saved draft applies to it.
   createEffect(
     on(
@@ -211,14 +220,19 @@ export function createComposerEditor(input: {
           current: () => draft.state.prompt,
           cursor: () => draft.state.cursor,
           set: (prompt, cursor) => {
+            const inlineChanged = !sameInlineParts(draft.state.prompt, prompt)
             draft.setPrompt(prompt, cursor)
             dispatch(DRAFT_EDITED)
+
+            if (inlineChanged && cursor !== undefined && editor && document.activeElement === editor)
+              restoreFocus(cursor)
           },
         }),
         editor: () => editor,
         focusEditor: () => editor?.focus(),
         addPart,
         setDraggingType: (type) => dispatch({ type: type ? "drag.enter" : "drag.leave" }),
+        shouldMentionPaste: () => mode() === "normal",
       })
     : undefined
 
@@ -298,7 +312,13 @@ export function createComposerEditor(input: {
   createEffect(() => {
     if (state.popover.type !== "context") return untrack(() => dispatchMentionSearch(MENTION_CONTEXT_CLOSED))
     const query = state.popover.query
-    untrack(() => dispatchMentionSearch({ type: "context.changed", query, hasSessions: !!input.requestSessionSearch }))
+    untrack(() =>
+      dispatchMentionSearch({
+        type: "context.changed",
+        query,
+        hasSessions: !!input.requestSessionSearch,
+      }),
+    )
   })
   onCleanup(() => dispatchMentionSearch({ type: "disposed" }))
 
@@ -311,8 +331,12 @@ export function createComposerEditor(input: {
 
       const sessions = input.searchSessions?.(query) ?? []
 
-      // Only session titles contain spaces; fuzzy matches elsewhere would keep the popover over prose.
-      if (/\s/.test(query)) return sessions
+      // Only session titles and attachment filenames contain spaces; fuzzy matches elsewhere would keep the popover over prose.
+      if (/\s/.test(query)) {
+        const attachments = input.context().filter((item) => item.kind === "attachment" && item.label.includes(" "))
+
+        return [...attachments, ...sessions]
+      }
 
       const fixed = input.context().filter((item) => item.kind !== "file")
       const recent = input.context().filter((item) => item.kind === "file" && item.recent)
@@ -325,6 +349,8 @@ export function createComposerEditor(input: {
     filterKeys: ["label"],
     skipFilter: (item) => item.kind === "session" || (item.kind === "file" && !item.recent),
     groupBy: (item) => {
+      if (item.kind === "attachment") return "attachment"
+
       if (item.kind === "session") return "session"
 
       if (item.kind === "reference") return "reference"
@@ -340,7 +366,7 @@ export function createComposerEditor(input: {
       return "file"
     },
     sortGroupsBy: (a, b) => {
-      const order = ["skill", "agent", "session", "reference", "resource", "recent", "file"]
+      const order = ["attachment", "skill", "agent", "session", "reference", "resource", "recent", "file"]
 
       return order.indexOf(a.category) - order.indexOf(b.category)
     },
@@ -396,7 +422,10 @@ export function createComposerEditor(input: {
     }
 
     if (command.type === "history.restore") {
-      applyHistory(command.draft.entry, { cursor: command.draft.cursor, focus: command.focus })
+      applyHistory(command.draft.entry, {
+        cursor: command.draft.cursor,
+        focus: command.focus,
+      })
 
       return
     }
@@ -588,7 +617,10 @@ export function createComposerEditor(input: {
   }
 
   const captureDraft = (): ComposerSavedDraft => ({
-    entry: { prompt: clonePrompt(draft.state.prompt), metadata: input.history?.capture?.() },
+    entry: {
+      prompt: clonePrompt(draft.state.prompt),
+      metadata: input.history?.capture?.(),
+    },
     cursor: draft.state.cursor,
   })
 
@@ -604,7 +636,12 @@ export function createComposerEditor(input: {
 
     if (draft.state.prompt.some((part) => "content" in part && part.content.length > 0)) return false
 
-    return dispatch({ type: "history.open", id: history()[0]!.id, saved: captureDraft(), height })
+    return dispatch({
+      type: "history.open",
+      id: history()[0]!.id,
+      saved: captureDraft(),
+      height,
+    })
   }
 
   const navigateHistory = (direction: "up" | "down") => {
@@ -678,6 +715,22 @@ export function createComposerEditor(input: {
     },
     openAttachment(attachment: ComposerAttachment, origin?: HTMLElement) {
       input.openAttachment?.(attachment, origin)
+    },
+    mentionAttachment(attachment: ComposerAttachment) {
+      const current = draft.state.prompt
+
+      if (!current.some((part) => isAttachment(part) && part.id === attachment.id)) return
+      const cursor = Math.min(draft.state.cursor ?? promptLength(current), promptLength(current))
+      const currentPopover = readState().popover
+
+      const range =
+        currentPopover.type === "context" ? activeMentionRange(current, cursor, currentPopover.query) : undefined
+
+      const inserted = insertAttachmentMention(current, cursor, attachment, range)
+      draft.setPrompt(inserted.prompt, inserted.cursor)
+      dispatch({ type: "popover.close" })
+      dispatch(DRAFT_EDITED)
+      restoreFocus(inserted.cursor)
     },
     /** The image an attachment shows, whether its bytes are in the draft store or in a file at its path. */
     previewAttachment(attachment: ComposerAttachment): Promise<string | undefined> {
@@ -795,7 +848,13 @@ export function createComposerEditor(input: {
       range.collapse(true)
       selection.removeAllRanges()
       selection.addRange(range)
-      target.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste", data: normalized }))
+      target.dispatchEvent(
+        new InputEvent("input", {
+          bubbles: true,
+          inputType: "insertFromPaste",
+          data: normalized,
+        }),
+      )
     },
     // The document's dragover owns the drag state. A dragleave fires on every move between the editor's own
     // nodes, so clearing the state here made the dropzone flicker.
@@ -836,8 +895,36 @@ export function createComposerEditor(input: {
 
 export type ComposerEditorModel = ReturnType<typeof createComposerEditor>
 
+function sameInlineParts(a: ComposerPersistedState["prompt"], b: ComposerPersistedState["prompt"]) {
+  const inlineA = a.filter((part) => !isAttachment(part))
+  const inlineB = b.filter((part) => !isAttachment(part))
+
+  if (inlineA.length !== inlineB.length) return false
+
+  return inlineA.every((part, index) => {
+    const other = inlineB[index]!
+
+    return part.type === other.type && part.content === other.content
+  })
+}
+
+function activeMentionRange(prompt: ComposerPersistedState["prompt"], cursor: number, query: string) {
+  const start = cursor - query.length - 1
+
+  if (start < 0) return undefined
+  const text = prompt.map((part) => (isAttachment(part) ? "" : part.content)).join("")
+
+  if (text.slice(start, cursor) !== `@${query}`) return undefined
+
+  return { start, end: cursor }
+}
+
 export function shouldHandlePasteAsAttachment(
-  clipboard: (Pick<DataTransfer, "types"> & { items: ArrayLike<Pick<DataTransferItem, "kind">> }) | null,
+  clipboard:
+    | (Pick<DataTransfer, "types"> & {
+        items: ArrayLike<Pick<DataTransferItem, "kind">>
+      })
+    | null,
   readClipboardImage: boolean,
 ) {
   const types = Array.from(clipboard?.types ?? [])

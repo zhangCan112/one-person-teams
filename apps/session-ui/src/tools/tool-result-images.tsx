@@ -1,9 +1,9 @@
 import { useDialog } from "@opt-harness/ui/context/dialog"
 import { useI18n } from "@opt-harness/ui/context/i18n"
 import { Icon } from "@opt-harness/ui/icon"
-import { ImagePreview } from "@opt-harness/ui/image-preview"
 import { getFilename } from "@opencode/util/path"
 import { createMemo, Index, Match, onMount, Show, Switch } from "solid-js"
+import { showImagePreview } from "../components/image-preview"
 import { useData } from "../context"
 import { createAttachmentMedia } from "../message/attachment-media"
 import { resolveToolImageTarget } from "../message/attachment-media-machine"
@@ -68,6 +68,7 @@ function Tile(props: { image: ToolImage }) {
     <button
       type="button"
       data-slot="tool-result-image"
+      data-image-preview-item
       data-placeholder={media.view().placeholder ? "" : undefined}
       data-retry={media.view().canRetry ? "" : undefined}
       disabled={!media.view().clickable}
@@ -76,7 +77,7 @@ function Tile(props: { image: ToolImage }) {
         const src = media.view().src
         const origin = event.currentTarget
 
-        if (src) return dialog.show(() => <ImagePreview src={src} alt={name()} origin={origin} />)
+        if (src) return showImagePreview(dialog, { src, alt: name(), origin })
 
         if (media.view().canRetry) media.retry()
       }}
@@ -87,7 +88,9 @@ function Tile(props: { image: ToolImage }) {
           <span
             data-slot="tool-result-image-icon"
             role="img"
-            aria-label={i18n.t("ui.fileMedia.state.error", { kind: i18n.t("ui.fileMedia.kind.image") })}
+            aria-label={i18n.t("ui.fileMedia.state.error", {
+              kind: i18n.t("ui.fileMedia.kind.image"),
+            })}
           >
             <Icon name="outline-photo" size="small" />
           </span>

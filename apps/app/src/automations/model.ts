@@ -20,7 +20,11 @@ export function createAutomationsController() {
   const language = useLanguage()
   const cache = useQueryClient()
 
-  const [state, set] = createStore<{ query: string; key?: string; showDone: boolean }>({
+  const [state, set] = createStore<{
+    query: string
+    key?: string
+    showDone: boolean
+  }>({
     query: "",
     showDone: false,
   })
@@ -120,10 +124,15 @@ export function createAutomationsController() {
 
   const change = useMutation(() => ({
     mutationFn: async (input: { entry: AutomationEntry; operation: "pause" | "resume" | "run" | "delete" }) => {
-      await input.entry.ctx.sdk.api.experimental.automation[input.operation]({ automationID: input.entry.row.id })
+      await input.entry.ctx.sdk.api.experimental.automation[input.operation]({
+        automationID: input.entry.row.id,
+      })
     },
     onSuccess: (_, { entry }) =>
-      cache.invalidateQueries({ queryKey: [entry.ctx.sdk.scope, "automations"], exact: true }),
+      cache.invalidateQueries({
+        queryKey: [entry.ctx.sdk.scope, "automations"],
+        exact: true,
+      }),
     onError: (error) => {
       showToast({
         variant: "error",
@@ -149,6 +158,10 @@ export function createAutomationsController() {
     // Project names only tell rows apart when they differ.
     context: (entry: { projectName: string }) => (multiProject() ? [entry.projectName] : []),
     busy: () => change.isPending,
+    // Shown from the click, before the server reports the run it started.
+    running: (entry: AutomationEntry) =>
+      !!entry.row.running ||
+      (change.isPending && change.variables?.operation === "run" && change.variables.entry.key === entry.key),
     update: (entry: AutomationEntry, operation: "pause" | "resume" | "run" | "delete") => {
       if (!change.isPending) change.mutate({ entry, operation })
     },
@@ -174,10 +187,21 @@ export function createAutomationsController() {
       const tail = output && output.length > MAX_FIX_OUTPUT ? output.slice(-MAX_FIX_OUTPUT) : output
 
       const prompt = tail
-        ? language.t("automations.fixPromptWithError", { name: row.name, id: row.id, error: tail })
+        ? language.t("automations.fixPromptWithError", {
+            name: row.name,
+            id: row.id,
+            error: tail,
+          })
         : language.t("automations.fixPrompt", { name: row.name, id: row.id })
 
-      void tabs.newDraft({ server: entry.server, directory: row.directory, worktree: row.directory }, prompt)
+      void tabs.newDraft(
+        {
+          server: entry.server,
+          directory: row.directory,
+          worktree: row.directory,
+        },
+        prompt,
+      )
     },
   }
 }

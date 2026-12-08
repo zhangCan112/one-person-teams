@@ -21,6 +21,7 @@ export { DEFAULT_PROMPT } from "./schema"
 
 export type {
   AgentPart,
+  AttachmentMentionPart,
   ComposerStore,
   ContentPart,
   ContextItem,
@@ -61,7 +62,13 @@ function createComposerActions(setStore: SetStoreFunction<ComposerStore>) {
       })
     },
     reset() {
-      batch(() => setStore({ prompt: clonePrompt(DEFAULT_PROMPT), cursor: 0, retry: undefined }))
+      batch(() =>
+        setStore({
+          prompt: clonePrompt(DEFAULT_PROMPT),
+          cursor: 0,
+          retry: undefined,
+        }),
+      )
     },
   }
 }

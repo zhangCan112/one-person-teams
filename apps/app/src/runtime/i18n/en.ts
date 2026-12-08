@@ -18,6 +18,8 @@ export const dict = {
   "automations.action.pause": "Pause",
   "automations.action.resume": "Resume",
   "automations.action.runNow": "Run now",
+  "automations.action.running": "Running",
+  "automations.status.running": "Running",
   "automations.trigger.at": "Once, {{date}}",
   "automations.trigger.every": "Every {{interval}}",
   "automations.trigger.daily": "Every day at {{time}}",
@@ -169,9 +171,6 @@ export const dict = {
   "command.agent.cycle.reverse.description": "Switch to the previous agent",
   "command.model.variant.cycle": "Cycle model variant",
   "command.model.variant.cycle.description": "Switch to the next model variant",
-  "command.model.speed.cycle": "Cycle model speed",
-  "command.model.speed.cycle.description": "Switch to the next model speed",
-  "composer.speed.standard": "standard",
   "command.prompt.mode.shell": "Shell",
   "command.prompt.mode.normal": "Prompt",
   "command.prompt.mode.toggle": "Toggle shell mode",
@@ -581,7 +580,8 @@ export const dict = {
   "server.row.incompatible":
     "This server is running OpenCode {{version}}, which isn't compatible with this app. Upgrade it to OpenCode V2 to continue.",
   "server.versionMismatch.title": "The server runs a different OpenCode version",
-  "server.versionMismatch.description": "The server is v{{server}}; this interface was written for v{{app}}. If something does not work, upgrade OpenCode or rebuild the interface against its version.",
+  "server.versionMismatch.description":
+    "The server is v{{server}}; this interface was written for v{{app}}. If something does not work, upgrade OpenCode or rebuild the interface against its version.",
 
   "dialog.project.edit.title": "Edit project",
   "dialog.project.edit.icon": "Icon",
@@ -1270,7 +1270,8 @@ export const dict = {
   "settings.about.otherContributor.one": "{{count}} other",
   "settings.about.otherContributor.other": "{{count}} others",
   "settings.about.website": "www.opencode.ai",
-  "settings.about.description": "OPT Harness is a personal web interface for OpenCode. It is built from the OpenCode Web UI and talks to the official OpenCode through its public API.",
+  "settings.about.description":
+    "OPT Harness is a personal web interface for OpenCode. It is built from the OpenCode Web UI and talks to the official OpenCode through its public API.",
   "settings.about.trademark": "OpenCode is a registered trademark of Anomaly Innovations, Inc.",
   "settings.about.typeset": "Typeset in Inter and OpenMono",
   "settings.about.notices.title": "Third-party notices",
@@ -1553,8 +1554,7 @@ export const dict = {
   "settings.general.sounds.errors.title": "Errors",
   "settings.general.sounds.errors.description": "Play sound when an error occurs",
   "settings.general.sounds.interface.title": "Interface",
-  "settings.general.sounds.interface.description":
-    "Play subtle sounds for interface effects",
+  "settings.general.sounds.interface.description": "Play subtle sounds for interface effects",
 
   "settings.shortcuts.title": "Keyboard shortcuts",
   "settings.shortcuts.reset.button": "Reset to defaults",

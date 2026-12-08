@@ -66,6 +66,11 @@ export interface ImagePreviewProps {
    * flies out of its place and back, and returns it once the close lands.
    */
   video?: HTMLVideoElement
+  /**
+   * Called when the left or right arrow key asks for the previous (-1) or next (1) image. The caller swaps `src`,
+   * `alt` and `origin` in place; the preview stays open and fits the new image.
+   */
+  onStep?: (offset: -1 | 1) => void
 }
 
 const STEP = Math.SQRT2
@@ -109,7 +114,11 @@ export function ImagePreview(props: ImagePreviewProps) {
   const [flight, setFlight] = createSignal(INITIAL_PREVIEW_FLIGHT_STATE)
   const [zoom, setZoom] = createSignal(INITIAL_PREVIEW_ZOOM_STATE)
   // What the view shows the controls and the stylesheet, written only when it changes rather than on every frame.
-  const [shown, setShown] = createStore({ zoomed: false, ownsEscape: false, level: 100 })
+  const [shown, setShown] = createStore({
+    zoomed: false,
+    ownsEscape: false,
+    level: 100,
+  })
 
   // The flight under way: where the stand-in is laid out (the flight only transforms and clips it) and the springs.
   let course: { at: Box; flight: ReturnType<typeof createFlight> } | undefined
@@ -137,14 +146,26 @@ export function ImagePreview(props: ImagePreviewProps) {
   // Measured when the preview lays out rather than on every move or frame. A video zooms inside its own frame, so its
   // controls stay where they are; an image zooms out across the window.
   const natural = { width: 0, height: 0 }
-  const bounds = { width: 0, height: 0, viewportWidth: 0, viewportHeight: 0, maxScale: 1 }
+  const bounds = {
+    width: 0,
+    height: 0,
+    viewportWidth: 0,
+    viewportHeight: 0,
+    maxScale: 1,
+  }
   let fitRatio = 1
 
   // Reused on every pointer move of a pan.
   const followEvent = { type: "follow" as const, zoomed: false }
   const movedEvent = { type: "pointer.moved" as const, pointerId: 0 }
 
-  const percent = createMemo(() => new Intl.NumberFormat(i18n.locale(), { style: "percent", maximumFractionDigits: 0 }))
+  const percent = createMemo(
+    () =>
+      new Intl.NumberFormat(i18n.locale(), {
+        style: "percent",
+        maximumFractionDigits: 0,
+      }),
+  )
 
   const dispatchFlight = (event: PreviewFlightEvent) => {
     const prev = untrack(flight)
@@ -298,8 +319,16 @@ export function ImagePreview(props: ImagePreviewProps) {
     if (shown.level !== level) setShown("level", level)
   }
 
-  const view = (): ZoomView => ({ scale: scaleSpring.value, x: xSpring.value, y: ySpring.value })
-  const goal = (): ZoomView => ({ scale: scaleSpring.target, x: xSpring.target, y: ySpring.target })
+  const view = (): ZoomView => ({
+    scale: scaleSpring.value,
+    x: xSpring.value,
+    y: ySpring.value,
+  })
+  const goal = (): ZoomView => ({
+    scale: scaleSpring.target,
+    x: xSpring.target,
+    y: ySpring.target,
+  })
 
   const own = (scale: number) => {
     if (shown.ownsEscape !== scale > 1) setShown("ownsEscape", scale > 1)
@@ -465,7 +494,14 @@ export function ImagePreview(props: ImagePreviewProps) {
       ? 0
       : parseFloat(getComputedStyle(image).borderTopLeftRadius) * (props.video ? 1 : scaleSpring.value)
 
-    return { image: shownBox, clip, radius, surface: clip, surfaceRadius: radius, lift: 1 }
+    return {
+      image: shownBox,
+      clip,
+      radius,
+      surface: clip,
+      surfaceRadius: radius,
+      lift: 1,
+    }
   }
 
   // The origin's frame, cropped to the part the page shows, or nothing when it is gone, out of sight, or motion is
@@ -540,7 +576,10 @@ export function ImagePreview(props: ImagePreviewProps) {
   const point = (event: MouseEvent) => {
     const rect = (props.video ? image : viewport).getBoundingClientRect()
 
-    return { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 }
+    return {
+      x: event.clientX - rect.left - rect.width / 2,
+      y: event.clientY - rect.top - rect.height / 2,
+    }
   }
 
   const measure = () => {
@@ -609,7 +648,11 @@ export function ImagePreview(props: ImagePreviewProps) {
     if (!selectPanPointer(untrack(zoom), event.pointerId)) return
 
     // The button came up without a pointerup reaching the preview, so this is a hover, not a drag.
-    if ((event.buttons & 1) === 0) return dispatchZoom({ type: "pointer.cancel", pointerId: event.pointerId })
+    if ((event.buttons & 1) === 0)
+      return dispatchZoom({
+        type: "pointer.cancel",
+        pointerId: event.pointerId,
+      })
     const dx = event.clientX - cursor.x
     const dy = event.clientY - cursor.y
 
@@ -667,6 +710,19 @@ export function ImagePreview(props: ImagePreviewProps) {
     { passive: false, capture: true },
   )
 
+  // Stepping to another image moves the hidden-origin mark with it, so the page shows the image it left and the close
+  // flies home to the one shown now.
+  createEffect(
+    on(
+      () => props.origin,
+      (next, prev) => {
+        if (!prev?.hasAttribute("data-image-preview-origin")) return
+        prev.removeAttribute("data-image-preview-origin")
+        next?.setAttribute("data-image-preview-origin", "")
+      },
+    ),
+  )
+
   // Captured ahead of the desktop shell, which zooms the whole window on the same shortcuts.
   makeEventListener(
     window,
@@ -682,6 +738,16 @@ export function ImagePreview(props: ImagePreviewProps) {
         if (props.video.paused) return void props.video.play().catch(() => undefined)
 
         return props.video.pause()
+      }
+
+      // Zoomed in, the arrows stay with the view rather than leaving the image being inspected.
+      const arrow = event.key === "ArrowLeft" || event.key === "ArrowRight"
+
+      if (bare && !event.shiftKey && arrow && props.onStep && scaleSpring.target <= 1) {
+        event.preventDefault()
+        event.stopPropagation()
+
+        return props.onStep(event.key === "ArrowLeft" ? -1 : 1)
       }
 
       const action = bare ? (event.key === "0" ? "fit" : undefined) : event.altKey ? undefined : zoomShortcut(event.key)
@@ -830,7 +896,12 @@ function visibleBox(origin: HTMLElement, preview: Element): Box | undefined {
 
       return intersect(box, element.getBoundingClientRect())
     },
-    intersect(origin.getBoundingClientRect(), { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }),
+    intersect(origin.getBoundingClientRect(), {
+      x: 0,
+      y: 0,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    }),
   )
 
   const rows = Math.floor(clipped.height)
@@ -851,7 +922,12 @@ function visibleBox(origin: HTMLElement, preview: Element): Box | undefined {
   if (top === rows) return
   const bottom = covered(rows - top, (row) => shows(clipped.y + clipped.height - row - 0.5))
 
-  return { x: clipped.x, y: clipped.y + top, width: clipped.width, height: clipped.height - top - bottom }
+  return {
+    x: clipped.x,
+    y: clipped.y + top,
+    width: clipped.width,
+    height: clipped.height - top - bottom,
+  }
 }
 
 function ancestors(element: HTMLElement) {

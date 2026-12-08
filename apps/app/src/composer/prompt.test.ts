@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Schema } from "effect"
 import type { SessionMessageUser } from "@opencode/client/promise"
 import { extractPromptContext, extractPromptFromMessage, type PromptSource } from "./prompt"
+import { attachmentMentionLabels } from "./prompt-parts"
 import { buildPromptRequest } from "./request"
 import { contextItemKey, Prompt } from "./schema"
 
@@ -41,7 +42,11 @@ describe("extractPromptFromMessage", () => {
     })
 
     expect(result.text).toBe(text)
-    expect(result.files[0]?.mention).toEqual({ text: "@a.ts", start: 40, end: 45 })
+    expect(result.files[0]?.mention).toEqual({
+      text: "@a.ts",
+      start: 40,
+      end: 45,
+    })
   })
 
   test("restores uploaded attachments in order, optimistic data URLs, and review comments", () => {
@@ -61,9 +66,24 @@ describe("extractPromptFromMessage", () => {
         ],
       },
       files: [
-        { data: "AAA", mime: "image/png", source: { type: "inline" }, name: "a.png" },
-        { data: "BBB", mime: "application/pdf", source: { type: "inline" }, name: "b.pdf" },
-        { data: "", mime: "image/png", source: { type: "uri", uri: "data:image/png;base64,CCC" }, name: "c.png" },
+        {
+          data: "AAA",
+          mime: "image/png",
+          source: { type: "inline" },
+          name: "a.png",
+        },
+        {
+          data: "BBB",
+          mime: "application/pdf",
+          source: { type: "inline" },
+          name: "b.pdf",
+        },
+        {
+          data: "",
+          mime: "image/png",
+          source: { type: "uri", uri: "data:image/png;base64,CCC" },
+          name: "c.png",
+        },
       ],
       time: { created: 1 },
     } satisfies SessionMessageUser
@@ -83,8 +103,102 @@ describe("extractPromptFromMessage", () => {
       })),
     ])
     expect(extractPromptContext(message)).toMatchObject({
-      comments: [{ type: "file", path: "src/app.ts", comment: "check this", commentOrigin: "review" }],
+      comments: [
+        {
+          type: "file",
+          path: "src/app.ts",
+          comment: "check this",
+          commentOrigin: "review",
+        },
+      ],
       files: [],
+    })
+  })
+
+  describe("attachmentMentionLabels", () => {
+    test("disambiguates duplicate attachment filenames without colliding with existing names", () => {
+      const labels = attachmentMentionLabels([
+        {
+          type: "path",
+          id: "1",
+          filename: "shot.png",
+          mime: "image/png",
+          path: "/a/shot.png",
+        },
+        {
+          type: "path",
+          id: "2",
+          filename: "shot-2.png",
+          mime: "image/png",
+          path: "/a/shot-2.png",
+        },
+        {
+          type: "path",
+          id: "3",
+          filename: "shot.png",
+          mime: "image/png",
+          path: "/b/shot.png",
+        },
+        {
+          type: "path",
+          id: "4",
+          filename: ".env",
+          mime: "text/plain",
+          path: "/a/.env",
+        },
+        {
+          type: "path",
+          id: "5",
+          filename: ".env",
+          mime: "text/plain",
+          path: "/b/.env",
+        },
+      ])
+
+      expect(Object.fromEntries(labels)).toEqual({
+        "1": "shot.png",
+        "2": "shot-2.png",
+        "3": "shot-3.png",
+        "4": ".env",
+        "5": ".env-2",
+      })
+    })
+
+    test("preserves existing pill labels and avoids colliding with them after siblings are removed", () => {
+      const labels = attachmentMentionLabels(
+        [
+          {
+            type: "path",
+            id: "b",
+            filename: "shot.png",
+            mime: "image/png",
+            path: "/b/shot.png",
+          },
+          {
+            type: "path",
+            id: "c",
+            filename: "shot.png",
+            mime: "image/png",
+            path: "/c/shot.png",
+          },
+        ],
+        [
+          {
+            type: "attachment",
+            attachmentID: "b",
+            filename: "shot.png",
+            mime: "image/png",
+            content: "@shot-2.png",
+            start: 0,
+            end: 11,
+          },
+        ],
+      )
+
+      expect(Object.fromEntries(labels)).toEqual({
+        b: "shot-2.png",
+        c: "shot.png",
+      })
     })
   })
 
@@ -94,8 +208,25 @@ describe("extractPromptFromMessage", () => {
       type: "user",
       text: "",
       files: [
-        { data: "AAA", mime: "image/png", source: { type: "uri", uri: "https://example.com/a.png" }, name: "a.png" },
-        { data: "", mime: "image/png", source: { type: "uri", uri: "blob:http://app/handoff" }, name: "b.png" },
+        {
+          data: "AAA",
+          mime: "image/png",
+          source: { type: "uri", uri: "https://example.com/a.png" },
+          name: "a.png",
+        },
+        {
+          data: "",
+          mime: "image/png",
+          source: { type: "uri", uri: "blob:http://app/handoff" },
+          name: "b.png",
+        },
+        {
+          data: "",
+          mime: "image/png",
+          source: { type: "uri", uri: "blob:http://app/handoff-mentioned" },
+          name: "c.png",
+          mention: { start: 0, end: 6, text: "@c.png" },
+        },
       ],
       time: { created: 1 },
     } satisfies SessionMessageUser
@@ -107,7 +238,137 @@ describe("extractPromptFromMessage", () => {
         id: "msg_uri:file:0",
         filename: "a.png",
         mime: "image/png",
-        blob: { id: "data:image/png;base64,AAA", url: "data:image/png;base64,AAA" },
+        blob: {
+          id: "data:image/png;base64,AAA",
+          url: "data:image/png;base64,AAA",
+        },
+      },
+    ])
+  })
+
+  test("restores mentioned inline media and path attachments and round-trips through buildPromptRequest", () => {
+    const message = {
+      id: "msg_att",
+      type: "user",
+      text: "Compare @shot.png and @shot.png with @clip.mp4\nAttached file: `/tmp/clip.mp4`",
+      metadata: {
+        displayText: "Compare @shot.png and @shot.png with @clip.mp4",
+        comments: [],
+        attachments: [
+          {
+            name: "clip.mp4",
+            mime: "video/mp4",
+            path: "/tmp/clip.mp4",
+            mentions: [{ start: 37, end: 46, text: "@clip.mp4" }],
+          },
+        ],
+      },
+      files: [
+        {
+          data: "AAA",
+          mime: "image/png",
+          source: { type: "inline" },
+          name: "shot.png",
+          mention: { start: 8, end: 17, text: "@shot.png" },
+        },
+        {
+          data: "AAA",
+          mime: "image/png",
+          source: { type: "inline" },
+          name: "shot.png",
+          mention: { start: 22, end: 31, text: "@shot.png" },
+        },
+      ],
+      time: { created: 1 },
+    } satisfies SessionMessageUser
+
+    const restored = extractPromptFromMessage(message)
+    expect(restored).toEqual([
+      { type: "text", content: "Compare ", start: 0, end: 8 },
+      {
+        type: "attachment",
+        attachmentID: "msg_att:file:0",
+        filename: "shot.png",
+        mime: "image/png",
+        content: "@shot.png",
+        start: 8,
+        end: 17,
+      },
+      { type: "text", content: " and ", start: 17, end: 22 },
+      {
+        type: "attachment",
+        attachmentID: "msg_att:file:0",
+        filename: "shot.png",
+        mime: "image/png",
+        content: "@shot.png",
+        start: 22,
+        end: 31,
+      },
+      { type: "text", content: " with ", start: 31, end: 37 },
+      {
+        type: "attachment",
+        attachmentID: "msg_att:path:0",
+        filename: "clip.mp4",
+        mime: "video/mp4",
+        content: "@clip.mp4",
+        start: 37,
+        end: 46,
+      },
+      {
+        type: "image",
+        id: "msg_att:file:0",
+        filename: "shot.png",
+        mime: "image/png",
+        blob: {
+          id: "data:image/png;base64,AAA",
+          url: "data:image/png;base64,AAA",
+        },
+      },
+      {
+        type: "path",
+        id: "msg_att:path:0",
+        filename: "clip.mp4",
+        mime: "video/mp4",
+        path: "/tmp/clip.mp4",
+      },
+    ])
+
+    const request = buildPromptRequest({
+      prompt: restored,
+      context: [],
+      images: [
+        {
+          type: "image",
+          id: "msg_att:file:0",
+          filename: "shot.png",
+          mime: "image/png",
+          dataUrl: "data:image/png;base64,AAA",
+        },
+      ],
+      text: "Compare @shot.png and @shot.png with @clip.mp4",
+      sessionDirectory: "/repo",
+    })
+
+    expect(request.files).toEqual([
+      {
+        uri: "data:image/png;base64,AAA",
+        mime: "image/png",
+        name: "shot.png",
+        mention: { start: 8, end: 17, text: "@shot.png" },
+      },
+      {
+        uri: "data:image/png;base64,AAA",
+        mime: "image/png",
+        name: "shot.png",
+        mention: { start: 22, end: 31, text: "@shot.png" },
+      },
+    ])
+    expect(request.attachments).toEqual([
+      {
+        name: "clip.mp4",
+        mime: "video/mp4",
+        path: "/tmp/clip.mp4",
+        mentions: [{ start: 37, end: 46, text: "@clip.mp4" }],
       },
     ])
   })
@@ -144,7 +405,10 @@ describe("extractPromptFromMessage", () => {
       time: { created: 1 },
     } satisfies SessionMessageUser
 
-    expect(extractPromptFromMessage(message)[0]).toMatchObject({ type: "text", content: "model text" })
+    expect(extractPromptFromMessage(message)[0]).toMatchObject({
+      type: "text",
+      content: "model text",
+    })
   })
 
   test("restores every input another client sent without duplicating review comment files", () => {
@@ -161,7 +425,13 @@ describe("extractPromptFromMessage", () => {
             selection: { startLine: 2, startChar: 0, endLine: 2, endChar: 0 },
           },
         ],
-        attachments: [{ name: "report.zip", mime: "application/zip", path: "/repo/report.zip" }],
+        attachments: [
+          {
+            name: "report.zip",
+            mime: "application/zip",
+            path: "/repo/report.zip",
+          },
+        ],
       },
       files: [
         // Display-width offsets, as the TUI records them after wide characters.
@@ -192,9 +462,19 @@ describe("extractPromptFromMessage", () => {
           name: "src",
         },
         // The workspace root has no relative path.
-        { data: "", mime: "application/x-directory", source: { type: "uri", uri: "file:///repo" }, name: "repo" },
+        {
+          data: "",
+          mime: "application/x-directory",
+          source: { type: "uri", uri: "file:///repo" },
+          name: "repo",
+        },
         // An empty file is stored with empty data, not missing data.
-        { data: "", mime: "text/plain", source: { type: "inline" }, name: "empty.txt" },
+        {
+          data: "",
+          mime: "text/plain",
+          source: { type: "inline" },
+          name: "empty.txt",
+        },
       ],
       agents: [{ name: "plan" }],
       skills: [{ id: "review", name: "Review" }],
@@ -208,7 +488,12 @@ describe("extractPromptFromMessage", () => {
       { type: "agent", content: "@plan", name: "plan" },
       { type: "text", content: " " },
       { type: "skill", content: "@review", id: "review" },
-      { type: "image", filename: "empty.txt", mime: "text/plain", blob: { url: "data:text/plain;base64," } },
+      {
+        type: "image",
+        filename: "empty.txt",
+        mime: "text/plain",
+        blob: { url: "data:text/plain;base64," },
+      },
       { type: "path", filename: "report.zip", path: "/repo/report.zip" },
     ])
 
@@ -216,7 +501,12 @@ describe("extractPromptFromMessage", () => {
     const context = extractPromptContext(message, { directory: "/repo" })
 
     expect(context.files).toEqual([
-      { type: "file", path: "notes.md", name: "notes.md", description: "the failing version" },
+      {
+        type: "file",
+        path: "notes.md",
+        name: "notes.md",
+        description: "the failing version",
+      },
       // A directory keeps its URI rather than turning into a snapshot of its listing.
       { type: "file", path: "src", name: "src" },
       { type: "file", path: "/repo", name: "repo" },
@@ -225,7 +515,10 @@ describe("extractPromptFromMessage", () => {
     expect(
       buildPromptRequest({
         prompt: [],
-        context: [...context.comments, ...context.files].map((item) => ({ ...item, key: contextItemKey(item) })),
+        context: [...context.comments, ...context.files].map((item) => ({
+          ...item,
+          key: contextItemKey(item),
+        })),
         images: [],
         text: "",
         sessionDirectory: "/repo",
@@ -243,7 +536,13 @@ describe("extractPromptFromMessage", () => {
       id: "msg_1",
       type: "user",
       text: "Use @review",
-      skills: [{ id: "review", name: "Review", mention: { text: "@review", start: 4, end: 11 } }],
+      skills: [
+        {
+          id: "review",
+          name: "Review",
+          mention: { text: "@review", start: 4, end: 11 },
+        },
+      ],
       time: { created: 1 },
     } satisfies SessionMessageUser
 

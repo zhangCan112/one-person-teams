@@ -17,7 +17,6 @@ import {
   resolveModelVariant,
   variantSelectionFrom,
 } from "@/providers/models/variant"
-import { cycleModelSpeed } from "@/providers/models/speed"
 import type { AgentChoices } from "@/providers/models/selection-machine"
 import { useComposerState } from "./persistence"
 import { useConfiguredModel } from "@/providers/models/configured"
@@ -224,45 +223,12 @@ export function createComposerModelSelection(input: {
     ready: Object.assign(() => models.ready() && configuredModel.ready(), { promise: models.ready.promise }),
     key,
     current,
-    standard() {
-      const item = currentKey()
-
-      return item && models.find(models.standard(item))
-    },
     recent: recentModels,
     favorite: { list: favoriteModels, toggle: models.favorite.toggle },
-    list: models.listed,
-    speed: {
-      list() {
-        const item = currentKey()
-
-        return item ? models.speed.list(item) : []
-      },
-      current() {
-        const item = currentKey()
-
-        return item && models.speed.of(item)
-      },
-      set(value: string | undefined) {
-        batch(() => {
-          const item = currentKey()
-          const target = item && models.speed.model(item, value)
-
-          if (!target) return
-          models.speed.remember(target, value)
-          selection.set(target)
-        })
-      },
-      cycle() {
-        const items = selection.speed.list()
-
-        if (items.length === 0) return
-        selection.speed.set(cycleModelSpeed(selection.speed.current(), items))
-      },
-    },
+    list: models.list,
     cycle(direction: 1 | -1) {
       const items = recentModels()
-      const item = selection.standard()
+      const item = current()
 
       if (!item) return
       const index = items.findIndex((entry) => entry.provider.id === item.provider.id && entry.id === item.id)
@@ -274,20 +240,14 @@ export function createComposerModelSelection(input: {
 
       if (next) selection.set({ providerID: next.provider.id, modelID: next.id })
     },
-    set(picked: ModelKey | undefined, options?: { recent?: boolean }) {
+    set(item: ModelKey | undefined, options?: { recent?: boolean }) {
       batch(() => {
-        if (picked && !valid(picked)) return
-        // A model runs at the speed last used with it.
-        const item = picked && models.speed.remembered(picked)
+        if (item && !valid(item)) return
         const previous = currentKey()
         const prompted = prompt.model.current()
 
-        // Keep explicit choices across speeds, but resolve inherited variants for the target.
         const same =
-          item &&
-          previous &&
-          models.standard(previous).modelID === models.standard(item).modelID &&
-          previous.providerID === item.providerID
+          item && previous && previous.providerID === item.providerID && previous.modelID === item.modelID
 
         prompt.model.set(
           item ? { ...item, variant: same && prompted && valid(prompted) ? prompted.variant : undefined } : undefined,
@@ -305,8 +265,7 @@ export function createComposerModelSelection(input: {
       configured(model = current()) {
         if (!model) return
 
-        const key = { providerID: model.provider.id, modelID: model.id }
-        const target = { ...key, baseModelID: models.standard(key).modelID, variants: model.variants }
+        const target = { providerID: model.provider.id, modelID: model.id, variants: model.variants }
         const global = configuredModel()
 
         return (
