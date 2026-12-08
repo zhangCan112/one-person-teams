@@ -10,6 +10,7 @@ import type definition from "./index"
 import { createTrajectoryFormatter } from "./format"
 import { headSummary, type RequestHead, type RequestRecord, type Row } from "./rows"
 import { tracker } from "./tracker"
+import { stepUsage, summarizeUsage, usageRows, type StepUsage } from "./usage"
 
 type StepRow = Extract<Row, { kind: "step" }>
 type ToolRow = Extract<Row, { kind: "tool" }>
@@ -180,11 +181,17 @@ function StepOverview(props: { row: StepRow; message: SessionMessageAssistant })
   const ctx = usePlugin<typeof definition>()
   const i18n = useI18n()
   const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
+  // 这一步的用量直接从消息上算，和表里的数一致。
+  const usage = createMemo(() => stepUsage(props.message))
   return (
     <Section title={ctx.t("inspector.overview")}>
       <Field label={ctx.t("inspector.field.time")} value={fmt().time(props.row.created)} />
       <Field label={ctx.t("inspector.field.duration")} value={fmt().duration(props.row.duration)} />
       <Field label={ctx.t("inspector.field.firstToken")} value={fmt().duration(props.row.firstToken)} />
+      <Field label={ctx.t("inspector.field.generation")} value={fmt().duration(usage().generation)} />
+      <Field label={ctx.t("inspector.field.throughput")} value={fmt().perSecond(usage().throughput)} />
+      <Field label={ctx.t("inspector.field.cacheHit")} value={fmt().rate(usage().cacheHit)} />
+      <Field label={ctx.t("inspector.field.promptTokens")} value={fmt().tokensExact(usage().prompt)} />
       <Field label={ctx.t("inspector.field.tokens")} value={fmt().tokensExact(props.row.tokens)} />
       <Field label={ctx.t("inspector.field.cost")} value={fmt().cost(props.row.cost)} />
       <Field label={ctx.t("inspector.field.model")} value={props.message.model.id} />
@@ -239,7 +246,58 @@ function ToolDetails(props: { row: ToolRow; tool: ToolPart }) {
   )
 }
 
-/** 右侧的检查器：一行选中后在这里看概述、输入输出、原始 JSON 和这次请求发了什么。 */
+/** 每步用量表：已加载的每个步骤一行，最上面一行是合计。 */
+function UsageTable(props: { rows: readonly StepUsage[] }) {
+  const ctx = usePlugin<typeof definition>()
+  const i18n = useI18n()
+  const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
+  const total = createMemo(() => summarizeUsage(props.rows))
+  const cell = "px-1 py-0.5 text-right tabular-nums"
+
+  return (
+    <Section title={ctx.t("usage.title")}>
+      <div class="text-12-regular text-text-weak">{ctx.plural("usage.steps", props.rows.length)}</div>
+      <div class="overflow-x-auto" data-scrollable>
+        <table class="w-full text-12-regular">
+          <thead>
+            <tr class="text-text-weak">
+              <th class="px-1 py-0.5 text-left font-normal">{ctx.t("usage.column.time")}</th>
+              <th class={`${cell} font-normal`}>{ctx.t("inspector.field.firstToken")}</th>
+              <th class={`${cell} font-normal`}>{ctx.t("inspector.field.generation")}</th>
+              <th class={`${cell} font-normal`}>{ctx.t("inspector.field.throughput")}</th>
+              <th class={`${cell} font-normal`}>{ctx.t("inspector.field.cacheHit")}</th>
+              <th class={`${cell} font-normal`}>{ctx.t("usage.column.output")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="border-y border-border-base text-text-strong">
+              <td class="px-1 py-0.5">{ctx.t("usage.total")}</td>
+              <td class={cell}>{fmt().duration(total().firstToken)}</td>
+              <td class={cell}>{fmt().duration(total().generation)}</td>
+              <td class={cell}>{fmt().perSecond(total().throughput)}</td>
+              <td class={cell}>{fmt().rate(total().cacheHit)}</td>
+              <td class={cell}>{fmt().tokensExact(total().output)}</td>
+            </tr>
+            <For each={props.rows}>
+              {(row) => (
+                <tr class="text-text-base">
+                  <td class="px-1 py-0.5 font-mono text-text-weak">{fmt().time(row.created)}</td>
+                  <td class={cell}>{fmt().duration(row.firstToken)}</td>
+                  <td class={cell}>{fmt().duration(row.generation)}</td>
+                  <td class={cell}>{fmt().perSecond(row.throughput)}</td>
+                  <td class={cell}>{fmt().rate(row.cacheHit)}</td>
+                  <td class={cell}>{fmt().tokensExact(row.output)}</td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </div>
+    </Section>
+  )
+}
+
+/** 右侧的检查器：一行选中后在这里看概述、输入输出、原始 JSON 和这次请求发了什么；没选中时列每步用量。 */
 export default function Inspector(props: {
   session: () => MountedSession
   row: Row | undefined
@@ -301,6 +359,12 @@ export default function Inspector(props: {
           </button>
         </Show>
       </div>
+
+      <Show when={!props.row}>
+        <div class="min-h-0 flex-1 overflow-y-auto p-3" data-scrollable>
+          <UsageTable rows={usageRows(data().session.message.list(props.session().id ?? ""))} />
+        </div>
+      </Show>
 
       <Show when={props.row} keyed>
         {(row) => (

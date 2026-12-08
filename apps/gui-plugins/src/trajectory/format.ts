@@ -28,5 +28,13 @@ export function createTrajectoryFormatter(locale: string) {
     time(value: number | undefined): string {
       return value === undefined ? "—" : time.format(value)
     },
+    /** 0 到 1 之间的比例，给一位小数的百分数。 */
+    rate(value: number | undefined): string {
+      return value === undefined ? "—" : `${(value * 100).toFixed(1)}%`
+    },
+    /** 每秒多少个词元。 */
+    perSecond(value: number | undefined): string {
+      return value === undefined ? "—" : `${value.toFixed(1)}/s`
+    },
   }
 }
