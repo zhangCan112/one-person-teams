@@ -17,6 +17,7 @@ import { existsSync, readFileSync } from "node:fs"
 import WebSocket from "ws"
 import { isLoopback, lanAddresses, lanArgs, lanWarning, listenHost, loopback } from "./listen-address"
 import { managedServiceUrl } from "./service-url"
+import { ensureBundledPluginsOrExplain } from "./bundled-plugins"
 import { renderQr } from "./qr"
 
 const hostname = listenHost(process.env.UI_HOST, lanArgs())
@@ -56,6 +57,9 @@ const reachable = await fetch(target + "/api/info")
   })
 
 console.log(`官方托管服务 ${target} 在运行（/api/info -> ${reachable}）`)
+
+// 自带的服务端插件（轨迹页签的请求记录）：装好、保持最新，再开始提供界面。
+await ensureBundledPluginsOrExplain()
 
 // 版本提示：UI 托管进程没有密码，拿不到版本，所以只观察浏览器成功取回的那一次 /api/info。
 let versionChecked = false

@@ -22,7 +22,8 @@ const catalog: Record<string, string> = await (async () => {
 function pin(deps: Record<string, string>): Record<string, string> {
   return Object.fromEntries(
     Object.entries(deps).map(([name, spec]) => {
-      if (spec !== "catalog:") return [name, spec]
+      // `catalog:` 和 `workspace:*` 都只有在仓库的工作区里才解析得了，出了仓库就换成 catalog 里的固定版本。
+      if (spec !== "catalog:" && !spec.startsWith("workspace:")) return [name, spec]
       const version = catalog[name]
       if (version === undefined) throw new Error(`仓库的 catalog 里没有 ${name}`)
       return [name, version]

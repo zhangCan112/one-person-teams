@@ -26,8 +26,10 @@ date: 2026-12-08
 - 升级官方 OpenCode 时，`plugins/` 下的插件和 `apps/` 一样要对着新版本的 SDK 再跑一遍类型检查；Automations 的接口在 SDK 里标为 experimental，是最可能变的地方。
 - 任务对用户可见、可暂停、可删除，靠的是已有的自动化任务页面，插件自己不做界面。
 
-## 修订（2026-12-09）：`session-tracker` 不放全局
+## 修订（2026-12-09）：`session-tracker` 是 harness 自带的服务端插件
 
-`session-tracker` 是 harness 项目的内置插件，只服务本仓库的轨迹页签，不需要对别的项目生效。它不拷到全局目录，改由仓库根目录的 `opencode.jsonc` 用相对路径引用（`"plugins": ["./plugins/session-tracker"]`，这是官方公开的配置方式：带 `package.json` 的本地插件目录）。官方 OpenCode 给本仓库的会话加载插件时直接读仓库里的源码，改了代码下一次请求就生效。全局目录里不放副本：两份同时加载会重复记录、抢同一个 RPC 名。
+`session-tracker` 只为「轨迹」页签服务，而轨迹页签是 harness 默认就有的能力，所以它也应当默认就有：任何项目的会话打开轨迹页都有请求圆点，不用哪个项目单独配置。做法是在「全局目录是副本」这条上加一步自动化——`scripts/bundled-plugins.ts` 列出 harness 自带的服务端插件，`bun dev` 和 `bun run host` 启动时先确保它们的副本和仓库源码一致（比对指纹，没变就跳过；变了用插件自己的 `scripts/sync-global.ts` 重新拷贝并装依赖），失败只告警不挡界面。
 
-`glm-quota-wakeup` 不变，仍然按上面的办法拷到全局。
+没有选「仓库根目录 `opencode.jsonc` 引用源码」：那是项目配置，只对本仓库的会话生效，别的项目打开轨迹页就没有请求圆点，和「默认就有」不符。服务端插件只有项目配置和全局插件目录两种官方加载方式，要对所有项目生效只能走全局。
+
+`glm-quota-wakeup` 不变，仍然手动拷到全局。

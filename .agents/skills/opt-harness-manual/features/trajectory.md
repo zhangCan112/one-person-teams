@@ -23,7 +23,7 @@
 - `apps/gui-plugins/src/trajectory/layout.ts` — 宽屏并排、窄屏覆盖的判定和宽度夹取
 - `apps/gui-plugins/src/trajectory/usage.ts`、`format.ts` — 每步用量、计时和数值写法
 - `apps/gui-plugins/src/trajectory/records.ts`、`tracker.ts` — 经 `rpc.call` 读 session-tracker 插件的请求记录并校验形状
-- `plugins/session-tracker/` — 数据来源：记录请求头部、消息哈希和序号。它是本仓库的内置插件，由根目录的 `opencode.jsonc` 引用，只对本仓库的会话生效；别的项目的会话没有请求圆点
+- `plugins/session-tracker/` — 数据来源：记录请求头部、消息哈希和序号。它是 harness 自带的服务端插件，启动时自动装进全局插件目录（`scripts/bundled-plugins.ts`），对所有项目的会话生效；装不上时轨迹页没有请求圆点
 
 ## 数据
 
