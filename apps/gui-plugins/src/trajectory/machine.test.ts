@@ -5,12 +5,61 @@ import {
   FOLLOW_THRESHOLD,
   leadingTurnNeedsParent,
   toggleFold,
+  toggleSelection,
+  turnRows,
   turnSections,
   visibleRows,
   transitionFollow,
   type FollowState,
+  type Selection,
 } from "./machine"
 import type { Row } from "./rows"
+
+describe("turnRows", () => {
+  // SAFETY: `turnRows` reads only `kind` and the turn row's `index`.
+  const rows: Row[] = [
+    { kind: "system", id: "system/prompt" },
+    { kind: "event", id: "event/x" },
+    { kind: "turn", id: "turn/a", index: 1 },
+    { kind: "context", id: "context/a" },
+    { kind: "step", id: "step/a1" },
+    { kind: "tool", id: "tool/a1/x" },
+    { kind: "turn", id: "turn/b", index: 2 },
+    { kind: "step", id: "step/b1" },
+  ] as unknown as Row[]
+  const ids = (list: readonly { id: string }[]) => list.map((row) => row.id)
+
+  test("一轮的行从它的轮次行起，到下一轮的轮次行之前", () => {
+    expect(ids(turnRows(rows, 1))).toEqual(["turn/a", "context/a", "step/a1", "tool/a1/x"])
+    expect(ids(turnRows(rows, 2))).toEqual(["turn/b", "step/b1"])
+  })
+
+  test("轮次之间的行不属于任何一轮；没有这一轮、或者表是空的时是空数组", () => {
+    expect(turnRows(rows, 3)).toEqual([])
+    expect(turnRows([], 1)).toEqual([])
+  })
+})
+
+describe("toggleSelection", () => {
+  const row = (id: string): Selection => ({ kind: "row", id })
+  const request = (id: string): Selection => ({ kind: "request", id })
+
+  test("没选中、选中的是别的行、或者选中的是别的会话的，都换成新的", () => {
+    expect(toggleSelection(undefined, "s1", row("step/a"))).toEqual({ key: "s1", selection: row("step/a") })
+    expect(toggleSelection({ key: "s1", selection: row("step/a") }, "s1", row("step/b"))).toEqual({ key: "s1", selection: row("step/b") })
+    expect(toggleSelection({ key: "s0", selection: row("step/a") }, "s1", row("step/a"))).toEqual({ key: "s1", selection: row("step/a") })
+  })
+
+  test("再点同一个选中的行就取消选中：再点一下回到什么都没选", () => {
+    expect(toggleSelection({ key: "s1", selection: row("step/a") }, "s1", row("step/a"))).toBeUndefined()
+    expect(toggleSelection({ key: "s1", selection: request("step/a") }, "s1", request("step/a"))).toBeUndefined()
+  })
+
+  test("同一行换看法不算再点：记录和请求互相切换", () => {
+    expect(toggleSelection({ key: "s1", selection: request("step/a") }, "s1", row("step/a"))).toEqual({ key: "s1", selection: row("step/a") })
+    expect(toggleSelection({ key: "s1", selection: row("step/a") }, "s1", request("step/a"))).toEqual({ key: "s1", selection: request("step/a") })
+  })
+})
 
 describe("transitionFollow", () => {
   const following: FollowState = { status: "following" }

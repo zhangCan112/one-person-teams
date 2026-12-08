@@ -2,7 +2,7 @@ import { createSignal, onCleanup, Show, type JSX } from "solid-js"
 import { usePlugin } from "@opencode/plugin/gui"
 import type definition from "./index"
 import type { RowSection } from "./machine"
-import type { Row } from "./rows"
+import { stepKind, stepTitle, type Row } from "./rows"
 
 /** 每种上下文行的文案键。 */
 const CONTEXT_KEY = {
@@ -34,8 +34,9 @@ function kindTagOf(row: Row): { key: string; kind: string } | undefined {
   switch (row.kind) {
     case "turn":
       return { key: "kind.user", kind: "trj-kind-user" }
+    // 写了字、思考过的是「助手」，只调了工具的是「工具」（`stepKind`），一眼分得开思考步和调用步。
     case "step":
-      return { key: "kind.message", kind: "trj-kind-message" }
+      return stepKind(row) === "tool" ? { key: "kind.tool", kind: "trj-kind-tool" } : { key: "kind.assistant", kind: "trj-kind-assistant" }
     case "tool":
       return { key: "kind.tool", kind: "trj-kind-tool" }
     case "context":
@@ -126,9 +127,12 @@ export function LedgerRow(props: {
       )
     }
     if (row.kind === "step") {
-      if (row.text) return <>{row.text}</>
-      if (row.toolCount > 0) return <span class="trj-tool-call-only">{ctx.t("record.toolCallOnly")}</span>
-      return <>{row.thinking}</>
+      // 正文和种类标签同一条规则（`stepTitle`）：思考过又调了工具的步骤显示思考，不是「仅工具调用」。
+      const title = stepTitle(row)
+      if (title === "text") return <>{row.text}</>
+      if (title === "thinking") return <>{row.thinking}</>
+      if (title === "tools") return <span class="trj-tool-call-only">{ctx.t("record.toolCallOnly")}</span>
+      return <></>
     }
     if (row.kind === "system") return <>{ctx.t("row.system.first")}</>
     if (row.kind === "context") {

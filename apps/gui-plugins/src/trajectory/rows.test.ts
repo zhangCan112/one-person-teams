@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { SessionMessageInfo } from "@opencode/client/promise"
-import { buildRows, preview } from "./rows"
+import { buildRows, preview, stepKind, stepTitle } from "./rows"
 
 type Message = Record<string, unknown>
 
@@ -40,6 +40,31 @@ describe("preview", () => {
   test("空白压成一个空格，太长截断", () => {
     expect(preview("  a\n\n b ")).toBe("a b")
     expect(preview("x".repeat(200))).toHaveLength(121)
+  })
+})
+
+describe("stepKind", () => {
+  const stepOf = (content: Message[]) => step(buildRows([assistant("msg_1", 1_000, { content })]), "msg_1")
+  const kindOf = (content: Message[]) => stepKind(stepOf(content))
+  const titleOf = (content: Message[]) => stepTitle(stepOf(content))
+
+  test("写了文字或有思考的步骤是「助手」，同时调了工具也算", () => {
+    expect(kindOf([{ type: "text", text: "看完了" }])).toBe("assistant")
+    expect(kindOf([{ type: "reasoning", text: "想一想" }])).toBe("assistant")
+    expect(kindOf([{ type: "text", text: "我来读" }, tool("t", "read", { status: "pending" }, 1)])).toBe("assistant")
+  })
+
+  test("只调了工具的步骤是「工具」；什么都没有的步骤仍算「助手」", () => {
+    expect(kindOf([tool("t1", "bash", { status: "pending" }, 1), tool("t2", "read", { status: "pending" }, 2)])).toBe("tool")
+    expect(kindOf([])).toBe("assistant")
+  })
+
+  test("正文和标签同一条规则：写了字显示文字，只有思考显示思考，只调了工具才写「仅工具调用」", () => {
+    expect(titleOf([{ type: "text", text: "看完了" }, { type: "reasoning", text: "想一想" }])).toBe("text")
+    // 思考过又调了工具：标签是「助手」，正文就是思考，不能写成「仅工具调用」。
+    expect(titleOf([{ type: "reasoning", text: "先读一下" }, tool("t", "read", { status: "pending" }, 1)])).toBe("thinking")
+    expect(titleOf([tool("t", "read", { status: "pending" }, 1)])).toBe("tools")
+    expect(titleOf([])).toBe("none")
   })
 })
 

@@ -69,9 +69,14 @@ function spanShadow(selected: boolean): string | undefined {
  *
  * `actualDuration` 为真时按真实时间比例排（零长度的条也有 2px，用户和上下文的标记靠它）；为假时等宽排列。
  * 一个会话加载出来的条是几百根的量级，每根一个元素，不做合并。
+ *
+ * `turn` 是锁定的轮次：读者选中了某一轮里的行时，条只给这一轮的，时间轴也缩到这一轮，
+ * 右上角写明是第几轮，免得把一轮的长度误读成整个会话的。
  */
 export function Overview(props: {
   spans: readonly Span[]
+  /** 锁定的轮次号；undefined 是整个会话。 */
+  turn: number | undefined
   /** 按实际时长排；false 时等宽排列。 */
   actualDuration: boolean
   /** 选中行的 id，对应的条描一圈强调色。 */
@@ -123,7 +128,7 @@ export function Overview(props: {
 
   return (
     <section
-      aria-label={ctx.t("timeline.aria")}
+      aria-label={props.turn === undefined ? ctx.t("timeline.aria") : ctx.t("timeline.turn", { index: props.turn })}
       style={{
         flex: "none",
         position: "relative",
@@ -193,6 +198,25 @@ export function Overview(props: {
               />
             )}
           </For>
+          <Show when={props.turn} keyed>
+            {(turn) => (
+              <span
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  top: "1px",
+                  right: "4px",
+                  "z-index": "2",
+                  color: "var(--text-weak)",
+                  "font-size": "10px",
+                  "line-height": "10px",
+                  "pointer-events": "none",
+                }}
+              >
+                {ctx.t("turn.title", { index: turn })}
+              </span>
+            )}
+          </Show>
           <Show when={props.actualDuration}>
             <For each={boundaries()}>
               {(left) => (

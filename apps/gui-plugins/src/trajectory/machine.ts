@@ -1,5 +1,26 @@
 import type { Row } from "./rows"
 
+// --- 选中 ---
+
+/** 一次选中：表里的一行，或一个请求（`id` 是那个步骤行的 id：每一步就是一次请求）。 */
+export type Selection = { readonly kind: "row"; readonly id: string } | { readonly kind: "request"; readonly id: string }
+
+/** 选中在 store 里的样子：记下是哪个会话的，换了会话就不算数。 */
+export type StoredSelection = { readonly key: string; readonly selection: Selection }
+
+/**
+ * 点了一行或一个请求之后的选中：和当前选中的是同一种、同一行就取消选中（再点一下回到什么都没选），
+ * 否则换成新的。同一行从记录换成请求（或反过来）不算再点。
+ */
+export function toggleSelection(
+  current: StoredSelection | undefined,
+  key: string,
+  selection: Selection,
+): StoredSelection | undefined {
+  if (current?.key === key && current.selection.kind === selection.kind && current.selection.id === selection.id) return undefined
+  return { key, selection }
+}
+
 // --- 跟随底部 ---
 
 /**
@@ -207,6 +228,20 @@ export function turnSections(rows: readonly Row[]): ReadonlyMap<string, RowSecti
     start = false
   }
   return sections
+}
+
+/**
+ * 属于第 `turn` 轮的行：轮次行本身和它后面的行，直到下一轮的轮次行为止。
+ * 时间概览条选中某一轮时只画这些行。轮次之间的行不属于任何一轮；表里没有这一轮时是空数组。
+ */
+export function turnRows(rows: readonly Row[], turn: number): Row[] {
+  const result: Row[] = []
+  let inside = false
+  for (const row of rows) {
+    if (row.kind === "turn") inside = row.index === turn
+    if (inside) result.push(row)
+  }
+  return result
 }
 
 /** 离底部多少像素以内算"在底部"。 */

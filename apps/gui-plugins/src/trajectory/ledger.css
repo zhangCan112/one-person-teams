@@ -222,7 +222,7 @@
   background: color-mix(in srgb, var(--text-interactive-base) 12%, transparent);
 }
 
-.trj-kind-message {
+.trj-kind-assistant {
   color: var(--icon-info-active);
   background: color-mix(in srgb, var(--icon-info-active) 14%, transparent);
 }

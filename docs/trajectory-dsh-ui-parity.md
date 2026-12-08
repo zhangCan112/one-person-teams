@@ -14,6 +14,12 @@ date: 2026-12-08
 > - 系统提示词行是官方接口当前给出的那一份，检查器的页签是「概述／系统提示词／工具」；工具行的 Schema 按工具名从这里取。
 > - 重试一栏写「第 N 次尝试」（`retry.attempt`），官方数据没有上限。
 
+> **修订（2026-12-09，按用户看过页面后的意见）**：三处有意偏离 DSH。
+>
+> - 助手步骤的种类标签从 DSH 的「消息」改成「助手」（文案键 `kind.assistant`）。写了字或思考过的步骤是「助手」，既没写字也没思考、只调了工具的步骤是「工具」（紫、琥珀两种标签），具体的工具调用行照旧是「工具」。正文和标签是同一条规则（`stepTitle`）：思考过又调了工具的步骤，正文就是它的思考。
+> - 时间概览条跟随选中：选中的行属于第 N 轮时只画这一轮的条，时间轴缩到这一轮，右上角写「第 N 轮」；没选中，或选中的行在轮次之间，画整个会话。
+> - 再点一次选中的行或请求圆点就取消选中，概览条随之回到整个会话。DSH 没有这两种行为。
+
 依据的版本：本机正在运行的 DSH 前端包 `@deepseek-ai/dsh-client-ui-trajectory` 0.2.2-rc.5（用户实际看到的那一份，源码在 `C:\Users\user\AppData\Local\npm-cache\_npx\1e7f6d9597241db0\node_modules\@deepseek-ai\dsh-client-ui-trajectory\src\client\`，下称「DSH 源码」）。结论全部来自读它的样式表和组件，没有截图；拿不准的以源码为准。
 
 ## 一、DSH 的界面事实
@@ -96,7 +102,7 @@ date: 2026-12-08
 | `machine.ts` | 纯逻辑：折叠、可见行（含摘要行）、轮次分区 |
 | `ledger.tsx`、`ledger.css` | 账本：一行的画法（事件列、内容列）、种类标签、轮次标签、请求圆点 |
 | `toolbar.tsx` | 工具栏 |
-| `timeline.ts`、`overview.tsx` | 时间概览条：`timeline.ts` 纯逻辑（行 → 泳道条），`overview.tsx` 画出来 |
+| `timeline.ts`、`overview.tsx` | 时间概览条：`timeline.ts` 纯逻辑（行 → 泳道条），`overview.tsx` 画出来。选中某一轮里的行时只用这一轮的行（`turnRows`），右上角写明第几轮 |
 | `inspector.tsx` | 检查器：头、页签、各页内容 |
 | `prompt.ts` | 纯逻辑：官方上下文接口返回值的解码、会话核对、重读依据（修订时新增） |
 | `tab.tsx` | 组装：工具栏、概览条、账本与检查器的分栏；虚拟列表、滚动记忆、搜索接线；官方上下文接口的读取 |
@@ -211,7 +217,7 @@ export function Overview(props: {
 
 ### 检查器
 
-选中分两种：记录（行）和请求（圆点）。`tab.tsx` 的 `view.selected` 存 `{ key, selection }`，记录是 `{ kind: "row", id }`，请求是 `{ kind: "request", id }`（`id` 是那个步骤行的 id）。
+选中分两种：记录（行）和请求（圆点）。`tab.tsx` 的 `view.selected` 存 `{ key, selection }`，记录是 `{ kind: "row", id }`，请求是 `{ kind: "request", id }`（`id` 是那个步骤行的 id）。再点同一个选中的行或圆点就取消选中（`toggleSelection`）；同一行从记录换成请求不算再点。
 
 页签内容：
 
@@ -261,7 +267,7 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 | `kind.user` | 用户 |
 | `kind.context` | 上下文 |
 | `kind.compacted` | 已压缩 |
-| `kind.message` | 消息 |
+| `kind.assistant` | 助手 |
 | `kind.tool` | 工具 |
 | `kind.event` | 事件 |
 | `group.step` | 第 {step} 步 |
@@ -346,6 +352,7 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 | `summary.steps` | {count} 个步骤 |
 | `summary.toolCalls` | {count} 个工具调用 |
 | `timeline.aria` | 轨迹时间线 |
+| `timeline.turn` | 第 {index} 轮的时间线 |
 | `timeline.noTimingData` | 无计时数据 |
 | `timeline.total` | 总计 {duration} |
 | `timeline.started` | 开始于 {time} |
@@ -358,7 +365,7 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 
 - 打开一个长会话的轨迹页：从上到下是工具栏、概览条、账本；没选中时账本占满，选中后右边出现检查器。
 - 账本里没有「请求 · 时间」行；每步左上有请求圆点，悬停能看到「请求 #N」。
-- 标签有颜色：用户蓝、上下文绿、消息紫、工具琥珀、系统和已压缩灰。
+- 标签有颜色：用户蓝、上下文绿、助手紫、工具琥珀、系统和已压缩灰。
 - 每轮第一行左上有「第 N 轮」小标签；选中行左边有强调色竖条。
 - 一轮折叠后留「… N 个步骤」；调用折叠后留「… N 个工具调用」。
 - 概览条三条泳道和账本对得上；点一条选中对应行。

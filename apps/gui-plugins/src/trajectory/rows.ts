@@ -108,6 +108,29 @@ export type Row =
       readonly toolNames: readonly string[]
     }
 
+export type StepRow = Extract<Row, { kind: "step" }>
+
+/** 步骤行在账本里显示的正文是哪一种。 */
+export type StepTitle = "text" | "thinking" | "tools" | "none"
+
+/**
+ * 步骤行的正文：写了字显示文字，只有思考显示思考，只调了工具才写「仅工具调用」。
+ * 和种类标签（`stepKind`）是同一条规则：思考过又调了工具的步骤算「助手」，正文就是它的思考。
+ */
+export function stepTitle(row: StepRow): StepTitle {
+  if (row.text) return "text"
+  if (row.thinking) return "thinking"
+  return row.toolCount > 0 ? "tools" : "none"
+}
+
+/**
+ * 步骤行的种类标签：写了文字或有思考的是「助手」，只调了工具的是「工具」。
+ * 两者都是助手消息、各占一行，但读者要一眼分得出哪一步在思考、哪一步只在调用。
+ */
+export function stepKind(row: StepRow): "assistant" | "tool" {
+  return stepTitle(row) === "tools" ? "tool" : "assistant"
+}
+
 const PREVIEW = 120
 
 /** 单行预览：空白压成一个空格，太长截断。 */

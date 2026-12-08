@@ -9,7 +9,7 @@ import { File } from "@opt-harness/session-ui/file"
 import { usePlugin, type MountedSession } from "@opencode/plugin/gui"
 import type definition from "./index"
 import { createTrajectoryFormatter } from "./format"
-import type { Row } from "./rows"
+import { stepKind, type Row } from "./rows"
 import { toolDefinition, type PromptInfo } from "./prompt"
 import { MIN_GENERATION_MS, summarizeUsage, usageRows, type StepUsage } from "./usage"
 import type { RowSection } from "./machine"
@@ -79,7 +79,7 @@ const KIND_USER = {
   color: "var(--text-interactive-base)",
   background: "color-mix(in srgb, var(--text-interactive-base) 12%, transparent)",
 } as const
-const KIND_MESSAGE = {
+const KIND_ASSISTANT = {
   color: "var(--icon-info-active)",
   background: "color-mix(in srgb, var(--icon-info-active) 14%, transparent)",
 } as const
@@ -99,7 +99,8 @@ function kindOf(row: Row): { labelKey: string; color: string; background: string
     case "turn":
       return { labelKey: "kind.user", ...KIND_USER }
     case "step":
-      return { labelKey: "kind.message", ...KIND_MESSAGE }
+      // 和账本里的标签同一条规则：写了字、思考过的是「助手」，只调了工具的是「工具」。
+      return stepKind(row) === "tool" ? { labelKey: "kind.tool", ...KIND_TOOL } : { labelKey: "kind.assistant", ...KIND_ASSISTANT }
     case "tool":
       return { labelKey: "kind.tool", ...KIND_TOOL }
     case "context":

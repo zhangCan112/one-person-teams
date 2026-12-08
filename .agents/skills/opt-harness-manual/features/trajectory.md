@@ -1,6 +1,6 @@
 # 轨迹页签
 
-本仓库自研的会话观察器：按轮次列出每一步、工具调用与结果、注入的上下文和自动唤醒；每一步是一个请求圆点，表头一行是当前的系统提示词。点一行或一个圆点，在右侧的检查器里看记录或请求的详情。界面照 DSH（DeepSeek Harness）的「轨迹」页做，两者读起来一样；它不是官方 Web UI 的功能，没有可搬运的官方实现。
+本仓库自研的会话观察器：按轮次列出每一步、工具调用与结果、注入的上下文和自动唤醒；每一步是一个请求圆点，写了字或思考过的步骤标「助手」，只调了工具的标「工具」，具体的工具调用各占一行也标「工具」。表头一行是当前的系统提示词。点一行或一个圆点，在右侧的检查器里看记录或请求的详情，时间概览条同时缩到这一轮；再点一下回到什么都没选。界面照 DSH（DeepSeek Harness）的「轨迹」页做，读起来接近；它不是官方 Web UI 的功能，没有可搬运的官方实现。
 
 ## 入口
 
@@ -16,10 +16,10 @@
 - `apps/gui-plugins/src/trajectory/tab.tsx` — 组装：工具栏、概览条、账本与检查器的分栏，虚拟列表，滚动位置记忆，选中状态，拖宽；官方上下文接口的读取（`createLatest`）也在这里
 - `apps/gui-plugins/src/trajectory/prompt.ts` — 官方上下文接口返回值的解码（系统提示词分段、工具定义、模型、窗口）、会话核对、重读依据
 - `apps/gui-plugins/src/trajectory/ledger.tsx`、`ledger.css` — 账本的一行：请求圆点、轮次标签、种类标签、选中竖条、工具行两栏、摘要行
-- `apps/gui-plugins/src/trajectory/overview.tsx`、`timeline.ts` — 时间概览条；`timeline.ts` 把行换算成泳道条
+- `apps/gui-plugins/src/trajectory/overview.tsx`、`timeline.ts` — 时间概览条；`timeline.ts` 把行换算成泳道条。选中某一轮里的行时只画这一轮（右上角写明第几轮），没选中画整个会话
 - `apps/gui-plugins/src/trajectory/inspector.tsx` — 检查器：头、页签；记录的概述／预览／原始内容／来源／参数／结果／Schema／计时，请求的概述／选项／用量／计时，系统行的概述／系统提示词／工具
-- `apps/gui-plugins/src/trajectory/rows.ts` — 会话消息 → 行（轮次、步骤、工具、上下文、事件、摘要）；步骤带请求号和尝试次数，有步骤时最前面加一行系统提示词
-- `apps/gui-plugins/src/trajectory/machine.ts` — 折叠、可见行、轮次分区（`turnSections`）、跟随底部
+- `apps/gui-plugins/src/trajectory/rows.ts` — 会话消息 → 行（轮次、步骤、工具、上下文、事件、摘要）；步骤带请求号和尝试次数，有步骤时最前面加一行系统提示词。`stepTitle` 决定步骤行的正文（文字、思考、仅工具调用），`stepKind` 据此决定标签是「助手」还是「工具」
+- `apps/gui-plugins/src/trajectory/machine.ts` — 折叠、可见行、轮次分区（`turnSections`、`turnRows`）、选中的落点（`toggleSelection`）、跟随底部
 - `apps/gui-plugins/src/trajectory/search.ts` — 搜索的匹配和状态机
 - `apps/gui-plugins/src/trajectory/layout.ts` — 宽屏并排、窄屏覆盖的判定和宽度夹取
 - `apps/gui-plugins/src/trajectory/usage.ts`、`format.ts` — 每步用量、计时和数值写法
@@ -41,7 +41,8 @@
 - `apps/gui-plugins/src/trajectory/machine.ts` — 跟随底部、折叠（`Fold` 的整体开关加例外清单）、可见行（折叠处插摘要行）
 - `apps/gui-plugins/src/trajectory/search.ts` — 搜索：关、开，命中列表变化时保持当前位置
 - 提示词的读取有三态（还在读、读不到、读到了），由 `prompt.ts` 的 `promptLoad` 从 `createLatest` 的结果推出；同一个会话重读失败时留着上一次读到的。
-- 选中状态在 `tab.tsx` 的 store 里：一行（`{ kind: "row", id }`）或一个请求（`{ kind: "request", id }`，`id` 是步骤行的 id），换了会话或行消失就当作没选中
+- 选中状态在 `tab.tsx` 的 store 里：一行（`{ kind: "row", id }`）或一个请求（`{ kind: "request", id }`，`id` 是步骤行的 id），换了会话或行消失就当作没选中。再点同一个选中的行或圆点就取消选中（`toggleSelection`）；同一行从记录换成请求不算再点
+- 时间概览条画哪些行由选中推出，不另存状态：选中的行属于第 N 轮就画 `turnRows` 的第 N 轮，否则画全部行
 - 虚拟列表要等滚动容器进了文档再启用：`ref` 执行时元素还没插入，`ownerDocument.defaultView` 是空，虚拟列表会静默跳过滚动监听；判断走 signal，直接读 `isConnected` 没人追踪
 
 ## 规则
@@ -55,6 +56,8 @@
 - 颜色只写主题的 CSS 变量和 `color-mix`；Tailwind 的调色板类名（`text-blue-600` 这类）在这套主题里没有定义，会变成灰色。
 - 行渲染遵守 `apps/app/AGENTS.md` 的「Timeline stability」：虚拟列表、焦点、滚动写入和 `:has()` 规则同样适用。
 - 文案有英文、简体和繁体（`i18n/en.ts`、`zh.ts`、`zht.ts`），三份的键集要一致；计数文案用 `.one`／`.other`，占位符用双花括号。
+- 步骤行的标签和正文是同一条规则（`stepTitle`）：思考过又调了工具的步骤是「助手」，正文是它的思考；只有既没写字也没思考的才算「只调了工具」。
+- 在浏览器里验收前，先确认开发服务器提供的是新代码：文件监听偶尔会漏掉一次保存，页面跑的还是旧的转换结果（直接请求模块文件，搜新代码里的标识符）。漏了就把改动过的文件的修改时间刷新一下，不必重启。
 
 ## 官方对应
 

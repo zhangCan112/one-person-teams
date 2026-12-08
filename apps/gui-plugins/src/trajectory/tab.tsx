@@ -16,13 +16,17 @@ import {
   createFold,
   leadingTurnNeedsParent,
   toggleFold,
+  toggleSelection,
   transitionFollow,
+  turnRows,
   turnSections,
   visibleRows,
   type Fold,
   type FoldTarget,
   type FollowState,
   type RowSection,
+  type Selection,
+  type StoredSelection,
 } from "./machine"
 import { promptLoad, promptRevision } from "./prompt"
 import { buildRows, type Row } from "./rows"
@@ -40,12 +44,11 @@ import { Toolbar } from "./toolbar"
 
 const ROW_HEIGHT = 30
 const EMPTY_IDS: readonly string[] = []
+/** 概览条锁定某一轮时不画轮次分界线。 */
+const NO_TURNS: readonly number[] = []
 
 /** 「上下文」页签的面板键：`<插件 id>:<面板 id>`。 */
 const CONTEXT_PANEL = "context:main"
-
-/** 一次选中：表里的一行，或一个请求（`id` 是那个步骤行的 id：每一步就是一次请求）。 */
-type Selection = { readonly kind: "row"; readonly id: string } | { readonly kind: "request"; readonly id: string }
 
 /** 一行的高度：摘要行 20，其余 30。虚拟列表按行估高，行自己占满外层的格子。 */
 function rowHeight(row: Row): number {
@@ -123,7 +126,8 @@ export default function TrajectoryTab(props: {
     fold: Fold
     /** 时间概览条按实际时长排列；false 时等宽。 */
     actualDuration: boolean
-    selected: { key: string; selection: Selection } | undefined
+    /** 选中的行或请求，记着会话的 key；没选中是 undefined。 */
+    selected: StoredSelection | undefined
   }>({
     fold: remembered ? copyFold(remembered.fold) : createFold(),
     actualDuration: true,
@@ -221,9 +225,6 @@ export default function TrajectoryTab(props: {
     return new Set(searchHits())
   })
 
-  /** 时间概览条的泳道条：用全部行算，不是只显示的行。 */
-  const spans = createMemo(() => timelineSpans(rows()))
-
   const [scroller, setScroller] = createSignal<HTMLDivElement>()
   // 上次离开时在往上读，就仍然算暂停：回来时接着那个位置，不跟着最新一行走。
   const [follow, setFollow] = createSignal<FollowState>(
@@ -279,14 +280,15 @@ export default function TrajectoryTab(props: {
     if (nearTop) loadOlder()
   }
 
+  /** 点了一行或一个请求：和当前选中的一样就取消选中（再点一下回到什么都没选）。 */
+  const select = (selection: Selection) => setView("selected", toggleSelection(view.selected, props.session.key, selection))
   /** 单击只选中：调用展开交给双击和工具栏。 */
-  const selectRow = (row: Row) => setView("selected", { key: props.session.key, selection: { kind: "row", id: row.id } })
+  const selectRow = (row: Row) => select({ kind: "row", id: row.id })
   /** 点了一个请求圆点：选中的是那一步的请求（`id` 是步骤行的 id）。 */
-  const selectRequest = (row: Row) =>
-    setView("selected", { key: props.session.key, selection: { kind: "request", id: row.id } })
+  const selectRequest = (row: Row) => select({ kind: "request", id: row.id })
   /** 选中一行并滚过去（概览条、检查器里的跳转）：被折叠藏起来的先展开。 */
   const selectAndReveal = (rowID: string) => {
-    setView("selected", { key: props.session.key, selection: { kind: "row", id: rowID } })
+    select({ kind: "row", id: rowID })
     revealRow(rowID)
   }
 
@@ -299,6 +301,20 @@ export default function TrajectoryTab(props: {
   })
   /** 选中记录所在的轮次号；没有选中就是 null。 */
   const activeTurn = createMemo(() => selectedSection()?.turn ?? null)
+  /**
+   * 时间概览条锁定的是第几轮：选中了某一轮里的行就只画这一轮，看得清这一轮的节奏；
+   * 没选中、或者选中的行在轮次之间（不属于任何一轮）时是 undefined，画整个会话。
+   */
+  const overviewTurn = createMemo(() => {
+    const turn = activeTurn()
+    return turn === null ? undefined : turn
+  })
+  /** 时间概览条的泳道条：用全部行算，不是只显示的行；锁定某一轮时只用那一轮的行。 */
+  const overviewRows = createMemo(() => {
+    const turn = overviewTurn()
+    return turn === undefined ? rows() : turnRows(rows(), turn)
+  })
+  const spans = createMemo(() => timelineSpans(overviewRows()))
 
   /**
    * 一轮里的记录数：轮次行自己加上这一轮的其余行。摘要行不算；
@@ -397,7 +413,8 @@ export default function TrajectoryTab(props: {
         />
         <Overview
           spans={spans()}
-          turnStarts={turnStarts(rows())}
+          turn={overviewTurn()}
+          turnStarts={overviewTurn() === undefined ? turnStarts(rows()) : NO_TURNS}
           actualDuration={view.actualDuration}
           selectedID={selectedRowID()}
           hitIDs={hitIDs()}
