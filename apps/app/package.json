@@ -1,6 +1,6 @@
 {
   "name": "@opt-harness/app",
-  "version": "2.4.5",
+  "version": "2.4.6",
   "description": "",
   "type": "module",
   "exports": {
@@ -50,7 +50,7 @@
     "@opencode/client": "catalog:",
     "@opencode/schema": "catalog:",
     "@opt-harness/gui-plugins": "workspace:*",
-    "@opencode/plugin": "catalog:",
+    "@opencode/plugin": "workspace:*",
     "@opt-harness/session-ui": "workspace:*",
     "@opt-harness/ui": "workspace:*",
     "@opencode/util": "catalog:",

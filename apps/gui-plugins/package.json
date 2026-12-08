@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@opt-harness/gui-plugins",
-  "version": "2.4.5",
+  "version": "2.4.6",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -23,7 +23,7 @@
     "@effect/platform-node": "catalog:",
     "@kobalte/core": "catalog:",
     "@opencode/client": "catalog:",
-    "@opencode/plugin": "catalog:",
+    "@opencode/plugin": "workspace:*",
     "@opencode/schema": "catalog:",
     "@opt-harness/session-ui": "workspace:*",
     "@opt-harness/ui": "workspace:*",

@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@opencode/plugin": "catalog:"
+    "@opencode/plugin": "workspace:*"
   },
   "devDependencies": {
     "@tsconfig/bun": "catalog:",
