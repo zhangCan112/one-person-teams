@@ -532,25 +532,18 @@ function TrajectoryRow(props: {
       )
     }
     if (row.kind === "turn") {
+      // 标注放在正文前面：正文预览有一百多字，排在它后面的标注在窄表里永远被截掉。
+      const parts: string[] = row.skills.map((skill) => ctx.t("row.turn.skill", { name: skill.name, count: skill.chars }))
+      if (row.files > 0) parts.push(ctx.plural("row.turn.files", row.files))
       return (
         <>
-          {row.text}
-          <Show when={row.skills.length > 0}>
-            <span class="text-text-weak">
+          <Show when={parts.length > 0}>
+            <span class="shrink-0 text-text-weak">
+              {parts.join(" · ")}
               {" · "}
-              <For each={row.skills}>
-                {(skill) => (
-                  <>
-                    {ctx.t("row.turn.skill", { name: skill.name, count: skill.chars })}
-                    <span class="px-1">·</span>
-                  </>
-                )}
-              </For>
             </span>
           </Show>
-          <Show when={row.files > 0}>
-            <span class="text-text-weak"> · {ctx.plural("row.turn.files", row.files)}</span>
-          </Show>
+          {row.text}
         </>
       )
     }
