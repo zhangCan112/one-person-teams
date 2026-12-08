@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Match, onCleanup, Show, Switch, type JSX } from "solid-js"
+import { createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js"
 import { checksum } from "@opencode/util/encode"
 import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client/promise"
 import { Icon } from "@opt-harness/ui/icon"
@@ -6,11 +6,11 @@ import { Button } from "@opt-harness/ui/button"
 import { useI18n } from "@opt-harness/ui/context/i18n"
 import { Markdown } from "@opt-harness/session-ui/markdown"
 import { File } from "@opt-harness/session-ui/file"
-import { createKeyed, usePlugin, type MountedSession } from "@opencode/plugin/gui"
+import { usePlugin, type MountedSession } from "@opencode/plugin/gui"
 import type definition from "./index"
 import { createTrajectoryFormatter } from "./format"
-import { headSummary, type RequestHead, type TrackedRequest, type Row } from "./rows"
-import { tracker } from "./tracker"
+import type { Row } from "./rows"
+import { toolDefinition, type PromptInfo } from "./prompt"
 import { MIN_GENERATION_MS, summarizeUsage, usageRows, type StepUsage } from "./usage"
 import type { RowSection } from "./machine"
 
@@ -20,65 +20,57 @@ type TurnRow = Extract<Row, { kind: "turn" }>
 type ContextRow = Extract<Row, { kind: "context" }>
 type SystemRow = Extract<Row, { kind: "system" }>
 type EventRow = Extract<Row, { kind: "event" }>
-/** 消息行：概述里有「预览」「原始内容」这类正文页签的行。 */
-type MessageRow = TurnRow | StepRow | ContextRow | SystemRow
+/** 消息行：概述里有「预览」这类正文页签的行。 */
+type MessageRow = TurnRow | StepRow | ContextRow
 type ToolPart = Extract<SessionMessageAssistant["content"][number], { type: "tool" }>
 type Tokens = NonNullable<SessionMessageAssistant["tokens"]>
 
-/** 一次选中：一行（消息、工具、事件）或一个请求。`summary` 行不会被选中。 */
+/** 一次选中：一行，或一步的那次请求。`summary` 行不会被选中。 */
 type Selection =
   | { readonly kind: "message"; readonly row: MessageRow }
+  | { readonly kind: "system"; readonly row: SystemRow }
   | { readonly kind: "tool"; readonly row: ToolRow }
   | { readonly kind: "compaction"; readonly row: EventRow }
   | { readonly kind: "event"; readonly row: EventRow }
-  | { readonly kind: "request"; readonly request: TrackedRequest }
+  | { readonly kind: "request"; readonly row: StepRow }
 
 export type InspectorProps = {
   session: () => MountedSession
-  /** 选中的记录行；选中的是请求时为 undefined。 */
+  /** 选中的行；选中的是请求时，是那个步骤行。 */
   row: Row | undefined
-  /** 选中的请求（点了行上的请求圆点）；选中的是记录时为 undefined。 */
-  request: TrackedRequest | undefined
-  /** 选中记录所属的轮次分区；选中的是请求时为 undefined。 */
+  /** 选中行所属的轮次分区。 */
   section: RowSection | undefined
-  recordsMissing: boolean
+  /** 看的是这条记录，还是这一步的那次请求。 */
+  view: "record" | "request"
+  /** 官方接口给的当前提示词；还没读到或读失败时是 undefined。 */
+  prompt: PromptInfo | undefined
+  promptFailed: boolean
   /** 概述里的跳转链接：跳到某一行。 */
   onSelectRow: (id: string) => void
-  /** 概述里的跳转链接：跳到某个请求。 */
-  onSelectRequest: (request: TrackedRequest) => void
   onClose: () => void
   onOpenContext: (messageID: string) => void
   /** 把手上的 pointerdown：拖动改宽度的逻辑在外层，监听挂在把手元素上。 */
   onResizeStart?: (event: PointerEvent & { currentTarget: HTMLElement }) => void
   /** 把手上的双击：恢复默认宽度。 */
   onResizeReset?: () => void
-  /** 选中的请求重试了几次（同一条请求连续发出的记录数减一）；没有就是 undefined。 */
-  requestRetries?: number
-  /** 工具行所属步骤的那次请求头部的哈希：工具行自己没有 `request`，Schema 页签靠它读头部。 */
-  headHash?: string
-  /** 选中的请求对应的步骤行 id（`step/<messageID>`）；没有对应步骤就是 undefined。 */
-  requestStepID?: string
 }
 
 type Translate = (key: string, params?: Record<string, string | number | boolean>) => string
 
-function selectionOf(row: Row | undefined, request: TrackedRequest | undefined): Selection | undefined {
-  if (row) {
-    if (row.kind === "turn" || row.kind === "step" || row.kind === "context" || row.kind === "system") {
-      return { kind: "message", row }
-    }
-    if (row.kind === "tool") return { kind: "tool", row }
-    if (row.kind === "event") return row.label === "compaction" ? { kind: "compaction", row } : { kind: "event", row }
-    return undefined
-  }
-  return request ? { kind: "request", request } : undefined
+function selectionOf(row: Row | undefined, view: InspectorProps["view"]): Selection | undefined {
+  if (!row) return undefined
+  if (view === "request") return row.kind === "step" ? { kind: "request", row } : undefined
+  if (row.kind === "turn" || row.kind === "step" || row.kind === "context") return { kind: "message", row }
+  if (row.kind === "system") return { kind: "system", row }
+  if (row.kind === "tool") return { kind: "tool", row }
+  return row.kind === "event" ? (row.label === "compaction" ? { kind: "compaction", row } : { kind: "event", row }) : undefined
 }
 
-/** 选中项的稳定键：记录用行 id，请求用记录序号。行对象在流式更新里会重建，键不会。 */
+/** 选中项的稳定键：记录用行 id，请求用那个步骤行的 id。行对象在流式更新里会重建，键不会。 */
 function selectionKey(props: InspectorProps): string {
-  const selection = selectionOf(props.row, props.request)
+  const selection = selectionOf(props.row, props.view)
   if (!selection) return ""
-  return selection.kind === "request" ? `request/${selection.request.seq}` : `row/${selection.row.id}`
+  return selection.kind === "request" ? `request/${selection.row.id}` : `row/${selection.row.id}`
 }
 
 // --- 种类标签 ---
@@ -137,6 +129,8 @@ type TabID =
   | "options"
   | "usage"
   | "rawOutput"
+  | "systemPrompt"
+  | "tools"
 
 type TabDef = { readonly id: TabID; readonly labelKey: string }
 
@@ -152,6 +146,8 @@ const TABS: Record<TabID, TabDef> = {
   options: { id: "options", labelKey: "tab.options" },
   usage: { id: "usage", labelKey: "tab.usage" },
   rawOutput: { id: "rawOutput", labelKey: "tab.rawOutput" },
+  systemPrompt: { id: "systemPrompt", labelKey: "tab.systemPrompt" },
+  tools: { id: "tools", labelKey: "tab.tools" },
 }
 
 /** 每种选中各有哪些页签，按顺序。 */
@@ -159,8 +155,10 @@ function tabList(selection: Selection): readonly TabDef[] {
   switch (selection.kind) {
     case "message": {
       const tabs = [TABS.summary, TABS.preview, TABS.raw]
-      return selection.row.kind === "context" || selection.row.kind === "system" ? [...tabs, TABS.source] : tabs
+      return selection.row.kind === "context" ? [...tabs, TABS.source] : tabs
     }
+    case "system":
+      return [TABS.summary, TABS.systemPrompt, TABS.tools]
     case "tool":
       return [TABS.summary, TABS.payload, TABS.result, TABS.schema, TABS.timing]
     case "request":
@@ -258,9 +256,7 @@ function tokenUsageRows(tokens: Tokens, t: Translate): UsageRow[] {
 // --- 行、消息的小工具 ---
 
 function messageRowOf(row: Row | undefined): MessageRow | undefined {
-  return row && (row.kind === "turn" || row.kind === "step" || row.kind === "context" || row.kind === "system")
-    ? row
-    : undefined
+  return row && (row.kind === "turn" || row.kind === "step" || row.kind === "context") ? row : undefined
 }
 function stepRowOf(row: Row | undefined): StepRow | undefined {
   return row?.kind === "step" ? row : undefined
@@ -305,10 +301,10 @@ function rowLocation(row: Row, section: RowSection | undefined, t: Translate): s
   return row.kind === "step" ? `${base} · ${t("group.step", { step: row.step })}` : base
 }
 
-/** Schema 页签用的头部哈希：从行上的请求取；没有请求或记录缺失时给 undefined。 */
-function schemaHash(row: Row, recordsMissing: boolean): string | undefined {
-  if (recordsMissing) return undefined
-  return "request" in row && row.request ? row.request.head : undefined
+/** 模型和变体写在一格：有变体时是 `glm-5.4 · low`，变体原样显示。 */
+function modelLabel(model: { readonly id: string; readonly variant?: string | undefined } | undefined): string {
+  if (!model) return ""
+  return model.variant ? `${model.id} · ${model.variant}` : model.id
 }
 
 // --- 复用的积木 ---
@@ -320,48 +316,6 @@ export function JsonBlock(props: { value: unknown; name: string }) {
     return { name: props.name, contents, cacheKey: checksum(contents) }
   })
   return <File mode="text" file={file()} overflow="wrap" class="select-text" />
-}
-
-type HeadLoad = { readonly hash: string; readonly head: RequestHead | undefined; readonly failed: boolean }
-
-/**
- * 按哈希读一份请求头部。读过的记在组件里，同一个哈希不读第二次；换了哈希，旧哈希迟到的结果被丢掉。
- */
-function useHead(session: () => MountedSession, hash: () => string) {
-  const [loaded, setLoaded] = createSignal<HeadLoad>()
-  const cache = new Map<string, RequestHead | undefined>()
-
-  createKeyed(hash, (current) => {
-    if (cache.has(current)) {
-      setLoaded({ hash: current, head: cache.get(current), failed: false })
-      return
-    }
-
-    const controller = new AbortController()
-    let live = true
-    void tracker(session())
-      .head(current, controller.signal)
-      .then(
-        (head) => {
-          if (!live) return
-          cache.set(current, head)
-          setLoaded({ hash: current, head, failed: false })
-        },
-        (error: unknown) => {
-          if (live) setLoaded({ hash: current, head: undefined, failed: true })
-          console.error("[trajectory] head", error)
-        },
-      )
-    onCleanup(() => {
-      live = false
-      controller.abort()
-    })
-  })
-
-  return () => {
-    const value = loaded()
-    return value && value.hash === hash() ? value : undefined
-  }
 }
 
 /** 淡色说明文字：运行中、无内容、不可用这类一句话。 */
@@ -469,7 +423,7 @@ function TabBar(props: { tabs: readonly TabDef[]; active: TabID; onSelect: (id: 
   )
 }
 
-/** 头的左半边：请求是圆点加「请求 #N」，记录是种类标签；位置在最后。 */
+/** 头的左半边：请求是圆点加「请求 #N」和位置，记录是种类标签加位置；系统行写「系统提示词」。 */
 function HeaderTitle(props: { selection: Selection | undefined; section: RowSection | undefined }) {
   const ctx = usePlugin<typeof definition>()
   return (
@@ -479,20 +433,20 @@ function HeaderTitle(props: { selection: Selection | undefined; section: RowSect
           <>
             <span aria-hidden="true" class="h-[5px] w-[5px] flex-none rounded-full bg-[var(--text-base)]" />
             <span class="flex-none font-mono text-xs leading-4 font-medium">
-              {ctx.t("request.label", { request: selection.request.number })}
+              {ctx.t("request.label", { request: selection.row.requestNumber })}
             </span>
             <span class="min-w-0 truncate font-mono text-[11px] leading-4 text-[var(--text-weak)]">
-              {`${selection.request.agent} · ${selection.request.model.id}`}
+              {rowLocation(selection.row, props.section, ctx.t)}
             </span>
           </>
         )}
       </Match>
-      <Match when={props.selection?.kind !== "request" ? props.selection : undefined} keyed>
+      <Match when={props.selection} keyed>
         {(selection) => (
           <>
             <KindTag {...kindOf(selection.row)} />
             <span class="min-w-0 truncate font-mono text-[11px] leading-4 text-[var(--text-weak)]">
-              {rowLocation(selection.row, props.section, ctx.t)}
+              {selection.kind === "system" ? ctx.t("row.system.first") : rowLocation(selection.row, props.section, ctx.t)}
             </span>
           </>
         )}
@@ -623,13 +577,10 @@ function StepPreview(props: { message: SessionMessageAssistant | undefined }) {
   )
 }
 
-/** 消息行的预览：用户和上下文是 Markdown，步骤先思考后正文，系统提示词按来源折叠全文。 */
-function PreviewContent(props: { row: MessageRow; message: SessionMessageInfo | undefined; session: () => MountedSession }) {
+/** 消息行的预览：用户和上下文是 Markdown，步骤先思考后正文。 */
+function PreviewContent(props: { row: MessageRow; message: SessionMessageInfo | undefined }) {
   return (
     <Switch>
-      <Match when={systemRowOf(props.row)} keyed>
-        {(row) => <SystemDetails session={props.session} hash={row.hash} />}
-      </Match>
       <Match when={props.row?.kind === "step"}>
         <StepPreview message={assistantOf(props.message)} />
       </Match>
@@ -737,16 +688,9 @@ function SourceBody(props: {
   onOpenContext: (messageID: string) => void
 }) {
   return (
-    <Switch>
-      <Match when={contextRowOf(props.row)} keyed>
-        {(row) => (
-          <ContextSourceBody row={row} message={props.message} session={props.session} onOpenContext={props.onOpenContext} />
-        )}
-      </Match>
-      <Match when={systemRowOf(props.row)} keyed>
-        {(row) => <SystemDetails session={props.session} hash={row.hash} />}
-      </Match>
-    </Switch>
+    <Show when={contextRowOf(props.row)} keyed>
+      {(row) => <ContextSourceBody row={row} message={props.message} session={props.session} onOpenContext={props.onOpenContext} />}
+    </Show>
   )
 }
 
@@ -803,40 +747,34 @@ function ResultList(props: { row: ToolRow; message: SessionMessageInfo | undefin
   )
 }
 
-function SchemaContent(props: { session: () => MountedSession; hash: string; name: string }) {
-  const ctx = usePlugin<typeof definition>()
-  const head = useHead(props.session, () => props.hash)
-  return (
-    <Show
-      when={head()?.head}
-      keyed
-      fallback={<NoteText>{head()?.failed ? ctx.t("record.schemaUnavailable") : ctx.t("tracker.loading")}</NoteText>}
-    >
-      {(value) => (
-        <Show
-          when={value.tools[props.name] !== undefined ? value.tools[props.name] : undefined}
-          keyed
-          fallback={<NoteText>{ctx.t("record.schemaUnavailable")}</NoteText>}
-        >
-          {(tool) => <JsonBlock value={tool} name={`${props.name}.schema.json`} />}
-        </Show>
-      )}
-    </Show>
-  )
-}
-
-function SchemaBody(props: { row: Row | undefined; session: () => MountedSession; recordsMissing: boolean; headHash?: string }) {
+/** 工具行的 Schema 页签：描述加参数定义，全部来自官方接口给的当前提示词。 */
+function SchemaBody(props: { row: ToolRow; prompt: PromptInfo | undefined; promptFailed: boolean }) {
   const ctx = usePlugin<typeof definition>()
   return (
     <div class="pb-3">
-      <Show when={toolRowOf(props.row)} keyed>
-        {(row) => (
+      <Show
+        when={props.prompt}
+        keyed
+        fallback={<NoteText>{ctx.t(props.promptFailed ? "prompt.failed" : "prompt.loading")}</NoteText>}
+      >
+        {(value) => (
           <Show
-            when={schemaHash(row, props.recordsMissing) ?? props.headHash}
+            when={toolDefinition(value, props.row.name)}
             keyed
             fallback={<NoteText>{ctx.t("record.schemaUnavailable")}</NoteText>}
           >
-            {(hash) => <SchemaContent session={props.session} hash={hash} name={row.name} />}
+            {(tool) => (
+              <div class="flex flex-col gap-2 pt-2">
+                <Show when={tool.description}>
+                  <p class="select-text px-1.5 text-[13px] break-words whitespace-pre-wrap text-[var(--text-base)]">
+                    {tool.description}
+                  </p>
+                </Show>
+                <Show when={tool.schema !== undefined} fallback={<NoteText>{ctx.t("record.schemaUnavailable")}</NoteText>}>
+                  <JsonBlock value={tool.schema} name={`${props.row.name}.schema.json`} />
+                </Show>
+              </div>
+            )}
           </Show>
         )}
       </Show>
@@ -846,16 +784,37 @@ function SchemaBody(props: { row: Row | undefined; session: () => MountedSession
 
 // --- 请求的选项、用量 ---
 
-function OptionsContent(props: { session: () => MountedSession; request: TrackedRequest }) {
+/** 请求的「选项」页签：窗口、来源和当前模型，全部来自官方接口给的当前提示词。 */
+function OptionsContent(props: { prompt: PromptInfo | undefined; promptFailed: boolean }) {
   const ctx = usePlugin<typeof definition>()
-  const head = useHead(props.session, () => props.request.head)
+  const i18n = useI18n()
+  const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
   return (
     <Show
-      when={head()?.head}
+      when={props.prompt}
       keyed
-      fallback={<NoteText>{head()?.failed ? ctx.t("inspector.request.headMissing") : ctx.t("tracker.loading")}</NoteText>}
+      fallback={<NoteText>{ctx.t(props.promptFailed ? "prompt.failed" : "prompt.loading")}</NoteText>}
     >
-      {(value) => <JsonBlock value={value.options} name="options.json" />}
+      {(value) => (
+        <DetailList>
+          <DetailRow label={ctx.t("details.model")} value={modelLabel(value.model)} />
+          <DetailRow
+            label={ctx.t("options.source")}
+            value={ctx.t(value.source === "live" ? "options.source.live" : "options.source.estimated")}
+          />
+          <DetailRow
+            label={ctx.t("options.window")}
+            value={value.window.limit ? fmt().tokensExact(value.window.limit) : ctx.t("options.window.unknown")}
+          />
+          <DetailRow label={ctx.t("options.measured")} value={fmt().tokensExact(value.window.measured)} />
+          <Show when={value.window.compactionTrigger !== undefined}>
+            <DetailRow label={ctx.t("options.compactionTrigger")} value={fmt().tokensExact(value.window.compactionTrigger)} />
+          </Show>
+          <Show when={value.window.reserve !== undefined}>
+            <DetailRow label={ctx.t("options.reserve")} value={fmt().tokensExact(value.window.reserve)} />
+          </Show>
+        </DetailList>
+      )}
     </Show>
   )
 }
@@ -899,15 +858,15 @@ function GroupHeading(props: { label: string }) {
   )
 }
 
-function UsageBody(props: { request: TrackedRequest; message: SessionMessageInfo | undefined; session: () => MountedSession }) {
+function UsageBody(props: { row: StepRow; message: SessionMessageInfo | undefined; session: () => MountedSession }) {
   const ctx = usePlugin<typeof definition>()
   const messages = createMemo(() => {
     const id = props.session().id
     return id ? props.session().server.data.session.message.list(id) : []
   })
-  // 累计到这次请求对应的步骤为止（含它）：请求记录比它的助手消息早，所以要拿消息的创建时间当上限。
+  // 累计到这一步为止（含它）：这一步就是那次请求，它的助手消息创建之前的每一步都算进来。
   const cumulative = createMemo(() => {
-    const upto = props.message?.time.created ?? props.request.created
+    const upto = props.row.created
     return usageRows(messages()).filter((row) => row.created <= upto)
   })
   return (
@@ -964,20 +923,21 @@ function RawOutputBody(props: { message: SessionMessageInfo | undefined }) {
 
 // --- 概述 ---
 
+/** 请求的概述：这条助手消息上的状态、模型、错误和重试，加选项、用量、计时三个小节。 */
 function RequestSummary(props: {
-  request: TrackedRequest
+  row: StepRow
   message: SessionMessageInfo | undefined
-  session: () => MountedSession
-  requestStepID?: string
-  /** 选中的请求重试了几次；没有重试就是 undefined。 */
-  requestRetries?: number
+  prompt: PromptInfo | undefined
+  promptFailed: boolean
   onOpenTab: (id: TabID) => void
   onSelectRow: (id: string) => void
 }) {
   const ctx = usePlugin<typeof definition>()
   const status = createMemo(() => statusOf(props.message))
   const timing = createMemo(() => timingOf(props.message))
-  const error = createMemo(() => (props.message?.type === "assistant" ? props.message.error?.message : undefined))
+  const assistant = createMemo(() => assistantOf(props.message))
+  const error = createMemo(() => assistant()?.error?.message)
+  const retry = createMemo(() => assistant()?.retry)
   return (
     <div class="flex flex-col pb-3">
       <DetailList>
@@ -986,39 +946,30 @@ function RequestSummary(props: {
           value={ctx.t(`status.${status()}`)}
           danger={status() === "failed"}
         />
-        <DetailRow label={ctx.t("details.provider")} value={props.request.model.providerID} />
-        <DetailRow label={ctx.t("details.model")} value={props.request.model.id} />
+        <DetailRow label={ctx.t("details.provider")} value={assistant()?.model?.providerID ?? ""} />
+        <DetailRow label={ctx.t("details.model")} value={modelLabel(assistant()?.model)} />
         <Show when={error()} keyed>
           {(text) => <DetailRow label={ctx.t("details.error")} value={text} danger />}
         </Show>
-        <Show when={props.requestRetries} keyed>
-          {(retries) => (
-            <DetailRow
-              label={ctx.t("details.retry")}
-              value={ctx.t("request.retryProgress", { retry: retries, maximum: retries })}
-            />
+        <Show when={retry()} keyed>
+          {(value) => (
+            <DetailRow label={ctx.t("details.retry")} value={ctx.t("request.attempt", { attempt: value.attempt })} />
           )}
         </Show>
-        <Show when={props.requestStepID} keyed>
-          {(stepID) => (
-            <DetailRow
-              label={ctx.t("details.result")}
-              value={
-                <LinkButton onClick={() => props.onSelectRow(stepID)}>{ctx.t("details.assistantMessage")}</LinkButton>
-              }
-            />
-          )}
-        </Show>
+        <DetailRow
+          label={ctx.t("details.result")}
+          value={<LinkButton onClick={() => props.onSelectRow(props.row.id)}>{ctx.t("details.assistantMessage")}</LinkButton>}
+        />
       </DetailList>
       <div class="flex flex-col gap-0.5">
         <Section label={ctx.t("tab.options")} onOpen={() => props.onOpenTab("options")}>
-          <OptionsContent session={props.session} request={props.request} />
+          <OptionsContent prompt={props.prompt} promptFailed={props.promptFailed} />
         </Section>
         <Section label={ctx.t("tab.usage")} onOpen={() => props.onOpenTab("usage")}>
           <RequestUsageContent tokens={tokensOf(props.message)} />
         </Section>
         <Section label={ctx.t("tab.timing")} onOpen={() => props.onOpenTab("timing")}>
-          <AssistantTimingRows created={props.request.created} timing={timing()} />
+          <AssistantTimingRows created={props.row.created} timing={timing()} />
         </Section>
       </div>
     </div>
@@ -1028,8 +979,8 @@ function RequestSummary(props: {
 function RowSummary(props: {
   row: Row
   message: SessionMessageInfo | undefined
-  session: () => MountedSession
-  recordsMissing: boolean
+  prompt: PromptInfo | undefined
+  promptFailed: boolean
   onOpenTab: (id: TabID) => void
 }) {
   const ctx = usePlugin<typeof definition>()
@@ -1049,7 +1000,7 @@ function RowSummary(props: {
         <Show when={messageRowOf(props.row)} keyed>
           {(row) => (
             <Section label={ctx.t("tab.preview")} onOpen={() => props.onOpenTab("preview")}>
-              <PreviewContent row={row} message={props.message} session={props.session} />
+              <PreviewContent row={row} message={props.message} />
             </Section>
           )}
         </Show>
@@ -1070,13 +1021,7 @@ function RowSummary(props: {
                 <ResultList row={row} message={props.message} />
               </Section>
               <Section label={ctx.t("tab.schema")} onOpen={() => props.onOpenTab("schema")}>
-                <Show
-                  when={schemaHash(row, props.recordsMissing)}
-                  keyed
-                  fallback={<NoteText>{ctx.t("record.schemaUnavailable")}</NoteText>}
-                >
-                  {(hash) => <SchemaContent session={props.session} hash={hash} name={row.name} />}
-                </Show>
+                <SchemaBody row={row} prompt={props.prompt} promptFailed={props.promptFailed} />
               </Section>
               <Section label={ctx.t("tab.timing")} onOpen={() => props.onOpenTab("timing")}>
                 <ToolTimingRows row={row} />
@@ -1091,37 +1036,41 @@ function RowSummary(props: {
 
 function SummaryBody(props: {
   row: Row | undefined
-  request: TrackedRequest | undefined
+  view: InspectorProps["view"]
   message: SessionMessageInfo | undefined
-  session: () => MountedSession
-  recordsMissing: boolean
-  requestStepID?: string
-  requestRetries?: number
+  prompt: PromptInfo | undefined
+  promptFailed: boolean
   onOpenTab: (id: TabID) => void
   onSelectRow: (id: string) => void
 }) {
   return (
     <Switch>
-      <Match when={props.request} keyed>
-        {(request) => (
+      <Match when={props.view === "request" ? stepRowOf(props.row) : undefined} keyed>
+        {(row) => (
           <RequestSummary
-            request={request}
+            row={row}
             message={props.message}
-            session={props.session}
-            requestStepID={props.requestStepID}
-            requestRetries={props.requestRetries}
+            prompt={props.prompt}
+            promptFailed={props.promptFailed}
             onOpenTab={props.onOpenTab}
             onSelectRow={props.onSelectRow}
           />
         )}
+      </Match>
+      <Match when={systemRowOf(props.row)}>
+        <SystemSummary
+          prompt={props.prompt}
+          promptFailed={props.promptFailed}
+          onOpenTab={props.onOpenTab}
+        />
       </Match>
       <Match when={props.row} keyed>
         {(row) => (
           <RowSummary
             row={row}
             message={props.message}
-            session={props.session}
-            recordsMissing={props.recordsMissing}
+            prompt={props.prompt}
+            promptFailed={props.promptFailed}
             onOpenTab={props.onOpenTab}
           />
         )}
@@ -1134,13 +1083,11 @@ function SummaryBody(props: {
 
 function TabBody(props: {
   row: Row | undefined
-  request: TrackedRequest | undefined
+  view: InspectorProps["view"]
   message: SessionMessageInfo | undefined
   session: () => MountedSession
-  recordsMissing: boolean
-  requestStepID?: string
-  requestRetries?: number
-  headHash?: string
+  prompt: PromptInfo | undefined
+  promptFailed: boolean
   tab: TabID
   onOpenTab: (id: TabID) => void
   onSelectRow: (id: string) => void
@@ -1151,12 +1098,10 @@ function TabBody(props: {
       <Match when={props.tab === "summary"}>
         <SummaryBody
           row={props.row}
-          request={props.request}
+          view={props.view}
           message={props.message}
-          session={props.session}
-          recordsMissing={props.recordsMissing}
-          requestStepID={props.requestStepID}
-          requestRetries={props.requestRetries}
+          prompt={props.prompt}
+          promptFailed={props.promptFailed}
           onOpenTab={props.onOpenTab}
           onSelectRow={props.onSelectRow}
         />
@@ -1165,7 +1110,7 @@ function TabBody(props: {
         <Show when={messageRowOf(props.row)} keyed>
           {(row) => (
             <div class="pb-3">
-              <PreviewContent row={row} message={props.message} session={props.session} />
+              <PreviewContent row={row} message={props.message} />
             </div>
           )}
         </Show>
@@ -1195,14 +1140,15 @@ function TabBody(props: {
         </Show>
       </Match>
       <Match when={props.tab === "schema"}>
-        <SchemaBody row={props.row} session={props.session} recordsMissing={props.recordsMissing} headHash={props.headHash} />
+        <Show when={toolRowOf(props.row)} keyed>
+          {(row) => (
+            <SchemaBody row={row} prompt={props.prompt} promptFailed={props.promptFailed} />
+          )}
+        </Show>
       </Match>
       <Match when={props.tab === "timing"}>
         <div class="pb-3">
           <Switch>
-            <Match when={props.request} keyed>
-              {(request) => <AssistantTimingRows created={request.created} timing={timingOf(props.message)} />}
-            </Match>
             <Match when={toolRowOf(props.row)} keyed>
               {(row) => <ToolTimingRows row={row} />}
             </Match>
@@ -1213,18 +1159,20 @@ function TabBody(props: {
         </div>
       </Match>
       <Match when={props.tab === "options"}>
-        <Show when={props.request} keyed>
-          {(request) => (
-            <div class="pb-3">
-              <OptionsContent session={props.session} request={request} />
-            </div>
-          )}
-        </Show>
+        <div class="pb-3">
+          <OptionsContent prompt={props.prompt} promptFailed={props.promptFailed} />
+        </div>
       </Match>
       <Match when={props.tab === "usage"}>
-        <Show when={props.request} keyed>
-          {(request) => <UsageBody request={request} message={props.message} session={props.session} />}
+        <Show when={stepRowOf(props.row)} keyed>
+          {(row) => <UsageBody row={row} message={props.message} session={props.session} />}
         </Show>
+      </Match>
+      <Match when={props.tab === "systemPrompt"}>
+        <SystemPromptBody prompt={props.prompt} promptFailed={props.promptFailed} />
+      </Match>
+      <Match when={props.tab === "tools"}>
+        <ToolsBody prompt={props.prompt} promptFailed={props.promptFailed} />
       </Match>
       <Match when={props.tab === "rawOutput"}>
         <RawOutputBody message={props.message} />
@@ -1233,38 +1181,132 @@ function TabBody(props: {
   )
 }
 
-/** 系统提示词行：按来源列出全文。头部还没读到时显示读取中，读不到说明已不存在。 */
-function SystemDetails(props: { session: () => MountedSession; hash: string }) {
+/**
+ * 系统提示词行的概述：先说明这是服务端按当前配置生成的，再列当前模型、来源，和每段来源一行
+ * （左边键，右边字数；有名字再写一行）。
+ */
+function SystemSummary(props: {
+  prompt: PromptInfo | undefined
+  promptFailed: boolean
+  onOpenTab: (id: TabID) => void
+}) {
   const ctx = usePlugin<typeof definition>()
-  const head = useHead(props.session, () => props.hash)
-  const sources = createMemo(() => {
-    const value = head()?.head
-    return value ? headSummary(value).sources : undefined
-  })
-
   return (
-    <Section label={ctx.t("inspector.system")}>
+    <div class="flex flex-col pb-3">
       <Show
-        when={sources()}
-        fallback={<NoteText>{head()?.failed ? ctx.t("inspector.request.headMissing") : ctx.t("tracker.loading")}</NoteText>}
+        when={props.prompt}
+        keyed
+        fallback={<NoteText>{ctx.t(props.promptFailed ? "prompt.failed" : "prompt.loading")}</NoteText>}
       >
         {(value) => (
-          <For each={value()}>
-            {(source) => (
-              <details class="rounded-md border border-border-base px-2 py-1">
-                <summary class="flex cursor-pointer list-none items-center justify-between gap-2 text-12-regular select-none [&::-webkit-details-marker]:hidden">
-                  <span class="min-w-0 truncate font-mono text-text-strong">{source.key || "—"}</span>
-                  <span class="shrink-0 text-text-weak">{ctx.plural("inspector.source.chars", source.chars)}</span>
-                </summary>
-                <div class="mt-2 max-h-80 overflow-y-auto" data-scrollable>
-                  <JsonBlock value={source.text} name={`${source.key.replaceAll("/", "-") || "prompt"}.md`} />
-                </div>
-              </details>
-            )}
-          </For>
+          <>
+            <NoteText>{ctx.t("system.current")}</NoteText>
+            <DetailList>
+              <DetailRow label={ctx.t("details.model")} value={modelLabel(value.model)} />
+              <DetailRow
+                label={ctx.t("options.source")}
+                value={ctx.t(value.source === "live" ? "options.source.live" : "options.source.estimated")}
+              />
+            </DetailList>
+            <Section label={ctx.t("inspector.system")} onOpen={() => props.onOpenTab("systemPrompt")}>
+              <For each={value.system}>
+                {(source) => (
+                  <div class="flex min-h-[22px] items-center justify-between gap-2 px-3.5 py-1">
+                    <div class="min-w-0">
+                      <div class="truncate font-mono text-[13px] text-[var(--text-strong)] select-text">{source.source}</div>
+                      <Show when={source.label !== source.source}>
+                        <div class="truncate text-[13px] text-[var(--text-weak)]">{source.label}</div>
+                      </Show>
+                    </div>
+                    <span class="shrink-0 text-[13px] text-[var(--text-weak)]">
+                      {ctx.plural("inspector.source.chars", source.chars)}
+                    </span>
+                  </div>
+                )}
+              </For>
+            </Section>
+          </>
         )}
       </Show>
-    </Section>
+    </div>
+  )
+}
+
+/** 系统提示词页签：每段一个折叠块，展开是全文。 */
+function SystemPromptBody(props: { prompt: PromptInfo | undefined; promptFailed: boolean }) {
+  const ctx = usePlugin<typeof definition>()
+  return (
+    <div class="flex flex-col gap-2 px-2 pt-2 pb-3">
+      <Show
+        when={props.prompt}
+        keyed
+        fallback={<NoteText>{ctx.t(props.promptFailed ? "prompt.failed" : "prompt.loading")}</NoteText>}
+      >
+        {(value) => (
+          <Show when={value.system.length > 0} fallback={<NoteText>{ctx.t("system.empty")}</NoteText>}>
+            <For each={value.system}>
+              {(source) => (
+                <details class="rounded-md border border-border-base px-2 py-1">
+                  <summary class="flex cursor-pointer list-none items-center justify-between gap-2 text-12-regular select-none [&::-webkit-details-marker]:hidden">
+                    <span class="min-w-0 truncate font-mono text-text-strong">
+                      {source.label}
+                      <Show when={source.source !== source.label}>
+                        <span class="text-text-weak">{" · "}{source.source}</span>
+                      </Show>
+                    </span>
+                    <span class="shrink-0 text-text-weak">{ctx.plural("inspector.source.chars", source.chars)}</span>
+                  </summary>
+                  <div class="mt-2 max-h-80 overflow-y-auto" data-scrollable>
+                    <Show when={source.text !== undefined} fallback={<NoteText>{ctx.t("record.noContent")}</NoteText>}>
+                      <JsonBlock value={source.text} name={`${source.source.replaceAll("/", "-") || "prompt"}.md`} />
+                    </Show>
+                  </div>
+                </details>
+              )}
+            </For>
+          </Show>
+        )}
+      </Show>
+    </div>
+  )
+}
+
+/** 工具页签：每个工具一个折叠块，展开是描述和参数定义。 */
+function ToolsBody(props: { prompt: PromptInfo | undefined; promptFailed: boolean }) {
+  const ctx = usePlugin<typeof definition>()
+  return (
+    <div class="flex flex-col gap-2 px-2 pt-2 pb-3">
+      <Show
+        when={props.prompt}
+        keyed
+        fallback={<NoteText>{ctx.t(props.promptFailed ? "prompt.failed" : "prompt.loading")}</NoteText>}
+      >
+        {(value) => (
+          <Show when={value.tools.length > 0} fallback={<NoteText>{ctx.t("tools.empty")}</NoteText>}>
+            <For each={value.tools}>
+              {(tool) => (
+                <details class="rounded-md border border-border-base px-2 py-1">
+                  <summary class="flex cursor-pointer list-none items-center justify-between gap-2 text-12-regular select-none [&::-webkit-details-marker]:hidden">
+                    <span class="min-w-0 truncate font-mono text-text-strong">{tool.name}</span>
+                    <span class="shrink-0 text-text-weak">{ctx.plural("inspector.source.chars", tool.chars)}</span>
+                  </summary>
+                  <div class="mt-2 flex flex-col gap-2">
+                    <Show when={tool.description}>
+                      <p class="select-text px-0.5 text-[13px] break-words whitespace-pre-wrap text-[var(--text-base)]">
+                        {tool.description}
+                      </p>
+                    </Show>
+                    <Show when={tool.schema !== undefined} fallback={<NoteText>{ctx.t("record.schemaUnavailable")}</NoteText>}>
+                      <JsonBlock value={tool.schema} name={`${tool.name}.schema.json`} />
+                    </Show>
+                  </div>
+                </details>
+              )}
+            </For>
+          </Show>
+        )}
+      </Show>
+    </div>
   )
 }
 
@@ -1320,27 +1362,21 @@ function UsageTable(props: { rows: readonly StepUsage[] }) {
   )
 }
 
-/** 一次选中（一行或一个请求）对应的一个检查器实例；页签状态在这里，换选中就整个重建。 */
+/** 一次选中（一行或一步的请求）对应的一个检查器实例；页签状态在这里，换选中就整个重建。 */
 function SelectedInspector(props: InspectorProps & { readonly selectionKey: string }) {
   const ctx = usePlugin<typeof definition>()
   const [active, setActive] = createSignal<TabID>("summary")
   const data = () => props.session().server.data
-  const selection = createMemo(() => selectionOf(props.row, props.request))
+  const selection = createMemo(() => selectionOf(props.row, props.view))
   const tabs = createMemo(() => {
     const value = selection()
     return value ? tabList(value) : []
   })
   const message = createMemo<SessionMessageInfo | undefined>(() => {
     const id = props.session().id
-    if (!id) return undefined
-    const value = selection()
-    if (!value) return undefined
-    if (value.kind === "request") {
-      const stepID = props.requestStepID
-      return stepID ? data().session.message.get(id, stepID.slice("step/".length)) : undefined
-    }
-    const row = value.row
-    return "messageID" in row && row.messageID ? data().session.message.get(id, row.messageID) : undefined
+    const row = props.row
+    if (!id || !row || !("messageID" in row)) return undefined
+    return data().session.message.get(id, row.messageID)
   })
   const openTab = (id: TabID) => setActive(id)
 
@@ -1371,13 +1407,11 @@ function SelectedInspector(props: InspectorProps & { readonly selectionKey: stri
       <div class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" data-scrollable>
         <TabBody
           row={props.row}
-          request={props.request}
+          view={props.view}
           message={message()}
           session={props.session}
-          recordsMissing={props.recordsMissing}
-          requestStepID={props.requestStepID}
-          requestRetries={props.requestRetries}
-          headHash={props.headHash}
+          prompt={props.prompt}
+          promptFailed={props.promptFailed}
           tab={active()}
           onOpenTab={openTab}
           onSelectRow={props.onSelectRow}

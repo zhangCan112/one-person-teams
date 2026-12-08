@@ -3,7 +3,8 @@ import { createStore } from "solid-js/store"
 import { createVirtualizer } from "@tanstack/solid-virtual"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { Icon } from "@opt-harness/ui/icon"
-import { createKeyed, usePlugin, type MountedSession, type Persisted } from "@opencode/plugin/gui"
+import { createKeyed, createLatest, usePlugin, type MountedSession, type Persisted } from "@opencode/plugin/gui"
+import type { SessionMessageInfo } from "@opencode/client/promise"
 import type definition from "./index"
 import Inspector from "./inspector"
 import { LedgerRow } from "./ledger"
@@ -14,7 +15,6 @@ import {
   copyFold,
   createFold,
   leadingTurnNeedsParent,
-  selectRecords,
   toggleFold,
   transitionFollow,
   turnSections,
@@ -22,12 +22,10 @@ import {
   type Fold,
   type FoldTarget,
   type FollowState,
-  type RecordsState,
   type RowSection,
 } from "./machine"
-import { loadedMessages } from "./tracker"
-import { buildRows, type Row, type TrackedRequest } from "./rows"
-import { syncRecords } from "./records"
+import { promptLoad, promptRevision } from "./prompt"
+import { buildRows, type Row } from "./rows"
 import {
   createSearchState,
   findMatches,
@@ -46,14 +44,18 @@ const EMPTY_IDS: readonly string[] = []
 /** 「上下文」页签的面板键：`<插件 id>:<面板 id>`。 */
 const CONTEXT_PANEL = "context:main"
 
-/** 一次选中：表里的一行，或一个请求（按它在会话里的记录序号）。 */
-type Selection = { readonly kind: "row"; readonly id: string } | { readonly kind: "request"; readonly seq: number }
+/** 一次选中：表里的一行，或一个请求（`id` 是那个步骤行的 id：每一步就是一次请求）。 */
+type Selection = { readonly kind: "row"; readonly id: string } | { readonly kind: "request"; readonly id: string }
 
-/** 一行的高度：摘要行 20，只有请求的行 0，其余 30。虚拟列表按行估高，行自己占满外层的格子。 */
+/** 一行的高度：摘要行 20，其余 30。虚拟列表按行估高，行自己占满外层的格子。 */
 function rowHeight(row: Row): number {
   if (row.kind === "summary") return 20
-  if (row.kind === "event" && row.label === "request" && row.request !== undefined) return 0
   return ROW_HEIGHT
+}
+
+/** 表要显示的消息：已加载的会话消息。 */
+function loadedMessages(session: MountedSession): readonly SessionMessageInfo[] {
+  return session.id ? session.server.data.session.message.list(session.id) : []
 }
 
 /** 每个会话离开轨迹页时的样子，存活在插件实例里：侧栏页签切走会卸掉整块。 */
@@ -87,12 +89,34 @@ export default function TrajectoryTab(props: {
   const inspectorWidth = () => clampInspectorWidth(dragging() ?? props.inspector.value.width, containerWidth())
 
   // 会话消息是一个原地追加的数组：先存进 memo 再读，memo 一直是同一个引用，下游不会跟着变。
-  // 两个读者因此都直接读 store，滚动加载和流式追加才会进到表里。
-  const records = syncRecords(session, () => loadedMessages(props.session).at(-1)?.id)
-  const recordsMissing = () => records.state().status === "missing"
-  const rows = createMemo(() => buildRows(loadedMessages(props.session), selectRecords(records.state())))
+  const rows = createMemo(() => buildRows(loadedMessages(props.session)))
   // 上次离开这个会话时留在哪、折叠成什么样；第一次打开为空。
   const remembered = props.scrollPositions.get(props.session.key)
+
+  // 官方接口给的当前提示词（系统提示词分段、工具定义、窗口上限和当前模型）。
+  // 来源键带最后一条消息的重读依据（`promptRevision`）：换了会话、来了新消息、最后一步流完各重读一次；
+  // `latest` 在重读期间保留上一次的结果，同一个会话里表不闪。
+  const usage = createLatest(
+    () => {
+      const id = sessionID()
+      return id ? `${id}\n${promptRevision(loadedMessages(props.session).at(-1))}` : undefined
+    },
+    (_key, signal) => {
+      const id = session().id
+      if (!id) return Promise.resolve(undefined)
+      return session().server.client.experimental.session.contextUsage(
+        { sessionID: id, includeText: true, topItems: 1 },
+        { signal },
+      )
+    },
+  )
+  // 只有 `sessionID` 对得上的返回体才是这个会话的：换会话后 `latest` 里留着的是上一个会话的。
+  const prompt = createMemo(() => promptLoad(usage.latest, usage.error, sessionID()))
+  const promptInfo = createMemo(() => {
+    const load = prompt()
+    return load.status === "ready" ? load.info : undefined
+  })
+  const promptFailed = () => prompt().status === "failed"
 
   // 折叠状态、概览条的时长开关和选中项都跟着会话走：存下会话的 key，换了会话就不算数。
   const [view, setView] = createStore<{
@@ -105,60 +129,18 @@ export default function TrajectoryTab(props: {
     actualDuration: true,
     selected: undefined,
   })
-  /** 现在有效的选中项：换了会话、或者选中的行/请求已经不在表里，就不算数。 */
+  /** 现在有效的选中项：换了会话、或者选中的行（请求选中时是那个步骤行）已经不在表里，就不算数。 */
   const selection = createMemo<Selection | undefined>(() => {
     const current = view.selected
     if (current?.key !== props.session.key) return undefined
-    const target = current.selection
-    if (target.kind === "row") return rows().some((row) => row.id === target.id) ? target : undefined
-    return rows().some((row) => "request" in row && row.request?.seq === target.seq) ? target : undefined
+    return rows().some((row) => row.id === current.selection.id) ? current.selection : undefined
   })
-  const selectedSeq = createMemo(() => {
-    const current = selection()
-    return current?.kind === "request" ? current.seq : undefined
-  })
+  /** 选中的行：请求选中时就是那一步的行。 */
   const selectedRow = createMemo(() => {
     const current = selection()
-    if (current?.kind !== "row") return undefined
-    return rows().find((row) => row.id === current.id)
+    return current ? rows().find((row) => row.id === current.id) : undefined
   })
   const selectedRowID = createMemo(() => selectedRow()?.id)
-  /** 选中的请求：步骤行或事件行上带的那次请求（`request.seq` 相等）。 */
-  const selectedRequest = createMemo(() => {
-    const seq = selectedSeq()
-    if (seq === undefined) return undefined
-    for (const row of rows()) {
-      if ("request" in row && row.request?.seq === seq) return row.request
-    }
-    return undefined
-  })
-  /** 选中的请求对应的步骤行 id；只有事件行对得上（请求没落下助手消息）就是 undefined。 */
-  const requestStepID = createMemo(() => {
-    const seq = selectedSeq()
-    if (seq === undefined) return undefined
-    for (const row of rows()) {
-      if (row.kind === "step" && row.request?.seq === seq) return row.id
-    }
-    return undefined
-  })
-  /** 选中的请求重试了几次：同一条请求连续发出的记录数减一；对不上事件行就是 undefined。 */
-  const requestRetries = createMemo(() => {
-    const seq = selectedSeq()
-    if (seq === undefined) return undefined
-    for (const row of rows()) {
-      if (row.kind === "event" && row.label === "request" && row.request?.seq === seq) return (row.count ?? 1) - 1
-    }
-    return undefined
-  })
-  /** 工具行自己没有 `request`：Schema 页签改用它所属步骤（同一个 messageID 的 step 行）那次请求的头部。 */
-  const headHash = createMemo(() => {
-    const row = selectedRow()
-    if (row?.kind !== "tool") return undefined
-    for (const candidate of rows()) {
-      if (candidate.kind === "step" && candidate.messageID === row.messageID) return candidate.request?.head
-    }
-    return undefined
-  })
 
   const fold = (target: FoldTarget) => {
     setView("fold", (current: Fold) => toggleFold(current, target))
@@ -299,9 +281,9 @@ export default function TrajectoryTab(props: {
 
   /** 单击只选中：调用展开交给双击和工具栏。 */
   const selectRow = (row: Row) => setView("selected", { key: props.session.key, selection: { kind: "row", id: row.id } })
-  /** 选中一个请求（步骤行或圆点）。 */
-  const selectRequest = (request: TrackedRequest) =>
-    setView("selected", { key: props.session.key, selection: { kind: "request", seq: request.seq } })
+  /** 点了一个请求圆点：选中的是那一步的请求（`id` 是步骤行的 id）。 */
+  const selectRequest = (row: Row) =>
+    setView("selected", { key: props.session.key, selection: { kind: "request", id: row.id } })
   /** 选中一行并滚过去（概览条、检查器里的跳转）：被折叠藏起来的先展开。 */
   const selectAndReveal = (rowID: string) => {
     setView("selected", { key: props.session.key, selection: { kind: "row", id: rowID } })
@@ -319,7 +301,7 @@ export default function TrajectoryTab(props: {
   const activeTurn = createMemo(() => selectedSection()?.turn ?? null)
 
   /**
-   * 一轮里的记录数：轮次行自己加上这一轮的其余行。只有请求的行（重试等）和摘要行不算；
+   * 一轮里的记录数：轮次行自己加上这一轮的其余行。摘要行不算；
    * 系统提示词行在所有轮次之前，轮不到它。双击折一轮之前先数一数，只有一条记录的轮次不值得折。
    */
   const recordsInTurn = (turnID: string): number => {
@@ -328,7 +310,6 @@ export default function TrajectoryTab(props: {
     for (const row of rows()) {
       if (row.kind === "turn") inside = row.id === turnID
       if (!inside || row.kind === "summary") continue
-      if (row.kind === "event" && row.label === "request" && row.request !== undefined) continue
       count++
     }
     return count
@@ -394,7 +375,6 @@ export default function TrajectoryTab(props: {
 
   return (
     <div ref={setRoot} class="relative flex h-full min-h-0 min-w-0 flex-col">
-      <TrackerNotice state={records.state()} />
       <Show
         when={rows().length > 0}
         fallback={
@@ -469,7 +449,7 @@ export default function TrajectoryTab(props: {
             </Show>
           </div>
           {/* 检查器：只在选中了记录或请求时出现；窄到放不下并排时盖住账本。 */}
-          <Show when={(selectedRow() !== undefined || selectedRequest() !== undefined) && mode() !== "list"}>
+          <Show when={selectedRow() !== undefined && mode() !== "list"}>
             <div
               class="shrink-0"
               classList={{ "absolute inset-0 z-10": mode() === "cover" }}
@@ -478,14 +458,11 @@ export default function TrajectoryTab(props: {
               <Inspector
                 session={session}
                 row={selectedRow()}
-                request={selectedRequest()}
                 section={selectedSection()}
-                recordsMissing={recordsMissing()}
-                requestStepID={requestStepID()}
-                requestRetries={requestRetries()}
-                headHash={headHash()}
+                view={selection()?.kind === "request" ? "request" : "record"}
+                prompt={promptInfo()}
+                promptFailed={promptFailed()}
                 onSelectRow={selectAndReveal}
-                onSelectRequest={selectRequest}
                 onClose={() => setView("selected", undefined)}
                 onOpenContext={openContext}
                 onResizeStart={onResizeStart}
@@ -513,7 +490,7 @@ function VirtualList(props: {
   follow: () => FollowState
   selected: () => string | undefined
   onSelect: (row: Row) => void
-  onRequest: (request: TrackedRequest) => void
+  onRequest: (row: Row) => void
   onToggleTurn: (turnID: string) => void
   onToggleCalls: (stepID: string) => void
   /** 一轮里的记录数：双击折一轮之前，账本先看这一轮是不是不止一条。 */
@@ -553,7 +530,7 @@ function VirtualList(props: {
       return props.rows().length
     },
     getScrollElement: () => (attached() ? props.scroller : null),
-    // 行高按行给：摘要行 20，只有请求的行 0，其余 30。列表没有逐行测量，估出来的就是实际高度。
+    // 行高按行给：摘要行 20，其余 30。列表没有逐行测量，估出来的就是实际高度。
     estimateSize: (index) => {
       const row = props.rows()[index]
       return row ? rowHeight(row) : ROW_HEIGHT
@@ -656,18 +633,5 @@ function VirtualList(props: {
         )}
       </For>
     </div>
-  )
-}
-
-function TrackerNotice(props: { state: RecordsState }) {
-  const ctx = usePlugin<typeof definition>()
-  const status = () => props.state.status
-
-  return (
-    <Show when={status() !== "ready" && status() !== "idle" && status() !== "disposed" && status() !== "loading"}>
-      <div role="status" class="border-b border-border-base px-3 py-2 text-12-regular text-text-weak">
-        {ctx.t(status() === "missing" ? "tracker.missing" : "tracker.failed")}
-      </div>
-    </Show>
   )
 }

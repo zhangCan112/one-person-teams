@@ -2,7 +2,7 @@ import { createSignal, onCleanup, Show, type JSX } from "solid-js"
 import { usePlugin } from "@opencode/plugin/gui"
 import type definition from "./index"
 import type { RowSection } from "./machine"
-import type { Row, TrackedRequest } from "./rows"
+import type { Row } from "./rows"
 
 /** 每种上下文行的文案键。 */
 const CONTEXT_KEY = {
@@ -16,7 +16,7 @@ const CONTEXT_KEY = {
 
 type EventLabel = Extract<Row, { kind: "event" }>["label"]
 
-/** 事件行正文前面的文案键；表里没有条目的标签不写前缀。 */
+/** 事件行正文前面的文案键；每种事件一个条目。 */
 const EVENT_PREFIX: Record<EventLabel, string> = {
   compaction: "row.kind.compaction",
   "model-switched": "row.kind.model-switched",
@@ -27,7 +27,6 @@ const EVENT_PREFIX: Record<EventLabel, string> = {
   skill: "row.kind.skill",
   shell: "row.kind.shell",
   idle: "row.kind.idle",
-  request: "row.kind.request",
 }
 
 /** 一行的种类标签：文案键加配色类；摘要行没有标签。 */
@@ -66,7 +65,8 @@ export function LedgerRow(props: {
   searchHit: boolean
   searchActive: boolean
   onSelect: (row: Row) => void
-  onRequest: (request: TrackedRequest) => void
+  /** 点了这一行上的请求圆点；传整行（一个步骤就是一次请求）。 */
+  onRequest: (row: Row) => void
   onToggleTurn: (turnID: string) => void
   onToggleCalls: (stepID: string) => void
   /** 一轮里的记录数：双击折一轮之前，先看这一轮是不是不止一条。 */
@@ -83,23 +83,8 @@ export function LedgerRow(props: {
     }
   })
 
-  /** 只有请求、没有记录的行：重试等没对上助手消息的请求。高度为 0，只画圆点，不可聚焦。 */
-  const requestOnly = () => {
-    const row = props.row
-    return row.kind === "event" && row.label === "request" && row.request !== undefined
-  }
-
-  /** 这一行圆点上的请求；只有步骤行和事件行带请求。 */
-  const request = (): TrackedRequest | undefined => {
-    const row = props.row
-    return row.kind === "step" || row.kind === "event" ? row.request : undefined
-  }
-
-  /** 请求出错（步骤失败）时圆点是红的。事件行没有错误信息可看。 */
-  const requestError = () => {
-    const row = props.row
-    return row.kind === "step" && row.error !== undefined
-  }
+  /** 步骤行自己；每一步就是一次模型请求，圆点画在步骤行上。 */
+  const step = () => (props.row.kind === "step" ? props.row : undefined)
 
   /** 这一行的所属轮次是不是当前轮次（选中记录所在的轮次）。 */
   const active = () => props.section.turn !== null && props.section.turn === props.activeTurn
@@ -188,16 +173,14 @@ export function LedgerRow(props: {
         </span>
       )
     }
-    // 事件行：压缩行的标签已经说明是什么，直接跟摘要；其余在正文前写种类（合了几条写明），和正文用「 · 」隔开。
+    // 事件行：压缩行的标签已经说明是什么，直接跟摘要；其余在正文前写种类，和正文用「 · 」隔开。
     if (row.kind === "event") {
       if (row.label === "compaction") return <>{row.text}</>
-      const prefix = EVENT_PREFIX[row.label]
-      const count = row.count ?? 0
-      const head = [prefix ? ctx.t(prefix) : "", count > 1 ? `×${count}` : ""].filter(Boolean).join(" ")
+      const prefix = ctx.t(EVENT_PREFIX[row.label])
       return (
         <>
-          {head}
-          <Show when={head && row.text}>{" · "}</Show>
+          {prefix}
+          <Show when={row.text}>{" · "}</Show>
           {row.text}
         </>
       )
@@ -206,7 +189,6 @@ export function LedgerRow(props: {
 
   /** 单击：摘要行展开它折掉的内容，其余行选中。 */
   const onClick = () => {
-    if (requestOnly()) return
     const row = props.row
     if (row.kind === "summary") {
       if (row.of === "turn") props.onToggleTurn(row.target)
@@ -218,7 +200,6 @@ export function LedgerRow(props: {
 
   /** 双击折一轮（这一轮里不止一条记录时），否则折有调用的步骤。摘要行不响应双击。 */
   const onDoubleClick = (event: MouseEvent) => {
-    if (requestOnly()) return
     if (props.row.kind === "summary") return
     const section = props.section
     if (section.turn !== null && section.id !== null && props.recordsInTurn(section.id) > 1) {
@@ -236,6 +217,8 @@ export function LedgerRow(props: {
   /** 键盘 Enter 或空格等同单击。 */
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return
+    // 焦点在行里的控件上（请求圆点）时让控件自己响应：否则这一下会被当成点了行，键盘永远打不开请求。
+    if (event.target !== event.currentTarget) return
     event.preventDefault()
     onClick()
   }
@@ -244,7 +227,7 @@ export function LedgerRow(props: {
     <div
       ref={setRoot}
       role="row"
-      tabIndex={requestOnly() ? -1 : 0}
+      tabIndex={0}
       data-component="trajectory-row"
       data-kind={props.row.kind}
       data-row-id={props.row.id}
@@ -255,7 +238,6 @@ export function LedgerRow(props: {
       class="trj-row"
       classList={{
         "trj-row-summary": props.row.kind === "summary",
-        "trj-row-request-only": requestOnly(),
       }}
       aria-selected={props.selected}
       onClick={onClick}
@@ -263,17 +245,17 @@ export function LedgerRow(props: {
       onKeyDown={onKeyDown}
     >
       <div class="trj-event">
-        <Show when={request()} keyed>
-          {(request) => (
+        <Show when={step()} keyed>
+          {(step) => (
             <button
               type="button"
               class="trj-request"
-              data-error={requestError() ? "" : undefined}
-              title={ctx.t("request.label", { request: request.number })}
-              aria-label={ctx.t("request.label", { request: request.number })}
+              data-error={step.error !== undefined ? "" : undefined}
+              title={ctx.t("request.label", { request: step.requestNumber })}
+              aria-label={ctx.t("request.label", { request: step.requestNumber })}
               onClick={(event) => {
                 event.stopPropagation()
-                props.onRequest(request)
+                props.onRequest(step)
               }}
               // 双击圆点不算双击行：别把这一轮折起来。
               onDblClick={(event) => event.stopPropagation()}
@@ -286,18 +268,16 @@ export function LedgerRow(props: {
         <Show when={props.selected}>
           <span class="trj-selection-rail" aria-hidden="true" />
         </Show>
-        <Show when={props.section.start && !requestOnly()}>
+        <Show when={props.section.start}>
           <span class="trj-turn-label" classList={{ "trj-turn-label-active": active() }}>
             {turnLabel()}
           </span>
         </Show>
-        <Show when={!requestOnly() && tag()} keyed>
+        <Show when={tag()} keyed>
           {(tag) => <span class={`trj-kind ${tag.kind}`}>{ctx.t(tag.key)}</span>}
         </Show>
       </div>
-      <Show when={!requestOnly()}>
-        <div class="trj-content">{content()}</div>
-      </Show>
+      <div class="trj-content">{content()}</div>
     </div>
   )
 }

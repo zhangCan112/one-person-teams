@@ -1,36 +1,5 @@
 import type { SessionMessageInfo } from "@opencode/client/promise"
 
-/** 自定义插件 `session-tracker` 记下的一次请求（`rpc.call` 的 `list` 里的一项）。 */
-export type RequestRecord = {
-  readonly seq: number
-  readonly sessionID: string
-  readonly agent: string
-  readonly model: { readonly providerID: string; readonly id: string }
-  readonly created: number
-  /** 用的哪个头部版本，`head` 方法用它取全文。 */
-  readonly head: string
-  readonly messages: { readonly count: number; readonly hash: string; readonly bytes: number }
-}
-
-/** 带会话内序号的请求记录：`buildRows` 把排好序的全部记录依次编号，再随步骤行和事件行给出。 */
-export type TrackedRequest = RequestRecord & {
-  /** 会话内按时间排的第几个请求，从 1 起。 */
-  readonly number: number
-}
-
-/** 一段发出去的内容里的文字（工具结果用）。形状不确定（字符串、`content` 字符串、`content` 片段数组），都认。 */
-
-/** 一份请求头部（`rpc.call` 的 `head` 的返回）。 */
-export type RequestHead = {
-  readonly hash: string
-  readonly system: readonly unknown[]
-  readonly tools: Record<string, unknown>
-  readonly options: Record<string, unknown>
-  readonly bytes: number
-  readonly refs: number
-  readonly firstSeen: number
-}
-
 /**
  * 轨迹表的一行。表是平的，轮次靠 `turn` 行分组；`step` 和 `tool` 行各自带它要显示的数，
  * 界面不再回头读消息。每行的 `id` 在一个会话里唯一。
@@ -49,11 +18,9 @@ export type Row =
       readonly files: number
     }
   | {
-      /** 系统提示词行：这张表最前面出一行，点开看全文。后来变了由官方的系统消息行交代（那是上下文行）。 */
+      /** 系统提示词行：官方接口当前给的系统提示词和工具定义；表里有步骤就在最前面出一行。 */
       readonly kind: "system"
       readonly id: string
-      readonly hash: string
-      readonly created: number
     }
   | {
       /**
@@ -91,8 +58,13 @@ export type Row =
       /** 思考（reasoning 片段）的文字预览。 */
       readonly thinking: string
       readonly toolCount: number
-      /** 这次请求发了什么；插件没记、或对不上就是 undefined。 */
-      readonly request: TrackedRequest | undefined
+      /** 这一步是会话里按时间排的第几次模型请求，从 1 起；每一步就是一次请求。 */
+      readonly requestNumber: number
+      /**
+       * 这条消息是同一步的第几次尝试。只有重试之后仍然失败的那一次才带（官方消息的 `retry.attempt`，
+       * 实测都不小于 2）；第一次尝试和最终成功的那一次没有这个数。
+       */
+      readonly attempt: number | undefined
     }
   | {
       readonly kind: "tool"
@@ -118,12 +90,9 @@ export type Row =
       readonly kind: "event"
       readonly id: string
       readonly messageID: string
-      readonly label: Exclude<SessionMessageInfo["type"], "user" | "assistant"> | "request"
+      readonly label: Exclude<SessionMessageInfo["type"], "user" | "assistant">
       readonly created: number
       readonly text: string
-      readonly request: TrackedRequest | undefined
-      /** 这一行代表了几条请求记录；重试时消息没变的记录合成一行。不出就是 1。 */
-      readonly count?: number
     }
   | {
       /** 摘要行：一轮或一步的调用折起来后留在原地的占位。 */
@@ -221,56 +190,22 @@ function contextSource(
 }
 
 /**
- * 会话消息加请求记录 → 轨迹表的行，按时间先后排。
+ * 会话消息 → 轨迹表的行，按时间先后排。
  *
  * - 一条用户消息开一个轮次，前面插一行 `turn`。
  * - 一条助手消息是一个步骤：一行 `step`（助手消息），然后它里面的每个工具片段单独成一行。
- *   步骤带它在轮次里的序号和它那次请求（带会话内的请求号）。
- * - 表的最前面出一行 `system`（初始系统提示词）。
- * - 请求记录按时间排好依次编号（第 1 个是 1），再对到步骤：每条记录归给创建时间不晚于它的
- *   下一条还没认领的助手消息。对不上的（压缩、起标题的请求，或者助手消息还没出来）变成一行
- *   `request` 事件行；消息没变的连续记录（限流重试）合成一行。
+ *   每一步就是一次模型请求：步骤带它在轮次里的序号和会话里按时间排的请求号；
+ *   留着重试记录的消息还带它是第几次尝试。
+ * - 表里有至少一个步骤时，最前面放一行 `system`（官方接口当前给的系统提示词和工具定义）。
  */
-export function buildRows(messages: readonly SessionMessageInfo[], records: readonly RequestRecord[]): Row[] {
+export function buildRows(messages: readonly SessionMessageInfo[]): Row[] {
   const rows: Row[] = []
-  const pending = [...records].sort((a, b) => a.created - b.created || a.seq - b.seq)
-  // 请求号跟着排好序的记录走：后面分给它的步骤行或事件行的都是带号的。
-  const tracked: readonly TrackedRequest[] = pending.map((record, index) => ({ ...record, number: index + 1 }))
-  let claimed = 0
+  let requests = 0
   let turn = 0
   let stepInTurn = 0
 
-  // 比最早一条已加载消息还早的请求对不到任何一步（更早的消息还没加载）。两条以上合成一行，免得一排"其他请求"。
-  const firstCreated = messages[0]?.time.created
-  if (firstCreated !== undefined) {
-    const before = claimed
-    while (claimed < tracked.length && tracked[claimed]!.created < firstCreated) claimed++
-    if (claimed - before > 1) {
-      rows.push({
-        kind: "event",
-        id: "request/earlier",
-        messageID: "",
-        label: "request",
-        created: tracked[before]!.created,
-        text: String(claimed - before),
-        request: undefined,
-      })
-    } else {
-      claimed = before
-    }
-  }
-
   for (const message of messages) {
     const created = message.time.created
-
-    // 这条消息之前发出去、却没有对应助手消息的请求。助手消息认领其中最晚的一条。
-    let upto = claimed
-    while (upto < tracked.length && tracked[upto]!.created <= created) upto++
-
-    if (claimed < upto && message.type !== "assistant") {
-      rows.push(...requestEvents(tracked.slice(claimed, upto), message.id))
-      claimed = upto
-    }
 
     if (message.type === "user") {
       // 自动唤醒（定时任务）是系统替用户发的，不算一轮。
@@ -303,10 +238,7 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
     }
 
     if (message.type === "assistant") {
-      // 紧挨着这条消息的请求就是它的；比它更早、没被认领的是别的请求（压缩、起标题）。
-      rows.push(...requestEvents(tracked.slice(claimed, Math.max(claimed, upto - 1)), message.id))
-      const request = upto > claimed ? tracked[upto - 1] : undefined
-      claimed = upto
+      requests++
       const tools = message.content.filter((part) => part.type === "tool")
       const duration =
         message.time.completed !== undefined || message.time.streamed !== undefined
@@ -332,7 +264,8 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
         text: preview(stepText(message.content)),
         thinking: preview(partText(message.content, "reasoning")),
         toolCount: tools.length,
-        request,
+        requestNumber: requests,
+        attempt: message.retry?.attempt,
       })
 
       for (const tool of tools) {
@@ -381,44 +314,12 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
       label: message.type,
       created,
       text: preview(eventText(message)),
-      request: undefined,
     })
   }
 
-  rows.push(...requestEvents(tracked.slice(claimed), ""))
+  // 系统提示词行是整张表的表头，代表官方接口当前给的系统提示词和工具定义；一个步骤都没有就不放。
+  if (requests > 0) rows.unshift({ kind: "system", id: "system/prompt" })
 
-  // 系统提示词是整张表的表头：取最早一条请求记录的头部，永远排在第一行。
-  // 不用"第一条对得上助手消息的请求"——已加载的页可能从会话中间开始，那时它会在很下面，甚至这一页里没有。
-  const first = tracked[0]
-  if (first) rows.unshift({ kind: "system", id: `system/${first.head}`, hash: first.head, created: first.created })
-
-  return rows
-}
-
-/**
- * 没对上任何一步的请求记录 → 事件行。限流重试时每次尝试都发一次请求、消息一字不变，
- * 这样的连续记录合成一行，`count` 写明合了几条。
- */
-function requestEvents(records: readonly TrackedRequest[], messageID: string): Row[] {
-  const rows: Extract<Row, { kind: "event" }>[] = []
-  for (const record of records) {
-    const previous = rows.at(-1)
-    const last = previous?.request
-    if (previous && last && last.messages.hash === record.messages.hash) {
-      rows[rows.length - 1] = { ...previous, count: (previous.count ?? 1) + 1 }
-      continue
-    }
-    rows.push({
-      kind: "event",
-      id: `request/${record.seq}`,
-      messageID,
-      label: "request",
-      created: record.created,
-      text: "",
-      request: record,
-      count: 1,
-    })
-  }
   return rows
 }
 
@@ -442,38 +343,4 @@ function eventText(message: Exclude<SessionMessageInfo, { type: "user" | "assist
     case "location-switched":
       return ""
   }
-}
-
-type Source = { key: string; chars: number; text: string }
-
-/**
- * 请求头部的系统提示词，按来源拆开。一段文字可以带一份来源清单
- * （`metadata.experimental.instructions`，`{ key, text }` 的数组：运行规则、项目 `AGENTS.md`、日期、环境各一项），
- * 清单里每项一个来源；没有清单的段自成一项。清单形状不对时退回整段文字。
- */
-export function headSummary(head: RequestHead): { sources: Source[]; tools: number; options: Record<string, unknown> } {
-  const sources = head.system.flatMap((part, index) => {
-    const item = part as { text?: unknown; metadata?: { experimental?: { instructions?: unknown } } }
-    const list = item.metadata?.experimental?.instructions
-    if (Array.isArray(list)) {
-      const named = list.flatMap((entry) => {
-        const source = entry as { key?: unknown; text?: unknown } | null
-        return typeof source?.key === "string" && typeof source.text === "string" ? [{ key: source.key, chars: source.text.length, text: source.text }] : []
-      })
-      if (named.length > 0) return named
-    }
-    const text = typeof item.text === "string" ? item.text : ""
-    return [{ key: unnamedSource(text, index), chars: text.length, text }]
-  })
-  return { sources, tools: Object.keys(head.tools).length, options: head.options }
-}
-
-/**
- * 没有来源清单的段官方不给名字，按内容认：运行规则、模型信息、工作区提示。认不出的按序号叫 `part-N`。
- */
-function unnamedSource(text: string, index: number): string {
-  if (text.startsWith("You are an AI agent")) return "core/harness"
-  if (text.startsWith("# Your Model")) return "core/model"
-  if (text.includes("`execute`") && text.includes("worktree")) return "core/worktree"
-  return `part-${index + 1}`
 }

@@ -15,7 +15,7 @@
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  /* 高度由虚拟列表按行给（普通 30、摘要 20、只有请求的行 0），行占满外层定位的格子。 */
+  /* 高度由虚拟列表按行给（普通 30、摘要 20），行占满外层定位的格子。 */
   height: 100%;
   /* 只有右内边距：请求圆点、竖轨、轮次标签都锚在行左缘（left:0 / left:12px），
      DSH 里它们贴着表格左缘；左边的留白由事件格自己的 padding-left 让出来。 */
@@ -32,7 +32,7 @@
 }
 
 @media (hover: hover) {
-  .trj-row:not([data-selected]):not(.trj-row-request-only):hover {
+  .trj-row:not([data-selected]):hover {
     background: var(--background-weak);
   }
 }
@@ -58,11 +58,6 @@
 /* 摘要行：折起来的一轮或一步留在原地的占位，点它展开。 */
 .trj-row-summary {
   cursor: pointer;
-}
-
-/* 只有请求、没有记录的行：高度为 0，没有分隔线，只剩圆点。 */
-.trj-row-request-only {
-  border-bottom: 0;
 }
 
 /* --- 事件格 --- */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { timelineSpans, turnStarts } from "./timeline"
-import type { Row, TrackedRequest } from "./rows"
+import type { Row } from "./rows"
 
 type StepRow = Extract<Row, { kind: "step" }>
 type ToolRow = Extract<Row, { kind: "tool" }>
@@ -41,7 +41,8 @@ const step = (id: string, created: number, extra: Partial<StepRow> = {}): Row =>
   text: "",
   thinking: "",
   toolCount: 0,
-  request: undefined,
+  requestNumber: 1,
+  attempt: undefined,
   ...extra,
 })
 
@@ -62,17 +63,6 @@ const tool = (id: string, created: number, extra: Partial<ToolRow> = {}): Row =>
   ...extra,
 })
 
-const tracked = (created: number): TrackedRequest => ({
-  seq: 1,
-  sessionID: "ses_1",
-  agent: "build",
-  model: { providerID: "p", id: "m" },
-  created,
-  head: "h",
-  messages: { count: 1, hash: "x", bytes: 1 },
-  number: 1,
-})
-
 const range = (spans: { start: number; end: number }[]) => spans.map((span) => [span.start, span.end])
 
 describe("timelineSpans", () => {
@@ -88,20 +78,14 @@ describe("timelineSpans", () => {
     ])
   })
 
-  test("步骤行：泳道 1 的消息条，起点优先用请求创建时间，终点是起点加 replied；带首 token 和错误标记", () => {
+  test("步骤行：泳道 1 的消息条，起点是消息创建时刻，终点是起点加 replied；带首 token 和错误标记", () => {
     const rows = [
-      step("step/m1", 1_000, { firstToken: 400, replied: 3_000, request: tracked(900) }),
+      step("step/m1", 1_000, { firstToken: 400, replied: 3_000 }),
       step("step/m2", 2_000, { error: "boom", replied: 1_000 }),
     ]
     expect(timelineSpans(rows)).toEqual([
-      { rowID: "step/m1", lane: 1, kind: "message", start: 900, end: 3_900, ttft: 400, error: false },
+      { rowID: "step/m1", lane: 1, kind: "message", start: 1_000, end: 4_000, ttft: 400, error: false },
       { rowID: "step/m2", lane: 1, kind: "message", start: 2_000, end: 3_000, ttft: undefined, error: true },
-    ])
-  })
-
-  test("步骤行没有 request 时用消息的创建时间", () => {
-    expect(range(timelineSpans([step("step/m1", 1_200, { replied: 500 })]))).toEqual([
-      [1_200, 1_700],
     ])
   })
 
@@ -128,8 +112,8 @@ describe("timelineSpans", () => {
 
   test("系统、事件、摘要行不产生条；空表也没有条", () => {
     const rows: Row[] = [
-      { kind: "system", id: "system/h", hash: "h", created: 100 },
-      { kind: "event", id: "event/m1", messageID: "m1", label: "compaction", created: 200, text: "", request: undefined },
+      { kind: "system", id: "system/prompt" },
+      { kind: "event", id: "event/m1", messageID: "m1", label: "compaction", created: 200, text: "" },
       { kind: "summary", id: "summary/turn", of: "turn", target: "turn/m1", steps: 2, toolNames: [] },
     ]
     expect(timelineSpans(rows)).toEqual([])
@@ -145,7 +129,7 @@ describe("timelineSpans", () => {
 describe("turnStarts", () => {
   test("按出现顺序给出所有轮次行的创建时刻，其他行不算", () => {
     const rows: Row[] = [
-      { kind: "system", id: "system/h", hash: "h", created: 10 },
+      { kind: "system", id: "system/prompt" },
       turn("turn/m1", 1_000),
       context("context/m1", 1_050),
       step("step/m1", 1_100),
