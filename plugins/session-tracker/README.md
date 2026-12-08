@@ -66,6 +66,8 @@ bun run --cwd plugins/session-tracker scripts/sync-global.ts
 
 对应官方客户端的调用是 `client.rpc.call({ rpcID: "session-tracker", method, input })`。
 
+`list` 会顺着官方 `scan` 的 `next` 游标翻页读完整个前缀（官方 `scan` 每页最多 100 条），所以记录超过 100 条的会话也能全部返回。
+
 ## 怎么对到某一步
 
 `context` 钩子不带请求的用途，也不带消息 id。能用的只有时间和顺序：一条请求记录的 `created` 落在上一个工具结束之后、这一步的助手消息 `time.created` 之前。压缩、起标题的请求也会各记一条，界面按"找不到后面紧跟的助手消息"把它们归为其他请求。

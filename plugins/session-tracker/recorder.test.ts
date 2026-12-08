@@ -7,8 +7,11 @@ import { Recorder } from "./recorder"
 
 type Storage = Plugin.Context["storage"]
 
-/** 内存里的假存储：和真实的一样按前缀扫描、按键排序。`failNextWrite` 让下一次写入失败。 */
-function fakeStorage(): { storage: Storage; readonly map: Map<string, unknown>; failNextWrite(): void } {
+/**
+ * 内存里的假存储：和真实的一样按前缀扫描、按键排序。`pageSize` 模拟官方 `scan` 的每页上限：
+ * 给了就一页最多返回这么多条，后面还有时在 `next` 里给出游标。`failNextWrite` 让下一次写入失败。
+ */
+function fakeStorage(pageSize?: number): { storage: Storage; readonly map: Map<string, unknown>; failNextWrite(): void } {
   const map = new Map<string, unknown>()
   let failures = 0
   const loose = {
@@ -24,8 +27,9 @@ function fakeStorage(): { storage: Storage; readonly map: Map<string, unknown>; 
     scan: async (options: { prefix: string; after?: string }) => {
       const keys = [...map.keys()].filter((key) => key.startsWith(options.prefix)).sort()
       const start = options.after === undefined ? 0 : keys.findIndex((key) => key > (options.after ?? ""))
-      const entries = keys.slice(Math.max(start, 0)).map((key) => ({ key, value: map.get(key) }))
-      return { entries }
+      const rest = keys.slice(Math.max(start, 0)).map((key) => ({ key, value: map.get(key) }))
+      if (pageSize === undefined || rest.length <= pageSize) return { entries: rest }
+      return { entries: rest.slice(0, pageSize), next: rest[pageSize - 1]!.key }
     },
   }
   // SAFETY: the fake implements the storage interface; the loose types only avoid repeating JSON's type here.
@@ -45,8 +49,8 @@ function event(sessionID: string, system: string): ContextEvent {
   }
 }
 
-function setup(keepPerSession: number) {
-  const fake = fakeStorage()
+function setup(keepPerSession: number, pageSize?: number) {
+  const fake = fakeStorage(pageSize)
   const warnings: string[] = []
   const recorder = new Recorder({ storage: fake.storage, keepPerSession, log: { warn: (message) => void warnings.push(message) } })
   const record = (sessionID: string, system: string, created: number) => recorder.record(fromContext(event(sessionID, system), created))
@@ -125,6 +129,24 @@ describe("Recorder", () => {
     expect((await recorder.list("ses_1")).map((item) => item.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     const head = (await recorder.head((await recorder.list("ses_1"))[0]!.head))!
     expect(head.refs).toBe(10)
+  })
+
+  test("记录超过一页时 list 翻页读完，顺序和写入一致", async () => {
+    const { recorder, record } = setup(1000, 100)
+    await Promise.all(Array.from({ length: 250 }, (_, i) => record("ses_1", "A", i)))
+    const listed = await recorder.list("ses_1")
+    expect(listed).toHaveLength(250)
+    expect(listed.map((item) => item.seq)).toEqual(Array.from({ length: 250 }, (_, i) => i + 1))
+  })
+
+  test("保留上限 120、写入 250 条时裁剪翻页读完：最旧的 130 条删掉，头部引用数跟着减", async () => {
+    const { map, recorder, record } = setup(120, 100)
+    await Promise.all(Array.from({ length: 250 }, (_, i) => record("ses_1", "A", i)))
+    expect((await recorder.list("ses_1")).map((item) => item.seq)).toEqual(Array.from({ length: 120 }, (_, i) => i + 131))
+    expect(map.has(requestKey("ses_1", 130))).toBe(false)
+    expect(map.has(requestKey("ses_1", 131))).toBe(true)
+    const refs = [...map.values()].filter((value) => typeof value === "object" && value !== null && "refs" in value)
+    expect(refs.map((value) => (value as { refs: number }).refs)).toEqual([120])
   })
 
   test("一次写入失败只记日志，后面的写入照常", async () => {

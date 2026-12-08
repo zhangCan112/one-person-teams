@@ -1,4 +1,4 @@
-import type { Plugin } from "@opencode/plugin"
+import type { Plugin, StorageEntry } from "@opencode/plugin"
 import type { Capture, RequestRecord, StoredHead } from "./capture"
 import { headKey, isHash, release, requestKey, seqKey, seqOf, requestPrefix, toPrune } from "./ledger"
 
@@ -41,7 +41,7 @@ export class Recorder {
 
   /** 某个会话的全部请求记录，按写入先后排。 */
   async list(sessionID: string): Promise<Stored[]> {
-    const { entries } = await this.#deps.storage.scan({ prefix: requestPrefix(sessionID) })
+    const entries = await this.#scanAll(requestPrefix(sessionID))
     return entries.flatMap((entry) => {
       const seq = seqOf(entry.key, sessionID)
       if (seq === undefined) return []
@@ -55,6 +55,19 @@ export class Recorder {
     if (!isHash(hash)) return undefined
     // SAFETY: every value under a head key was written by `#write` from a `StoredHead`.
     return (await this.#deps.storage.get(headKey(hash))) as StoredHead | undefined
+  }
+
+  /** 把一个前缀下的条目全部读完：官方 `scan` 每页最多 100 条，顺着 `next` 游标翻页拼起来；游标不动时停，避免死循环。 */
+  async #scanAll(prefix: string): Promise<StorageEntry[]> {
+    const entries: StorageEntry[] = []
+    let after: string | undefined
+    for (;;) {
+      const page = await this.#deps.storage.scan({ prefix, after })
+      entries.push(...page.entries)
+      if (page.next === undefined || page.next === after) break
+      after = page.next
+    }
+    return entries
   }
 
   async #write(capture: Capture): Promise<void> {
@@ -76,7 +89,7 @@ export class Recorder {
   /** 删掉这个会话超出上限的最旧记录，并放掉它们对头部的引用。 */
   async #prune(sessionID: string): Promise<void> {
     const { storage } = this.#deps
-    const { entries } = await storage.scan({ prefix: requestPrefix(sessionID) })
+    const entries = await this.#scanAll(requestPrefix(sessionID))
     const byKey = new Map(entries.map((entry) => [entry.key, entry.value]))
     const keys = [...byKey.keys()].sort()
     for (const key of toPrune(keys, this.#deps.keepPerSession)) {
