@@ -40,7 +40,6 @@ const record = (seq: number, created: number, count = 10): RequestRecord => ({
   created,
   head: "a".repeat(64),
   messages: { count, hash: "b".repeat(64), bytes: 1000 },
-  snapshot: undefined,
 })
 
 const kinds = (rows: ReturnType<typeof buildRows>) => rows.map((row) => `${row.kind}:${row.id}`)
@@ -190,63 +189,6 @@ describe("buildRows", () => {
     const systems = rows.flatMap((row) => (row.kind === "system" ? [`${row.id}@${rows.indexOf(row)}`] : []))
     expect(systems).toEqual([`system/${first.head}@1`, `system/${second.head}@5`])
     expect(rows[1]).toMatchObject({ kind: "system", created: 950 })
-  })
-
-  test("每一步比上一步多发出的消息各成一行上下文，助手消息、工具结果和会话里已有的用户消息不算", () => {
-    const snap = [
-      { role: "user", content: "hello" },
-      { role: "assistant", content: [] },
-      { role: "user", content: "<system-reminder>cwd</system-reminder>" },
-      { role: "user", content: [{ type: "text", text: "time sampled" }] },
-    ]
-    const rows = buildRows([user("msg_1", "hello", 900), assistant("msg_2", 1_000), assistant("msg_3", 1_300)], [
-      { ...record(1, 950, 2), snapshot: 7 },
-      { ...record(2, 1_250, 4), snapshot: 7 },
-    ], new Map([[7, snap]]))
-    expect(kinds(rows)).toEqual([
-      "turn:turn/msg_1",
-      `system:system/${"a".repeat(64)}`,
-      "boundary:boundary/msg_2",
-      "step:step/msg_2",
-      "context:context/2/2",
-      "context:context/2/3",
-      "boundary:boundary/msg_3",
-      "step:step/msg_3",
-    ])
-    expect(rows[4]).toMatchObject({ kind: "context", text: "<system-reminder>cwd</system-reminder>" })
-    expect(rows[5]).toMatchObject({ kind: "context", text: "time sampled" })
-    expect(rows[2]).toMatchObject({ kind: "boundary", snapshot: 7 })
-  })
-
-  test("压缩后的第一条记录从头发起：摘要那条消息也成一行上下文", () => {
-    const before = [{ role: "user", content: "hello" }, { role: "assistant", content: "x" }]
-    const after = [{ role: "user", content: "<compacted-summary>so far</compacted-summary>" }]
-    const compaction = message({ id: "msg_c", type: "compaction", summary: "so far", time: { created: 1_100 } })
-    const rows = buildRows([user("msg_1", "hello", 900), assistant("msg_2", 1_000), compaction, assistant("msg_3", 1_300)], [
-      { ...record(1, 950, 2), snapshot: 7 },
-      { ...record(2, 1_250, 1), snapshot: 9 },
-    ], new Map([[7, before], [9, after]]))
-    expect(kinds(rows).filter((id) => id.includes("context") || id.includes("msg_c"))).toEqual([
-      "event:event/msg_c",
-      "context:context/2/0",
-    ])
-  })
-
-  test("标了 instruction 的消息（中途加载的下级 AGENTS.md）一定成一行上下文，哪怕它带着 id", () => {
-    const snap = [
-      { role: "user", content: [{ type: "text", text: "hello" }], metadata: {} },
-      { role: "user", id: "msg_x", content: [{ type: "text", text: "Instructions from: sub/AGENTS.md" }], metadata: { instruction: {} } },
-    ]
-    const rows = buildRows([user("msg_1", "hello", 900), assistant("msg_2", 1_000), assistant("msg_3", 1_300)], [
-      { ...record(1, 950, 1), snapshot: 7 },
-      { ...record(2, 1_250, 2), snapshot: 7 },
-    ], new Map([[7, snap]]))
-    expect(rows.filter((row) => row.kind === "context").map((row) => row.text)).toEqual(["Instructions from: sub/AGENTS.md"])
-  })
-
-  test("没有快照的旧记录不出上下文行", () => {
-    const rows = buildRows([user("msg_1", "hello", 900), assistant("msg_2", 1_000)], [record(1, 950, 2)])
-    expect(rows.some((row) => row.kind === "context")).toBe(false)
   })
 })
 

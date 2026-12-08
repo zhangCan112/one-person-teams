@@ -18,7 +18,7 @@ import {
   type FollowState,
   type RecordsState,
 } from "./machine"
-import { loadedMessages, tracker } from "./tracker"
+import { loadedMessages } from "./tracker"
 import { buildRows, type Row } from "./rows"
 import { syncRecords } from "./records"
 
@@ -75,8 +75,7 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
   const messages = createMemo(() => loadedMessages(props.session))
   const records = syncRecords(session, () => messages().at(-1)?.id)
   const recordsMissing = () => records.state().status === "missing"
-  const snapshots = useSnapshots(session, () => selectRecords(records.state()))
-  const rows = createMemo(() => buildRows(messages(), selectRecords(records.state()), snapshots()))
+  const rows = createMemo(() => buildRows(messages(), selectRecords(records.state())))
 
   // 折叠状态和选中的行都跟着会话走：存下会话的 key，换了会话就不算数。
   const [view, setView] = createStore<{ fold: Fold; selected: { key: string; id: string } | undefined }>({
@@ -171,51 +170,12 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
           session={session}
           row={selectedRow()}
           recordsMissing={recordsMissing()}
-          snapshots={snapshots}
           onOpenContext={openContext}
           onClose={() => setView("selected", undefined)}
         />
       </div>
     </div>
   )
-}
-
-/**
- * 记录指向的消息快照，按序号取回来。记录变了（新的步骤、换会话）就取还缺的那几份；
- * 取不到的留空，对应的步骤不出上下文行，表照常显示。
- */
-function useSnapshots(session: () => MountedSession, records: () => readonly { snapshot: number | undefined }[]) {
-  const [loaded, setLoaded] = createStore<Record<number, readonly unknown[]>>({})
-  const missing = createMemo(() => [
-    ...new Set(records().flatMap((record) => (record.snapshot !== undefined && !(record.snapshot in loaded) ? [record.snapshot] : []))),
-  ])
-
-  // 同步的是自定义插件 `session-tracker` 的存储：快照只能向它要，不在 Solid 里。
-  createKeyed(
-    () => missing().join(","),
-    (key) => {
-      if (key === "") return
-      const controller = new AbortController()
-      for (const seq of key.split(",").map(Number)) {
-        tracker(session())
-          .snapshot(seq, controller.signal)
-          .then(
-            (value) => {
-              if (!controller.signal.aborted && value) setLoaded(seq, value.messages)
-            },
-            (error: unknown) => {
-              if (!controller.signal.aborted) {
-                setLoaded(seq, [])
-                console.error("[trajectory] snapshot", seq, error)
-              }
-            },
-          )
-      }
-      onCleanup(() => controller.abort())
-    },
-  )
-
-  return createMemo(() => new Map<number, readonly unknown[]>(Object.entries(loaded).map(([seq, list]) => [Number(seq), list])))
 }
 
 /**

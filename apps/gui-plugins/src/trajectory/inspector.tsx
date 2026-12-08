@@ -244,8 +244,6 @@ export default function Inspector(props: {
   session: () => MountedSession
   row: Row | undefined
   recordsMissing: boolean
-  /** 记录指向的消息快照，上下文行按它取全文。 */
-  snapshots: () => ReadonlyMap<number, readonly unknown[]>
   onOpenContext: (messageID: string) => void
   onClose: () => void
 }) {
@@ -259,12 +257,6 @@ export default function Inspector(props: {
     const id = props.session().id
     if (!row || !("messageID" in row) || !row.messageID || !id) return undefined
     return data().session.message.get(id, row.messageID)
-  })
-  /** 上下文行的全文：它在快照里的那一条。 */
-  const contextMessage = createMemo(() => {
-    const row = props.row
-    if (!row || row.kind !== "context") return undefined
-    return props.snapshots().get(row.snapshot)?.[row.index]
   })
   const assistant = createMemo(() => {
     const value = message()
@@ -319,23 +311,13 @@ export default function Inspector(props: {
             <Show when={toolView()} keyed>
               {(value) => <ToolDetails row={value.row} tool={value.tool} />}
             </Show>
-            <Show when={row.kind === "event" || row.kind === "system" || row.kind === "context"}>
+            <Show when={row.kind === "event" || row.kind === "system"}>
               <Section title={ctx.t("inspector.overview")}>
                 <Field label={ctx.t("inspector.field.time")} value={fmt().time(row.created)} />
               </Section>
             </Show>
             <Show when={props.row?.kind === "system" ? props.row : undefined} keyed>
               {(row) => <SystemDetails session={props.session} hash={row.hash} />}
-            </Show>
-            <Show when={contextMessage()} keyed>
-              {(value) => (
-                <Section title={ctx.t("inspector.context")}>
-                  <JsonBlock value={value} name={`context-${row.kind === "context" ? row.index : 0}.json`} />
-                </Section>
-              )}
-            </Show>
-            <Show when={row.kind === "context" && contextMessage() === undefined}>
-              <div class="text-12-regular text-text-weak">{ctx.t("tracker.loading")}</div>
             </Show>
             <Show when={request()} keyed>
               {(value) => <RequestSection session={props.session} request={value} />}

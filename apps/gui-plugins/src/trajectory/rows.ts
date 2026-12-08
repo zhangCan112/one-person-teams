@@ -10,16 +10,9 @@ export type RequestRecord = {
   /** 用的哪个头部版本，`head` 方法用它取全文。 */
   readonly head: string
   readonly messages: { readonly count: number; readonly hash: string; readonly bytes: number }
-  /** 这次的消息在哪份快照里（插件的 `messages` 方法用它取）；插件没记或旧记录没有就是 undefined。 */
-  readonly snapshot: number | undefined
 }
 
-/** 一份消息快照（`rpc.call` 的 `messages` 的返回）：某个会话某一刻发出的全部消息。 */
-export type MessageSnapshot = {
-  readonly count: number
-  readonly hash: string
-  readonly messages: readonly unknown[]
-}
+/** 一段发出去的内容里的文字（工具结果用）。形状不确定（字符串、`content` 字符串、`content` 片段数组），都认。 */
 
 /** 一份请求头部（`rpc.call` 的 `head` 的返回）。 */
 export type RequestHead = {
@@ -58,7 +51,6 @@ export type Row =
       readonly messages: number | undefined
       /** 这次的请求头部是哪一份；插件没记就是 undefined。 */
       readonly head: string | undefined
-      readonly snapshot: number | undefined
     }
   | {
       /** 系统提示词行：请求头部和上一步不一样时出一行，点开看全文。 */
@@ -68,16 +60,6 @@ export type Row =
       readonly created: number
       /** 是这张表里第一次出现的系统提示词，还是后来变过的。 */
       readonly first: boolean
-    }
-  | {
-      /** 上下文行：这一步比上一步多发出的一条消息，多半是注入的内容。 */
-      readonly kind: "context"
-      readonly id: string
-      /** 在快照里的序号，检查器按它取全文。 */
-      readonly index: number
-      readonly snapshot: number
-      readonly created: number
-      readonly text: string
     }
   | {
       readonly kind: "step"
@@ -175,54 +157,22 @@ export function messageText(message: unknown): string {
   return ""
 }
 
-function messageRole(message: unknown): string {
-  return typeof message === "object" && message !== null && typeof (message as { role?: unknown }).role === "string"
-    ? (message as { role: string }).role
-    : ""
-}
-
-/** 这条消息是不是中途注入的说明（官方给它标 `metadata.instruction`，比如读到了下级的 AGENTS.md）。 */
-function isInstruction(message: unknown): boolean {
-  if (typeof message !== "object" || message === null) return false
-  const metadata = (message as { metadata?: { instruction?: unknown } }).metadata
-  return metadata !== null && typeof metadata === "object" && metadata.instruction !== undefined
-}
-
-function contextRow(request: RequestRecord, index: number, text: string): Row {
-  if (request.snapshot === undefined) throw new Error("上下文行的记录必须带快照序号")
-  return {
-    kind: "context",
-    id: `context/${request.seq}/${index}`,
-    index,
-    snapshot: request.snapshot,
-    created: request.created,
-    text,
-  }
-}
-
 /**
  * 会话消息加请求记录 → 轨迹表的行，按时间先后排。
  *
  * - 一条用户消息开一个轮次，前面插一行 `turn`。
  * - 一条助手消息是一个步骤：先一行 `boundary`（请求分隔），再一行 `step`（助手消息），
  *   然后它里面的每个工具片段单独成一行。
+ * - 请求头部变了，那一步前面先出一行 `system`。
  * - 请求记录对到步骤：每条记录归给创建时间不晚于它的下一条还没认领的助手消息。
  *   对不上的（压缩、起标题的请求，或者助手消息还没出来）变成一行 `request`。
  */
-export function buildRows(
-  messages: readonly SessionMessageInfo[],
-  records: readonly RequestRecord[],
-  snapshots: ReadonlyMap<number, readonly unknown[]> = new Map(),
-): Row[] {
+export function buildRows(messages: readonly SessionMessageInfo[], records: readonly RequestRecord[]): Row[] {
   const rows: Row[] = []
   const pending = [...records].sort((a, b) => a.created - b.created || a.seq - b.seq)
-  const userTexts = new Set(messages.flatMap((message) => (message.type === "user" ? [preview(message.text)] : [])))
   let claimed = 0
   let turn = 0
   let lastHead: string | undefined
-  let lastRecord: RequestRecord | undefined
-  /** 到 `time` 为止有没有压缩过。 */
-  const compacted = (time: number) => messages.some((message) => message.type === "compaction" && message.time.created <= time)
 
   // 比最早一条已加载消息还早的请求对不到任何一步（更早的消息还没加载）。两条以上合成一行，免得一排"其他请求"。
   const firstCreated = messages[0]?.time.created
@@ -311,30 +261,6 @@ export function buildRows(
           })
           lastHead = request.head
         }
-        // 同一份快照里接着上一步：多出来的几条就是这一步新收到的。中间压缩过：列表重写了，从头都算新的。
-        const from =
-          request.snapshot === undefined
-            ? undefined
-            : lastRecord?.snapshot === request.snapshot
-              ? lastRecord.messages.count
-              : lastRecord && !compacted(request.created)
-                ? request.messages.count
-                : 0
-        const list = request.snapshot === undefined ? undefined : snapshots.get(request.snapshot)
-        if (from !== undefined && list && request.snapshot !== undefined) {
-          list.slice(from, request.messages.count).forEach((item, offset) => {
-            const role = messageRole(item)
-            const text = preview(messageText(item))
-            // 标了 instruction 的是中途注入的说明（下级 AGENTS.md），一定列出。
-            if (isInstruction(item)) {
-              rows.push(contextRow(request, from + offset, text))
-              return
-            }
-            if (role === "assistant" || role === "tool" || (role === "user" && userTexts.has(text))) return
-            rows.push(contextRow(request, from + offset, text))
-          })
-        }
-        lastRecord = request
       }
 
       rows.push({
@@ -345,7 +271,6 @@ export function buildRows(
         created: request?.created ?? created,
         messages: request?.messages.count,
         head: request?.head,
-        snapshot: request?.snapshot,
       })
 
       rows.push({
