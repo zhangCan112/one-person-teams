@@ -33,13 +33,13 @@ function fakeStorage(): { storage: Storage; readonly map: Map<string, unknown>; 
 }
 
 /** 一次钩子事件。`system` 不同就是不同的头部。 */
-function event(sessionID: string, system: string): ContextEvent {
+function event(sessionID: string, system: string, messages: unknown = [{ role: "user", content: "hi" }]): ContextEvent {
   return {
     sessionID,
     agent: "build",
     model: { providerID: "p", id: "m" },
     system,
-    messages: [{ role: "user", content: "hi" }],
+    messages,
     tools: { read: {} },
     options: {},
   }
@@ -49,9 +49,14 @@ function setup(keepPerSession: number) {
   const fake = fakeStorage()
   const warnings: string[] = []
   const recorder = new Recorder({ storage: fake.storage, keepPerSession, log: { warn: (message) => void warnings.push(message) } })
-  const record = (sessionID: string, system: string, created: number) => recorder.record(fromContext(event(sessionID, system), created))
+  const record = (sessionID: string, system: string, created: number, messages?: unknown) =>
+    recorder.record(fromContext(event(sessionID, system, messages), created))
   return { ...fake, warnings, recorder, record }
 }
+
+const snapshots = (map: Map<string, unknown>) => [...map.keys()].filter((key) => key.startsWith("messages/")).sort()
+const a = { role: "user", content: "a" }
+const b = { role: "assistant", content: "b" }
 
 const heads = (map: Map<string, unknown>) => [...map.keys()].filter((key) => key.startsWith("head/")).sort()
 
@@ -140,5 +145,63 @@ describe("Recorder", () => {
     const { recorder } = setup(10)
     expect(await recorder.head("nonsense")).toBeUndefined()
     expect(await recorder.head("a".repeat(64))).toBeUndefined()
+  })
+})
+
+describe("Recorder 的消息快照", () => {
+  test("消息只增不减时覆盖同一份，每条记录都指向它", async () => {
+    const { map, recorder, record } = setup(10)
+    await record("ses_1", "A", 1, [a])
+    await record("ses_1", "A", 2, [a, b])
+    const listed = await recorder.list("ses_1")
+    expect(listed.map((item) => item.snapshot)).toEqual([1, 1])
+    expect(snapshots(map)).toHaveLength(1)
+    expect(await recorder.messages("ses_1", 1)).toMatchObject({ count: 2, messages: [a, b] })
+  })
+
+  test("压缩后消息列表被重写，另存一份，旧的原样留着", async () => {
+    const { map, recorder, record } = setup(10)
+    await record("ses_1", "A", 1, [a])
+    await record("ses_1", "A", 2, [a, b])
+    await record("ses_1", "A", 3, [{ role: "user", content: "summary" }])
+    expect((await recorder.list("ses_1")).map((item) => item.snapshot)).toEqual([1, 1, 3])
+    expect(snapshots(map)).toHaveLength(2)
+    expect(await recorder.messages("ses_1", 1)).toMatchObject({ count: 2, messages: [a, b] })
+    expect(await recorder.messages("ses_1", 3)).toMatchObject({ count: 1, messages: [{ role: "user", content: "summary" }] })
+  })
+
+  test("前几条内容变了也算重写，哪怕条数没少", async () => {
+    const { recorder, record } = setup(10)
+    await record("ses_1", "A", 1, [a, b])
+    await record("ses_1", "A", 2, [b, b, a])
+    expect((await recorder.list("ses_1")).map((item) => item.snapshot)).toEqual([1, 2])
+  })
+
+  test("插件重启后接着用上一份快照，不另起一份", async () => {
+    const first = setup(10)
+    await first.record("ses_1", "A", 1, [a])
+    await first.record("ses_1", "A", 2, [a, b])
+    const again = new Recorder({ storage: first.storage, keepPerSession: 10, log: { warn: () => void 0 } })
+    await again.record(fromContext(event("ses_1", "A", [a, b, a]), 3))
+    expect((await again.list("ses_1")).map((item) => item.snapshot)).toEqual([1, 1, 1])
+    expect(snapshots(first.map)).toHaveLength(1)
+  })
+
+  test("快照没有任何记录引用时删掉", async () => {
+    const { map, record } = setup(2)
+    await record("ses_1", "A", 1, [a])
+    await record("ses_1", "A", 2, [{ role: "user", content: "summary" }])
+    await record("ses_1", "A", 3, [{ role: "user", content: "summary" }, b])
+    expect(snapshots(map)).toEqual(["messages/ses_1/000000000002"])
+  })
+
+  test("别的会话的快照互不可见；序号不是整数或没有这份时返回 undefined", async () => {
+    const { recorder, record } = setup(10)
+    await record("ses_1", "A", 1, [a])
+    await record("ses_2", "A", 2, [a])
+    expect((await recorder.list("ses_2"))[0]?.snapshot).toBe(2)
+    expect(await recorder.messages("ses_2", 1)).toBeUndefined()
+    expect(await recorder.messages("ses_1", 1.5)).toBeUndefined()
+    expect(await recorder.messages("ses_1", 999)).toBeUndefined()
   })
 })

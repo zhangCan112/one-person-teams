@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { fromContext, toJson, type ContextEvent } from "./capture"
+import { fromContext, isExtension, toJson, type ContextEvent } from "./capture"
 
 const base = {
   sessionID: "ses_1",
@@ -76,5 +76,37 @@ describe("fromContext", () => {
 
   test("消息不是数组时条数记 0，不抛错", () => {
     expect(fromContext(event({ messages: undefined }), 1).request.messages.count).toBe(0)
+  })
+
+  test("消息正文单独给出，是可存储的 JSON", () => {
+    const { messages } = fromContext(event({ messages: [a, { role: "assistant", content: "secret body" }] }), 1)
+    expect(messages).toEqual([a, { role: "assistant", content: "secret body" }])
+  })
+})
+
+const a = { role: "user", content: "a" }
+const b = { role: "assistant", content: "b" }
+
+describe("isExtension", () => {
+  const capture = (messages: unknown) => fromContext(event({ messages }), 1)
+
+  test("新消息以旧消息开头就是延续", () => {
+    const previous = capture([a])
+    expect(isExtension({ ...previous.request.messages, messages: previous.messages }, capture([a, b]).messages)).toBe(true)
+    expect(isExtension({ ...previous.request.messages, messages: previous.messages }, capture([a]).messages)).toBe(true)
+  })
+
+  test("旧消息被改写、删掉或顺序变了就不是延续", () => {
+    const previous = capture([a, b])
+    const old = { ...previous.request.messages, messages: previous.messages }
+    expect(isExtension(old, capture([b, a]).messages)).toBe(false)
+    expect(isExtension(old, capture([{ role: "user", content: "summary" }]).messages)).toBe(false)
+    expect(isExtension(old, capture([a, { role: "user", content: "rewritten" }, a]).messages)).toBe(false)
+  })
+
+  test("旧快照的内容和它记的哈希对不上时不认，宁可另存一份", () => {
+    const previous = capture([a])
+    const tampered = { count: 1, hash: "0".repeat(64), messages: previous.messages }
+    expect(isExtension(tampered, capture([a, b]).messages)).toBe(false)
   })
 })
