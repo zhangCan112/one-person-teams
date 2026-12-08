@@ -54,6 +54,16 @@ const TAG_CLASS: Record<Tag, string> = {
   other: "bg-zinc-500/10 text-zinc-600",
 }
 
+/** 每种上下文行的文案键。 */
+const CONTEXT_KEY = {
+  instruction: "row.context.instruction",
+  background: "row.context.background",
+  subagent: "row.context.subagent",
+  notice: "row.context.notice",
+  automation: "row.context.automation",
+  other: "row.context.other",
+} as const
+
 /** 每种标签的文案键。 */
 const TAG_KEY: Record<Tag, string> = {
   user: "row.tag.user",
@@ -379,6 +389,41 @@ function TrajectoryRow(props: {
       )
     }
     if (row.kind === "system") return <>{ctx.t(row.first ? "row.system.first" : "row.system.changed")}</>
+    if (row.kind === "context") {
+      // 标签后面先写是什么（路径、智能体名、变了的来源），再跟内容。
+      const head = row.detail ? `${ctx.t(CONTEXT_KEY[row.source])} · ${row.detail}` : ctx.t(CONTEXT_KEY[row.source])
+      return (
+        <>
+          <span class="text-text-strong">{head}</span>
+          <Show when={row.text && row.text !== row.detail}>
+            <span class="text-text-weak"> · {row.text}</span>
+          </Show>
+        </>
+      )
+    }
+    if (row.kind === "turn") {
+      return (
+        <>
+          {row.text}
+          <Show when={row.skills.length > 0}>
+            <span class="text-text-weak">
+              {" · "}
+              <For each={row.skills}>
+                {(skill) => (
+                  <>
+                    {ctx.t("row.turn.skill", { name: skill.name, count: skill.chars })}
+                    <span class="px-1">·</span>
+                  </>
+                )}
+              </For>
+            </span>
+          </Show>
+          <Show when={row.files > 0}>
+            <span class="text-text-weak"> · {ctx.plural("row.turn.files", row.files)}</span>
+          </Show>
+        </>
+      )
+    }
     if (row.kind === "boundary") {
       return (
         <span class="text-text-weak">

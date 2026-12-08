@@ -37,6 +37,10 @@ export type Row =
       readonly created: number
       readonly text: string
       readonly messageID: string
+      /** 这条消息附带的技能，正文很长，只记名字和字数。 */
+      readonly skills: readonly { readonly name: string; readonly chars: number }[]
+      /** 附带的文件数（图片、文档）。 */
+      readonly files: number
     }
   | {
       /** 请求分隔行：一步从这里开始，下面是助手消息行和工具调用行。点它等于点那一步。 */
@@ -60,6 +64,21 @@ export type Row =
       readonly created: number
       /** 是这张表里第一次出现的系统提示词，还是后来变过的。 */
       readonly first: boolean
+    }
+  | {
+      /**
+       * 上下文行：不是用户打的、却进了模型消息列表的东西。官方 OpenCode 里这些都是会话消息：
+       * 中途加载的下级 AGENTS.md、后台任务和子智能体的结果、提示词来源变化的通知、自动唤醒。
+       */
+      readonly kind: "context"
+      readonly id: string
+      readonly messageID: string
+      readonly created: number
+      /** 是哪一种，决定标签后面写什么。 */
+      readonly source: ContextSource
+      /** 来源的细节：路径、智能体名、唤醒名、变了的提示词来源；没有就为空。 */
+      readonly detail: string
+      readonly text: string
     }
   | {
       readonly kind: "step"
@@ -157,6 +176,37 @@ export function messageText(message: unknown): string {
   return ""
 }
 
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+}
+
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : ""
+}
+
+export type ContextSource = "instruction" | "background" | "subagent" | "notice" | "automation" | "other"
+
+/**
+ * 一条上下文消息是哪一种、细节是什么。官方没有统一的类型字段，靠 `metadata` 里的标记认：
+ * `instruction.paths`（下级 AGENTS.md）、`source`（后台任务、子智能体）、`notice` 加 `instructionSources`
+ * （提示词来源变了）。都认不出时用官方给的 `description`。
+ */
+function contextSource(
+  metadata: Record<string, unknown> | undefined,
+  description: string | undefined,
+): { source: ContextSource; detail: string } {
+  const paths = recordOf(metadata?.instruction)?.paths
+  if (Array.isArray(paths)) return { source: "instruction", detail: paths.map(textOf).filter(Boolean).join(", ") }
+  const origin = textOf(metadata?.source)
+  if (origin === "shell") return { source: "background", detail: "" }
+  if (origin === "subagent") return { source: "subagent", detail: textOf(metadata?.agent) }
+  const sources = metadata?.instructionSources
+  if (textOf(metadata?.notice) === "instructions" && Array.isArray(sources)) {
+    return { source: "notice", detail: sources.map(textOf).filter(Boolean).join(", ") }
+  }
+  return { source: "other", detail: description ?? "" }
+}
+
 /**
  * 会话消息加请求记录 → 轨迹表的行，按时间先后排。
  *
@@ -217,6 +267,20 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
     }
 
     if (message.type === "user") {
+      // 自动唤醒（定时任务）是系统替用户发的，不算一轮。
+      const automation = recordOf(recordOf(message.metadata)?.automation)
+      if (automation) {
+        rows.push({
+          kind: "context",
+          id: `context/${message.id}`,
+          messageID: message.id,
+          created,
+          source: "automation",
+          detail: textOf(automation.name),
+          text: preview(message.text),
+        })
+        continue
+      }
       turn++
       rows.push({
         kind: "turn",
@@ -225,6 +289,8 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
         created,
         text: preview(message.text),
         messageID: message.id,
+        skills: (message.skills ?? []).map((skill) => ({ name: skill.name, chars: skill.text.length })),
+        files: message.files?.length ?? 0,
       })
       continue
     }
@@ -310,6 +376,21 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
           error: state.status === "error" ? errorText(state.error) : undefined,
         })
       }
+      continue
+    }
+
+    if (message.type === "synthetic" || message.type === "system") {
+      const metadata = recordOf(message.metadata)
+      const source = contextSource(metadata, message.description)
+      rows.push({
+        kind: "context",
+        id: `context/${message.id}`,
+        messageID: message.id,
+        created,
+        source: source.source,
+        detail: source.detail,
+        text: preview(message.text || message.description),
+      })
       continue
     }
 

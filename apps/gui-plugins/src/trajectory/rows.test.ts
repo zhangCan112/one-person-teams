@@ -190,6 +190,72 @@ describe("buildRows", () => {
     expect(systems).toEqual([`system/${first.head}@1`, `system/${second.head}@5`])
     expect(rows[1]).toMatchObject({ kind: "system", created: 950 })
   })
+
+  const synthetic = (id: string, text: string, extra: Message, created = 1_100) =>
+    message({ id, type: "synthetic", text, time: { created }, ...extra })
+
+  test("下级 AGENTS.md 的合成消息是一行上下文，写明路径，不再另出事件行", () => {
+    const rows = buildRows(
+      [user("msg_1", "hi", 1_000), synthetic("msg_2", "Instructions from: apps/x/AGENTS.md…", { metadata: { instruction: { paths: ["apps/x/AGENTS.md"] } } }), assistant("msg_3", 1_200)],
+      [],
+    )
+    expect(kinds(rows)).toEqual(["turn:turn/msg_1", "boundary:boundary/msg_3", "step:step/msg_3"].toSpliced(1, 0, "context:context/msg_2"))
+    expect(rows[1]).toMatchObject({
+      kind: "context",
+      messageID: "msg_2",
+      source: "instruction",
+      detail: "apps/x/AGENTS.md",
+      text: "Instructions from: apps/x/AGENTS.md…",
+    })
+  })
+
+  test("后台任务和子智能体的结果各标明来源", () => {
+    const rows = buildRows(
+      [
+        synthetic("msg_1", "<background-result kind=\"shell\">done</background-result>", { metadata: { source: "shell" } }),
+        synthetic("msg_2", "<background-result kind=\"subagent\">report</background-result>", { metadata: { source: "subagent", agent: "general" } }),
+        synthetic("msg_3", "moved to background", {}),
+      ],
+      [],
+    )
+    expect(rows.map((row) => (row.kind === "context" ? [row.source, row.detail] : row.kind))).toEqual([
+      ["background", ""],
+      ["subagent", "general"],
+      ["other", ""],
+    ])
+  })
+
+  test("系统消息写明哪些提示词来源变了；自动唤醒是上下文行，不开轮次", () => {
+    const rows = buildRows(
+      [
+        user("msg_1", "hi", 1_000),
+        message({ id: "msg_2", type: "system", text: "Today's date changed", description: "日期变了", time: { created: 1_050 }, metadata: { notice: "instructions", instructionSources: ["core/date"] } }),
+        message({ id: "msg_3", type: "user", text: "【额度唤醒】…", time: { created: 1_100 }, metadata: { automation: { name: "额度唤醒", run: 3 } } }),
+        assistant("msg_4", 1_200),
+      ],
+      [],
+    )
+    expect(rows.map((row) => row.kind)).toEqual(["turn", "context", "context", "boundary", "step"])
+    expect(rows[1]).toMatchObject({ source: "notice", detail: "core/date" })
+    expect(rows[2]).toMatchObject({ source: "automation", detail: "额度唤醒" })
+  })
+
+  test("用户消息带的技能和附件记在轮次行上", () => {
+    const rows = buildRows(
+      [
+        message({
+          id: "msg_1",
+          type: "user",
+          text: "do it",
+          time: { created: 1_000 },
+          skills: [{ name: "tdd", description: "d", text: "x".repeat(50) }],
+          files: [{ id: "f1", name: "a.png", mime: "image/png", source: { type: "file", path: "a.png" } }, { id: "f2", name: "b.png", mime: "image/png", source: { type: "file", path: "b.png" } }],
+        }),
+      ],
+      [],
+    )
+    expect(rows[0]).toMatchObject({ kind: "turn", skills: [{ name: "tdd", chars: 50 }], files: 2 })
+  })
 })
 
 describe("headSummary", () => {
