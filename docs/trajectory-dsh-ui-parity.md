@@ -7,6 +7,13 @@ date: 2026-12-08
 
 目标：轨迹页的界面尽量和 DSH（DeepSeek Harness）的「轨迹」页一致。功能数据来源不变，只改界面结构与外观。本文是实现的依据和验收标准。
 
+> **修订（2026-12-09，提交 `91c4024`）**：轨迹页改读官方上下文接口 `experimental.session.contextUsage` 之后，下面几处被取代；正文里对应的句子已就地改正，任务拆分保留当时的记录。
+>
+> - 请求数据不再来自自定义插件的请求记录。一个请求就是一个步骤（助手消息），步骤行带 `requestNumber` 和 `attempt`；没有「只有请求、没有记录」的零高度行，`TrackedRequest`、`RequestRecord`、`records.ts`、`tracker.ts` 都已删除。
+> - 请求的「选项」页不再列请求头部的 `options`，改为官方接口当前给出的模型（带变体）、提示词来源、上下文窗口、当前占用、压缩阈值和输出预留。
+> - 系统提示词行是官方接口当前给出的那一份，检查器的页签是「概述／系统提示词／工具」；工具行的 Schema 按工具名从这里取。
+> - 重试一栏写「第 N 次尝试」（`retry.attempt`），官方数据没有上限。
+
 依据的版本：本机正在运行的 DSH 前端包 `@deepseek-ai/dsh-client-ui-trajectory` 0.2.2-rc.5（用户实际看到的那一份，源码在 `C:\Users\user\AppData\Local\npm-cache\_npx\1e7f6d9597241db0\node_modules\@deepseek-ai\dsh-client-ui-trajectory\src\client\`，下称「DSH 源码」）。结论全部来自读它的样式表和组件，没有截图；拿不准的以源码为准。
 
 ## 一、DSH 的界面事实
@@ -85,25 +92,21 @@ date: 2026-12-08
 
 | 文件 | 职责 |
 | --- | --- |
-| `rows.ts` | 纯逻辑：消息和请求记录 → 行（见下面的数据模型变更） |
+| `rows.ts` | 纯逻辑：会话消息 → 行（见下面的数据模型变更） |
 | `machine.ts` | 纯逻辑：折叠、可见行（含摘要行）、轮次分区 |
 | `ledger.tsx`、`ledger.css` | 账本：一行的画法（事件列、内容列）、种类标签、轮次标签、请求圆点 |
 | `toolbar.tsx` | 工具栏 |
 | `timeline.ts`、`overview.tsx` | 时间概览条：`timeline.ts` 纯逻辑（行 → 泳道条），`overview.tsx` 画出来 |
 | `inspector.tsx` | 检查器：头、页签、各页内容 |
-| `tab.tsx` | 组装：工具栏、概览条、账本与检查器的分栏；虚拟列表、滚动记忆、搜索接线 |
+| `prompt.ts` | 纯逻辑：官方上下文接口返回值的解码、会话核对、重读依据（修订时新增） |
+| `tab.tsx` | 组装：工具栏、概览条、账本与检查器的分栏；虚拟列表、滚动记忆、搜索接线；官方上下文接口的读取 |
 | `renderer.tsx` | 注册样式（`ctx.add(Style, css)`） |
 
 ### 数据模型变更（`rows.ts`）
 
-- 删除 `boundary` 行。步骤行加两个字段：`step`（本轮第几步，从 1 起）和 `request` 里的请求号。
-- `RequestRecord` 不改（它是对插件返回值的校验结果）。步骤行和事件行上原来的 `request` 字段改成 `TrackedRequest | undefined`：
-  ```ts
-  export type TrackedRequest = RequestRecord & {
-    /** 会话内按时间排的第几个请求，从 1 起。 */
-    readonly number: number
-  }
-  ```
+- 删除 `boundary` 行。步骤行加两个字段：`step`（本轮第几步，从 1 起）和 `requestNumber`（会话里按时间排的第几次请求）。
+- 一个请求就是一个步骤，没有单独的请求记录。步骤行另有 `attempt`：重试之后仍然失败的那一次是第几次尝试（官方消息的 `retry.attempt`），其余步骤没有这个数。
+- 有步骤时最前面加一行系统提示词（`kind: "system"`），代表官方接口当前给出的系统提示词和工具定义。
 - 新增摘要行：
   ```ts
   | {
@@ -126,7 +129,7 @@ date: 2026-12-08
 - `visibleRows`：一轮折起来时，轮次行后面跟一条摘要行；一步的调用折起来时，步骤行后面跟一条摘要行。
 - 新增 `turnSections(rows)`：给每一行标出它属于第几轮（`number | null`，`null` 是「轮次之间」）以及它是不是这一轮的第一行。
 - `leadingTurnNeedsParent`：摘要行不算。
-- 请求号的分配放在 `buildRows`：按时间排序后的全部请求记录依次编号。
+- 请求号的分配放在 `buildRows`：每个步骤（助手消息）依次编号，从 1 起。
 
 ### 配色映射
 
@@ -164,8 +167,10 @@ export function LedgerRow(props: {
   searchHit: boolean
   searchActive: boolean
   onSelect: (row: Row) => void
-  onRequest: (request: TrackedRequest) => void
+  onRequest: (row: Row) => void   // 步骤行：一个步骤就是一个请求
   onToggleTurn: (turnID: string) => void
+  onToggleCalls: (stepID: string) => void
+  recordsInTurn: (turnID: string) => number
 }): JSX.Element
 
 // toolbar.tsx
@@ -206,7 +211,7 @@ export function Overview(props: {
 
 ### 检查器
 
-选中分两种：记录（行）和请求（圆点）。`tab.tsx` 的 `view.selected` 存 `{ key, id }`，请求用 `id: "request/<seq>"`。
+选中分两种：记录（行）和请求（圆点）。`tab.tsx` 的 `view.selected` 存 `{ key, selection }`，记录是 `{ kind: "row", id }`，请求是 `{ kind: "request", id }`（`id` 是那个步骤行的 id）。
 
 页签内容：
 
@@ -214,10 +219,10 @@ export function Overview(props: {
 - 预览：Markdown 渲染（`@opt-harness/session-ui/markdown`）；思考内容也在这里，用紧凑样式。
 - 原始内容：消息的内容片段逐块列出（文字、思考、工具调用、附件），字符串原样、其余 JSON。
 - 来源：上下文行的来源信息（路径、后台任务、子智能体、变了的提示词来源）和原始消息 JSON，加「在「上下文」中查看」按钮。
-- 参数／结果：工具的输入、输出（`JsonBlock`）。Schema：从请求头部的 `tools` 里按工具名取（`useHead`），没有就写「Schema 不可用」。
+- 参数／结果：工具的输入、输出（`JsonBlock`）。Schema：按工具名从官方上下文接口给的工具定义里取（`prompt.ts` 的 `toolDefinition`），没有就写「Schema 不可用」。
 - 计时：助手用上面五个数；工具列创建、开始、结束三个时刻和时长。
-- 请求：概述（状态、模型、错误、重试、结果链接）、选项（请求头部的 `options`）、用量（本次请求、会话累计；会话累计下面附「每步用量表」）、计时。
-- 系统提示词行：按来源折叠列出全文（沿用现有的 `SystemDetails`）。
+- 请求：概述（状态、提供方、模型、错误、重试、结果链接，都取自那条助手消息）、选项（官方接口当前给出的模型、提示词来源、上下文窗口、当前占用、压缩阈值、输出预留）、用量（本次请求、会话累计；会话累计下面附「每步用量表」）、计时。
+- 系统提示词行：概述（说明这是服务端按当前配置生成的、当前模型、来源、每段一行）、系统提示词（每段一个折叠块，展开是全文）、工具（每个工具一个折叠块，展开是描述和参数定义）。
 - 压缩行：概述、原始输出。
 
 ## 四、任务拆分
@@ -236,7 +241,7 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 
 ### 文案键（T2 一次加齐）
 
-已有的键不动（`turn.title`、`row.gutter.between`、`row.request`、`search.*`、`inspector.*`、`usage.*` 等）。下面是新增的键和中文值；英文和繁体各照同一个意思写，取自 DSH 的条目英文也照 DSH 的 `en`。键名沿用 DSH 的命名，方便以后对照。
+已有的键不动（`turn.title`、`row.gutter.between`、`search.*`、`inspector.*`、`usage.*` 等）。下面是新增的键和中文值；英文和繁体各照同一个意思写，取自 DSH 的条目英文也照 DSH 的 `en`。键名沿用 DSH 的命名，方便以后对照。修订时改动的键一并写在表里。
 
 | 键 | 中文 |
 | --- | --- |
@@ -261,7 +266,7 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 | `kind.event` | 事件 |
 | `group.step` | 第 {step} 步 |
 | `request.label` | 请求 #{request} |
-| `request.retryProgress` | {retry}/{maximum} |
+| `request.attempt` | 第 {attempt} 次尝试 |
 | `tab.summary` | 概述 |
 | `tab.preview` | 预览 |
 | `tab.raw` | 原始内容 |
@@ -273,6 +278,21 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 | `tab.options` | 选项 |
 | `tab.usage` | 用量 |
 | `tab.rawOutput` | 原始输出 |
+| `tab.systemPrompt` | 系统提示词 |
+| `tab.tools` | 工具 |
+| `prompt.loading` | 正在读取系统提示词 |
+| `prompt.failed` | 读取系统提示词失败 |
+| `system.current` | 这份系统提示词由服务端按当前配置生成，不是早先的步骤当时收到的那份。 |
+| `system.empty` | 服务端没有给出这个会话的系统提示词 |
+| `tools.empty` | 服务端没有给出这个会话的工具定义 |
+| `options.source` | 提示词来源 |
+| `options.source.live` | 本会话实测 |
+| `options.source.estimated` | 估算 |
+| `options.window` | 上下文窗口 |
+| `options.window.unknown` | 服务端没有报告窗口上限 |
+| `options.measured` | 当前占用 |
+| `options.compactionTrigger` | 压缩阈值 |
+| `options.reserve` | 为回复预留 |
 | `timing.started` | 开始时间 |
 | `timing.totalDuration` | 总时长 |
 | `timing.ttft` | 首 token 延迟 |

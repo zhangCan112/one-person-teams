@@ -9,6 +9,7 @@
   - 纯文本：`https://raw.githubusercontent.com/anomalyco/opencode/dev/packages/app/src/<路径>`
 - **依赖版本**：`@opencode/client`、`protocol`、`schema`、`plugin` 等固定在根 `package.json` 的 `catalog`（当前 2.4.6）。本机实际运行的托管服务版本以 `opencode --version` 和 `/api/info` 为准；不一致时界面会提示。
 - **版本差异记录**：`docs/upstream-2.4.6-review.md` 是上一轮 2.4.5 → 2.4.6 的检查记录，升级时按同样方法再做一份。
+- **升级依赖后在哪验证**：在升级之后启动的开发服务器或新构建的产物上。升级前就开着的开发服务器进程继续提供它内存里旧的依赖预构建：新接口在类型里存在，运行时却报 `… is not a function`。类型检查通过说明不了这一层。
 
 ## 看官方怎么实现
 

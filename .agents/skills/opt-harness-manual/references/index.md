@@ -59,7 +59,7 @@
 | 语音、voice、通话、麦克风、语音助手 | [voice](features/voice.md) |
 | 标签页、tab、侧栏、sidebar、命令面板、Command palette、快捷键提示、通知、toast、移动端抽屉、深链 | [shell](features/shell.md) |
 | 插件、plugin、GUI 插件、内置插件、插件开关、插件桥接、terminal、文件面板、会话详情、/btw、goal、sources、debug、Office、updater | [plugins](features/plugins.md) |
-| 轨迹、trajectory、请求头部、step、上下文查看 | [trajectory](features/trajectory.md) |
+| 轨迹、trajectory、请求、请求圆点、系统提示词、工具定义、step | [trajectory](features/trajectory.md) |
 | 上下文、Context、上下文占用、token 统计、context usage、导出会话 | [context-panel](features/context-panel.md) |
 | 数据层、API 客户端、事件流、event stream、同步、缓存、持久化、localStorage、schema | [runtime](features/runtime.md) |
 | 多语言、i18n、翻译、语言、locale、文案 | [localization](features/localization.md) |

@@ -54,7 +54,6 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 
 自定义插件（`plugins/`）：
 
-- `plugins/session-tracker/` — 用官方 `ctx.session.hook("context")` 记录发给模型的请求头部，供轨迹页签读取；只记缺失部分，不修改请求。它是 harness 自带的服务端插件：启动时由 `scripts/bundled-plugins.ts` 自动装进全局插件目录并保持最新，对所有项目的会话生效
 - `plugins/glm-quota-wakeup/` — 智谱额度耗尽后按重置时间创建自动化任务唤醒会话；判定逻辑在 `failure.ts`、`plan.ts`
 
 ## 数据
@@ -62,7 +61,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - 第三方 GUI 插件清单与代码包来自托管服务公开接口：`GET /api/plugin`、`GET /api/plugin/gui?id=…`；`plugin.updated` 事件触发重新拉取和求值
 - 内置插件用 `ctx` 注册贡献，数据通过 `ctx.sessions`、`ctx.layout`、`ctx.storage`、各 contract 读取；没有模块级状态
 - 插件存储键有命名空间：窗口 `plugin.<id>.<key>`，主进程 `plugin.<id>`；迁移用 `from` / `legacy`，不丢用户数据
-- 自定义插件跑在托管服务侧，存储和会话接口由官方 SDK 提供，都装在全局插件目录才生效。`plugins/session-tracker` 是 harness 自带的：`bun dev` 和 `bun run host` 启动时 `scripts/bundled-plugins.ts` 比对源码指纹，变了才用 `plugins/session-tracker/scripts/sync-global.ts` 重新拷贝并装依赖；`plugins/glm-quota-wakeup` 要手动跑 `plugins/glm-quota-wakeup/scripts/sync-global.ts`
+- 自定义插件跑在托管服务侧，存储和会话接口由官方 SDK 提供，都装在全局插件目录才生效：`plugins/glm-quota-wakeup` 要手动跑 `plugins/glm-quota-wakeup/scripts/sync-global.ts`
 
 ## 状态机
 
@@ -82,7 +81,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - 不在模块级放状态，不导入 `@opt-harness/app`、`@/` 或桌面包；窗口代码用 `uuid()`，不用 `crypto.randomUUID()`。
 - 面板、命令、设置页的文案用 `ctx.t`，带数量的用 `ctx.plural`；标签要能随语言更新。
 
-改自定义插件前读 ADR 0003 与插件自己的 README：只依赖官方公开 SDK，不引官方内部模块。全局目录是副本，以仓库为准；自带的 `session-tracker` 由启动脚本同步，别的手动同步。不要在项目配置里再引用它：两份同时加载会重复记录。
+改自定义插件前读 ADR 0003 与插件自己的 README：只依赖官方公开 SDK，不引官方内部模块。全局目录是副本，以仓库为准，改了代码重新拷一次。界面要的数据先看官方公开接口给不给：给得了就不要写插件去记（轨迹页签就是这样，见 [trajectory](trajectory.md)）。
 
 ## 官方对应
 

@@ -2,6 +2,8 @@
 
 只读审计，2026-12-08，本机官方 OpenCode v2.4.5。证据来源：类型定义（`apps/plugin`、`.bun/@opencode+ai@2.4.5`、`@opencode+schema@2.4.5`、`@opencode+client@2.4.5`）、官方库 `opencode.db`（`kv` 表 `plugin:…:request|head|messages`，5 个会话 248 条记录）、真实 `buildRows` 跑真实数据。`rows.ts` 的 `headSummary` 数组修复**已提交**（`9847586`），全局插件副本与仓库一致。
 
+> **2026-12-09 更新**：轨迹页已改读官方 OpenCode 2.4.6 的公开接口 `experimental.session.contextUsage`，不再使用本文审计的自定义插件记录（提交 `91c4024`）。第 1 节关于 `context` 钩子事件形状的结论仍是理解请求内容的参考；第 6 节里 `tracker.ts` 解码器和第 7 节的插件存储描述的是已删除的代码。接口返回的形状以 `apps/gui-plugins/src/trajectory/prompt.ts` 的解码为准。
+
 ## 0. 结论
 
 - 用户抱怨"看不到底层注入"，根因不在快照解析：**v2.4.5 里所有进入消息列表的注入内容都是已存会话消息**（177 条带 `id` 的快照消息全部能在 `session_message` 找到）。看不到是因为 (a) 系统提示词在检查器里被当成 JSON 字符串显示（B1），(b) 技能正文在 `message.skills[].text`，轮次行只显示 `message.text`（B3），(c) 现有"上下文"行全部和"合成消息"事件行重复（B2）。
