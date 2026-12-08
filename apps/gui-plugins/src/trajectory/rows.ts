@@ -128,6 +128,26 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
   let claimed = 0
   let turn = 0
 
+  // 比最早一条已加载消息还早的请求对不到任何一步（更早的消息还没加载）。两条以上合成一行，免得一排"其他请求"。
+  const firstCreated = messages[0]?.time.created
+  if (firstCreated !== undefined) {
+    const before = claimed
+    while (claimed < pending.length && pending[claimed]!.created < firstCreated) claimed++
+    if (claimed - before > 1) {
+      rows.push({
+        kind: "event",
+        id: "request/earlier",
+        messageID: "",
+        label: "request",
+        created: pending[before]!.created,
+        text: String(claimed - before),
+        request: undefined,
+      })
+    } else {
+      claimed = before
+    }
+  }
+
   for (const message of messages) {
     const created = message.time.created
 

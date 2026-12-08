@@ -298,7 +298,7 @@ function TrajectoryRow(props: {
     if (row.kind === "turn") return ctx.t("turn.title", { index: row.index })
     if (row.kind === "step") return row.text || ctx.plural("row.tools", row.toolCount)
     if (row.kind === "tool") return row.text ? `${row.name} · ${row.text}` : row.name
-    return KIND_LABEL[row.label] ? ctx.t(KIND_LABEL[row.label]) : row.text
+    return KIND_LABEL[row.label] ? `${ctx.t(KIND_LABEL[row.label])}${row.text ? ` · ${row.text}` : ""}` : row.text
   }
 
   const metrics = (): JSX.Element => {
@@ -337,6 +337,7 @@ function TrajectoryRow(props: {
       role="row"
       data-component="trajectory-row"
       data-kind={props.row.kind}
+      data-row-id={props.row.id}
       data-selected={props.selected ? "" : undefined}
       class={`flex w-full items-center gap-2 border-b border-border-base px-3 text-left text-12-regular ${
         props.selected ? "bg-background-strong" : "hover:bg-background-weak"

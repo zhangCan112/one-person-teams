@@ -138,6 +138,12 @@ describe("buildRows", () => {
   test("没有消息也没有记录时是空表", () => {
     expect(buildRows([], [])).toEqual([])
   })
+
+  test("比最早一条已加载消息还早的请求，两条以上合成一行并写明个数", () => {
+    const rows = buildRows([user("msg_1", "hi", 1_000), assistant("msg_2", 1_100)], [record(1, 10), record(2, 20), record(3, 30)])
+    expect(kinds(rows)).toEqual(["event:request/earlier", "turn:turn/msg_1", "step:step/msg_2"])
+    expect(rows[0]).toMatchObject({ kind: "event", label: "request", text: "3" })
+  })
 })
 
 describe("headSummary", () => {

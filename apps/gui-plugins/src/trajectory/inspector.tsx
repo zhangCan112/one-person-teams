@@ -284,7 +284,7 @@ export default function Inspector(props: {
             <Show when={request()} keyed>
               {(value) => <RequestSection session={props.session} request={value} />}
             </Show>
-            <Show when={!request() && (row.kind === "step" || row.kind === "event")}>
+            <Show when={!request() && row.kind === "step"}>
               <div class="text-12-regular text-text-weak">
                 {ctx.t(props.recordsMissing ? "tracker.missing" : "tracker.empty")}
               </div>
