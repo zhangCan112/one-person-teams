@@ -133,3 +133,34 @@ describe("Wakeups.cancel", () => {
     expect(rows.size).toBe(1)
   })
 })
+
+describe("重复的任务", () => {
+  test("两份实例同时各建了一条：下次处理时只留 id 最小的", async () => {
+    const { deps, rows, deleted } = fake()
+    const wakeups = new Wakeups(deps, normalizeConfig({ wakeBufferSeconds: 120 }), () => NOW)
+    await place(wakeups)
+    const [first] = [...rows.values()]
+    rows.set("auto_9", { ...first, id: "auto_9" })
+    await place(wakeups)
+    expect([...rows.keys()]).toEqual(["auto_1"])
+    expect(deleted).toEqual(["auto_9"])
+  })
+
+  test("建完后发现别的实例已经建了更小 id 的那条：删掉自己刚建的", async () => {
+    const { deps, rows, deleted } = fake()
+    const create = deps.automation.create.bind(deps.automation)
+    let injected = false
+    deps.automation.create = (async (input: Parameters<typeof create>[0]) => {
+      const created = await create(input)
+      if (!injected) {
+        injected = true
+        rows.set("auto_0", { ...created, id: "auto_0" })
+      }
+      return created
+    }) as typeof deps.automation.create
+    const wakeups = new Wakeups(deps, normalizeConfig({ wakeBufferSeconds: 120 }), () => NOW)
+    await place(wakeups)
+    expect([...rows.keys()]).toEqual(["auto_0"])
+    expect(deleted).toEqual(["auto_1"])
+  })
+})

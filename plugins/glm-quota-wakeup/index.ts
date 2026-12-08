@@ -1,6 +1,10 @@
 import { Plugin } from "@opencode/plugin"
+import { appendFileSync, mkdirSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
 import { normalizeConfig } from "./config"
 import { analyzeFailure } from "./failure"
+import { sameDirectory } from "./location"
 import { Wakeups } from "./wakeup"
 
 /**
@@ -10,15 +14,26 @@ import { Wakeups } from "./wakeup"
  * - 以最终失败为准：OpenCode 自带的重试结束、发出 `session.execution.failed` 之后才判断，中间的重试不处理。
  * - 只看错误文本：业务码 1308/1310/1316/1317/1318/1319 或"限额将在 … 重置"的措辞才算额度耗尽。
  * - 子 Agent 的会话不安排。
+ * - 托管服务给每个位置各加载一份本插件，每份只处理自己位置上的会话；建完任务后再查一遍，重复的只留一条。
  * - 会话正常收尾或被打断后，删掉尚未触发的任务；用户暂停的不动。
  */
 export default Plugin.define({
   id: "glm-quota-wakeup",
   async setup(ctx) {
     const config = normalizeConfig(ctx.options)
+    // 插件的 console 输出不进托管服务的日志，所以自己写一个日志文件
+    const logFile = join(tmpdir(), "opencode", "glm-quota-wakeup.log")
     const log = {
-      info: (message: string) => console.info(`[glm-quota-wakeup] ${message}`),
-      warn: (message: string) => console.warn(`[glm-quota-wakeup] ${message}`),
+      info: (message: string) => write(`${new Date().toISOString()} INFO ${message}`),
+      warn: (message: string) => write(`${new Date().toISOString()} WARN ${message}`),
+    }
+    function write(line: string): void {
+      try {
+        mkdirSync(dirname(logFile), { recursive: true })
+        appendFileSync(logFile, `${line}\n`)
+      } catch {
+        // 日志写不进去也不影响正事
+      }
     }
     const wakeups = new Wakeups({ automation: ctx.experimental.automation, storage: ctx.storage, log }, config)
 
@@ -43,6 +58,8 @@ export default Plugin.define({
     }
 
     const controller = new AbortController()
+    // 托管服务给每个位置各加载一份本插件，每份都收到所有会话的事件；只处理自己位置上的会话，否则会各建一条任务
+    const own = (directory: string | undefined) => sameDirectory(directory, ctx.location.directory)
     void (async () => {
       try {
         for await (const event of ctx.event.subscribe({
@@ -57,11 +74,18 @@ export default Plugin.define({
               if (!analysis.exhausted) return
               const session = await ctx.session.get({ sessionID }).catch(() => undefined)
               if (session === undefined || session.parentID !== undefined) return
+              if (!own(session.location.directory)) {
+                log.info(`会话 ${sessionID} 在位置 ${session.location.directory}，不归本实例处理`)
+                return
+              }
               await wakeups.place({ session, analysis })
             })
           } else {
-            const directory = event.location?.directory
-            void serialize(sessionID, () => wakeups.cancel({ sessionID, directory }))
+            void serialize(sessionID, async () => {
+              const session = await ctx.session.get({ sessionID }).catch(() => undefined)
+              if (session === undefined || !own(session.location.directory)) return
+              await wakeups.cancel({ sessionID, directory: session.location.directory })
+            })
           }
         }
       } catch (error) {
@@ -69,7 +93,7 @@ export default Plugin.define({
       }
     })()
 
-    log.info(`已启用：会话因额度耗尽中断时，按重置时间 + ${config.wakeBufferMs / 1000} 秒安排唤醒任务`)
+    log.info(`已启用（位置 ${ctx.location.directory}）：会话因额度耗尽中断时，按重置时间 + ${config.wakeBufferMs / 1000} 秒安排唤醒任务`)
     return () => controller.abort()
   },
 })

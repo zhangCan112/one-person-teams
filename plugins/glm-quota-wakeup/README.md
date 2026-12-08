@@ -49,4 +49,6 @@ bun run --cwd plugins/glm-quota-wakeup typecheck
 
 `failure.ts`、`plan.ts` 是纯函数：前者从错误文本里判断是否额度耗尽并取重置时间，后者决定沿用已有任务还是按某个时间新建。`wakeup.ts` 管 Automations 任务的增删查，`index.ts` 把事件接起来。
 
-插件文件改动后，托管服务通常会自动重载；日志在托管服务的日志里，带 `[glm-quota-wakeup]` 前缀。没生效时用 `opencode service restart`。
+插件文件改动后，托管服务通常会自动重载；没生效时用 `opencode service restart`。
+
+插件的 `console` 输出不进托管服务的日志，所以它自己写日志：`%TEMP%\opencode\glm-quota-wakeup.log`，安排、保留、删除任务都有记录。

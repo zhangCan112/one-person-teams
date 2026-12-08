@@ -21,7 +21,12 @@ const catalog: Record<string, string> = await (async () => {
 
 function pin(deps: Record<string, string>): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(deps).map(([name, spec]) => [name, spec === "catalog:" ? catalog[name] : spec]),
+    Object.entries(deps).map(([name, spec]) => {
+      if (spec !== "catalog:") return [name, spec]
+      const version = catalog[name]
+      if (version === undefined) throw new Error(`仓库的 catalog 里没有 ${name}`)
+      return [name, version]
+    }),
   )
 }
 

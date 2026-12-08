@@ -83,6 +83,12 @@ export class Wakeups {
       shortRetries: plan.shortRetries,
     } satisfies Stored)
     if (existing !== undefined) await this.delete(existing)
+    // 建完再查一遍：万一并发的实例也建了一条，existing 只留 id 最小的那条，其余（包括这条）已删掉
+    const kept = await this.existing(session)
+    if (kept !== undefined && kept.id !== created.id) {
+      log.warn(`会话 ${session.id} 的唤醒任务重复了，保留 ${kept.id}，删去 ${created.id}`)
+      return
+    }
     log.info(
       `会话 ${session.id} 因额度耗尽中断，${format(plan.resetAt)} 重置，${when} 唤醒（来源：${plan.origin}；任务 ${created.id}）`,
     )
@@ -99,8 +105,11 @@ export class Wakeups {
     await this.delete(existing)
   }
 
-  /** 该会话属于本插件的任务；多出来的顺手删掉，只留第一条。 */
-  private async existing(input: { readonly id: string; readonly directory?: string }): Promise<AutomationInfo | undefined> {    const ours = (await this.deps.automation.list({ directory: input.directory })).filter((info) => isOurs(info, input.id))
+  /** 该会话属于本插件的任务；多于一条时只留 id 最小的那条，其余删掉。 */
+  private async existing(input: { readonly id: string; readonly directory?: string }): Promise<AutomationInfo | undefined> {
+    const ours = (await this.deps.automation.list({ directory: input.directory }))
+      .filter((info) => isOurs(info, input.id))
+      .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
     for (const extra of ours.slice(1)) await this.delete(extra)
     return ours[0]
   }
