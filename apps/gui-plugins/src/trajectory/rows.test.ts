@@ -40,6 +40,7 @@ const record = (seq: number, created: number, count = 10): RequestRecord => ({
   created,
   head: "a".repeat(64),
   messages: { count, hash: "b".repeat(64), bytes: 1000 },
+  snapshot: undefined,
 })
 
 const kinds = (rows: ReturnType<typeof buildRows>) => rows.map((row) => `${row.kind}:${row.id}`)
@@ -78,6 +79,7 @@ describe("buildRows", () => {
     expect(rows[0]).toMatchObject({ kind: "turn", index: 1, text: "hello" })
     // 请求分隔行：有记录时用记录的时间和消息数，没有时用助手消息的时间。
     expect(rows[1]).toMatchObject({ kind: "boundary", stepID: "step/msg_2", created: 1_100, messages: undefined })
+    expect(rows[2]).toMatchObject({ kind: "step", thinking: "" })
     expect(step(rows, "msg_2")).toMatchObject({
       firstToken: 400,
       duration: 2_000,
@@ -127,6 +129,7 @@ describe("buildRows", () => {
     expect(kinds(rows)).toEqual([
       "event:request/1",
       "turn:turn/msg_1",
+      `system:system/${"a".repeat(64)}`,
       "boundary:boundary/msg_2",
       "step:step/msg_2",
       "event:request/3",
@@ -151,6 +154,87 @@ describe("buildRows", () => {
     const rows = buildRows([user("msg_1", "hi", 1_000), assistant("msg_2", 1_100)], [record(1, 10), record(2, 20), record(3, 30)])
     expect(kinds(rows)).toEqual(["event:request/earlier", "turn:turn/msg_1", "boundary:boundary/msg_2", "step:step/msg_2"])
     expect(rows[0]).toMatchObject({ kind: "event", label: "request", text: "3" })
+  })
+
+  test("思考的文字单独给出，没有正文的步骤拿它当标题", () => {
+    const rows = buildRows(
+      [assistant("msg_1", 1_000, { content: [{ type: "reasoning", text: "Let me look" }, { type: "tool", id: "t", name: "read", state: { status: "pending" }, time: { created: 1 } }] })],
+      [],
+    )
+    expect(step(rows, "msg_1")).toMatchObject({ text: "", thinking: "Let me look", toolCount: 1 })
+  })
+
+  test("工具行带结果预览；没跑完没有", () => {
+    const rows = buildRows(
+      [
+        assistant("msg_1", 1_000, {
+          content: [
+            tool("t1", "read", { status: "completed", input: { path: "a" }, content: [{ type: "text", text: "file body" }] }, 1_100),
+            tool("t2", "bash", { status: "completed", input: { command: "ls" }, content: "raw output" }, 1_200),
+          ],
+        }),
+      ],
+      [],
+    )
+    expect(rows.filter((row) => row.kind === "tool").map((row) => row.kind === "tool" && row.result)).toEqual(["file body", "raw output"])
+  })
+
+  test("头部变了就在那一步前面出一行系统提示词；没变不出", () => {
+    const first = record(1, 950)
+    const second = { ...record(2, 1_550), head: "c".repeat(64) }
+    const third = record(3, 1_700)
+    const rows = buildRows(
+      [user("msg_1", "hi", 900), assistant("msg_2", 1_000), user("msg_3", "again", 1_500), assistant("msg_4", 1_600), assistant("msg_5", 1_650)],
+      [first, second, third],
+    )
+    const systems = rows.flatMap((row) => (row.kind === "system" ? [`${row.id}@${rows.indexOf(row)}`] : []))
+    expect(systems).toEqual([`system/${first.head}@1`, `system/${second.head}@5`])
+    expect(rows[1]).toMatchObject({ kind: "system", created: 950 })
+  })
+
+  test("每一步比上一步多发出的消息各成一行上下文，助手消息、工具结果和会话里已有的用户消息不算", () => {
+    const snap = [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: [] },
+      { role: "user", content: "<system-reminder>cwd</system-reminder>" },
+      { role: "user", content: [{ type: "text", text: "time sampled" }] },
+    ]
+    const rows = buildRows([user("msg_1", "hello", 900), assistant("msg_2", 1_000), assistant("msg_3", 1_300)], [
+      { ...record(1, 950, 2), snapshot: 7 },
+      { ...record(2, 1_250, 4), snapshot: 7 },
+    ], new Map([[7, snap]]))
+    expect(kinds(rows)).toEqual([
+      "turn:turn/msg_1",
+      `system:system/${"a".repeat(64)}`,
+      "boundary:boundary/msg_2",
+      "step:step/msg_2",
+      "context:context/2/2",
+      "context:context/2/3",
+      "boundary:boundary/msg_3",
+      "step:step/msg_3",
+    ])
+    expect(rows[4]).toMatchObject({ kind: "context", text: "<system-reminder>cwd</system-reminder>" })
+    expect(rows[5]).toMatchObject({ kind: "context", text: "time sampled" })
+    expect(rows[2]).toMatchObject({ kind: "boundary", snapshot: 7 })
+  })
+
+  test("压缩后的第一条记录从头发起：摘要那条消息也成一行上下文", () => {
+    const before = [{ role: "user", content: "hello" }, { role: "assistant", content: "x" }]
+    const after = [{ role: "user", content: "<compacted-summary>so far</compacted-summary>" }]
+    const compaction = message({ id: "msg_c", type: "compaction", summary: "so far", time: { created: 1_100 } })
+    const rows = buildRows([user("msg_1", "hello", 900), assistant("msg_2", 1_000), compaction, assistant("msg_3", 1_300)], [
+      { ...record(1, 950, 2), snapshot: 7 },
+      { ...record(2, 1_250, 1), snapshot: 9 },
+    ], new Map([[7, before], [9, after]]))
+    expect(kinds(rows).filter((id) => id.includes("context") || id.includes("msg_c"))).toEqual([
+      "event:event/msg_c",
+      "context:context/2/0",
+    ])
+  })
+
+  test("没有快照的旧记录不出上下文行", () => {
+    const rows = buildRows([user("msg_1", "hello", 900), assistant("msg_2", 1_000)], [record(1, 950, 2)])
+    expect(rows.some((row) => row.kind === "context")).toBe(false)
   })
 })
 

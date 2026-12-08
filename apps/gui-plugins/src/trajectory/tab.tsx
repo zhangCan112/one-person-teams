@@ -18,7 +18,7 @@ import {
   type FollowState,
   type RecordsState,
 } from "./machine"
-import { loadedMessages } from "./tracker"
+import { loadedMessages, tracker } from "./tracker"
 import { buildRows, type Row } from "./rows"
 import { syncRecords } from "./records"
 
@@ -40,19 +40,30 @@ const KIND_LABEL = {
   request: "row.kind.request",
 } as const
 
-function kindIcon(row: Row): string {
-  switch (row.kind) {
-    case "turn":
-      return "sessions-stack"
-    case "boundary":
-      return "path"
-    case "step":
-      return "brain"
-    case "tool":
-      return "code"
-    case "event":
-      return row.label === "compaction" ? "archive" : row.label === "request" ? "path" : "info"
-  }
+/** 种类标签和它的颜色：一列窄标签，每种行一个颜色。 */
+type Tag = "user" | "assistant" | "thinking" | "tool" | "context" | "system" | "compacted" | "other"
+
+const TAG_CLASS: Record<Tag, string> = {
+  user: "bg-blue-500/10 text-blue-600",
+  assistant: "bg-indigo-500/10 text-indigo-600",
+  thinking: "bg-purple-500/10 text-purple-600",
+  tool: "bg-orange-500/10 text-orange-600",
+  context: "bg-emerald-500/10 text-emerald-600",
+  system: "bg-zinc-500/10 text-zinc-600",
+  compacted: "bg-zinc-500/10 text-zinc-600",
+  other: "bg-zinc-500/10 text-zinc-600",
+}
+
+/** 每种标签的文案键。 */
+const TAG_KEY: Record<Tag, string> = {
+  user: "row.tag.user",
+  assistant: "row.tag.assistant",
+  thinking: "row.tag.thinking",
+  tool: "row.tag.tool",
+  context: "row.tag.context",
+  system: "row.tag.system",
+  compacted: "row.kind.compaction",
+  other: "row.tag.other",
 }
 
 export default function TrajectoryTab(props: { session: MountedSession }) {
@@ -64,7 +75,8 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
   const messages = createMemo(() => loadedMessages(props.session))
   const records = syncRecords(session, () => messages().at(-1)?.id)
   const recordsMissing = () => records.state().status === "missing"
-  const rows = createMemo(() => buildRows(messages(), selectRecords(records.state())))
+  const snapshots = useSnapshots(session, () => selectRecords(records.state()))
+  const rows = createMemo(() => buildRows(messages(), selectRecords(records.state()), snapshots()))
 
   // 折叠状态和选中的行都跟着会话走：存下会话的 key，换了会话就不算数。
   const [view, setView] = createStore<{ fold: Fold; selected: { key: string; id: string } | undefined }>({
@@ -76,8 +88,7 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
 
   const fold = (target: FoldTarget) => setView("fold", (current: Fold) => toggleFold(current, target))
   /** 一步的工具调用现在列不列出来：跟着整体开关，被单独翻过的步骤相反。 */
-  const callsShown = (step: string) =>
-    (view.fold.calls === "open") !== view.fold.callExceptions.includes(step)
+  const callsShown = (step: string) => (view.fold.calls === "open") !== view.fold.callExceptions.includes(step)
   const visible = createMemo(() => visibleRows(rows(), view.fold))
 
   const [scroller, setScroller] = createSignal<HTMLDivElement>()
@@ -118,7 +129,7 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
     setView("selected", { key: props.session.key, id: row.id })
   }
 
-  /** 步骤行上的箭头：只收放这一步的调用，不改变选中的行。 */
+  /** 步骤行上的圆点：只收放这一步的调用，不改变选中的行。 */
   const onStepToggle = (row: Row) => {
     if (row.kind === "step") fold({ kind: "step", id: row.id })
   }
@@ -160,12 +171,51 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
           session={session}
           row={selectedRow()}
           recordsMissing={recordsMissing()}
+          snapshots={snapshots}
           onOpenContext={openContext}
           onClose={() => setView("selected", undefined)}
         />
       </div>
     </div>
   )
+}
+
+/**
+ * 记录指向的消息快照，按序号取回来。记录变了（新的步骤、换会话）就取还缺的那几份；
+ * 取不到的留空，对应的步骤不出上下文行，表照常显示。
+ */
+function useSnapshots(session: () => MountedSession, records: () => readonly { snapshot: number | undefined }[]) {
+  const [loaded, setLoaded] = createStore<Record<number, readonly unknown[]>>({})
+  const missing = createMemo(() => [
+    ...new Set(records().flatMap((record) => (record.snapshot !== undefined && !(record.snapshot in loaded) ? [record.snapshot] : []))),
+  ])
+
+  // 同步的是自定义插件 `session-tracker` 的存储：快照只能向它要，不在 Solid 里。
+  createKeyed(
+    () => missing().join(","),
+    (key) => {
+      if (key === "") return
+      const controller = new AbortController()
+      for (const seq of key.split(",").map(Number)) {
+        tracker(session())
+          .snapshot(seq, controller.signal)
+          .then(
+            (value) => {
+              if (!controller.signal.aborted && value) setLoaded(seq, value.messages)
+            },
+            (error: unknown) => {
+              if (!controller.signal.aborted) {
+                setLoaded(seq, [])
+                console.error("[trajectory] snapshot", seq, error)
+              }
+            },
+          )
+      }
+      onCleanup(() => controller.abort())
+    },
+  )
+
+  return createMemo(() => new Map<number, readonly unknown[]>(Object.entries(loaded).map(([seq, list]) => [Number(seq), list])))
 }
 
 /**
@@ -285,6 +335,33 @@ function TrackerNotice(props: { state: RecordsState }) {
   )
 }
 
+/** 一行左边窄栏里的字：轮次号，或压缩行的"轮次之间"。其余行留空。 */
+function gutter(row: Row, ctx: ReturnType<typeof usePlugin<typeof definition>>): JSX.Element {
+  if (row.kind === "turn") return <>{ctx.t("turn.title", { index: row.index })}</>
+  if (row.kind === "event" && row.label === "compaction") return <>{ctx.t("row.gutter.between")}</>
+  return <></>
+}
+
+/** 一行的种类标签；没有标签的行（分隔行）返回 undefined。 */
+function tagOf(row: Row): Tag | undefined {
+  switch (row.kind) {
+    case "turn":
+      return "user"
+    case "step":
+      return row.text ? "assistant" : row.thinking ? "thinking" : "assistant"
+    case "tool":
+      return "tool"
+    case "context":
+      return "context"
+    case "system":
+      return "system"
+    case "boundary":
+      return undefined
+    case "event":
+      return row.label === "compaction" ? "compacted" : "other"
+  }
+}
+
 function TrajectoryRow(props: {
   row: Row
   selected: boolean
@@ -297,12 +374,10 @@ function TrajectoryRow(props: {
   const i18n = useI18n()
   const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
   const [root, setRoot] = createSignal<HTMLButtonElement>()
-  const step = createMemo(() => (props.row.kind === "step" ? props.row : undefined))
-  /** 步骤行尾的调用计数：写了文字又调了工具时标在文字后面；没写文字时整行就是计数，不再重复。 */
-  const toolCount = createMemo(() => {
-    const value = step()
-    return value?.text && value.toolCount > 0 ? value.toolCount : 0
-  })
+  const tag = createMemo(() => tagOf(props.row))
+  const toolCount = createMemo(() => (props.row.kind === "step" ? props.row.toolCount : 0))
+  const isStep = () => props.row.kind === "step"
+  const isTool = () => props.row.kind === "tool"
 
   // 这一行带着焦点滚出已挂载的范围时，先把焦点交回滚动容器，不让浏览器去滚别的地方。
   onCleanup(() => {
@@ -312,27 +387,63 @@ function TrajectoryRow(props: {
     }
   })
 
-  const label = (): string => {
+  /** 行里的正文：工具行是"名字 {参数} → 结果"，步骤行没有正文时拿思考当标题。 */
+  const content = (): JSX.Element => {
     const row = props.row
-    if (row.kind === "turn") return ctx.t("turn.title", { index: row.index })
-    if (row.kind === "boundary") return ctx.t("row.request")
-    if (row.kind === "step") return row.text || ctx.plural("row.tools", row.toolCount)
-    if (row.kind === "tool") return row.text ? `${row.name} · ${row.text}` : row.name
-    return KIND_LABEL[row.label] ? `${ctx.t(KIND_LABEL[row.label])}${row.text ? ` · ${row.text}` : ""}` : row.text
-  }
-
-  const metrics = (): JSX.Element => {
-    const row = props.row
+    if (row.kind === "tool") {
+      return (
+        <>
+          <span class="text-text-strong">{row.name}</span>
+          <Show when={row.text}>
+            {" {"}
+            <span class="text-text-weak">{row.text}</span>
+            {" }"}
+          </Show>
+          <Show when={row.result || row.error}>
+            <span class="text-text-weak"> → </span>
+            <span class="text-text-weak" classList={{ "text-red-500": row.error !== undefined }}>
+              {row.error ?? row.result}
+            </span>
+          </Show>
+        </>
+      )
+    }
+    if (row.kind === "step") {
+      return (
+        <>
+          {row.text || row.thinking || ctx.t("row.toolsOnly")}
+          <Show when={row.text && row.toolCount > 0}>
+            <span class="text-text-weak"> · {ctx.plural("row.tools", row.toolCount)}</span>
+          </Show>
+        </>
+      )
+    }
+    if (row.kind === "system") return <>{ctx.t(row.first ? "row.system.first" : "row.system.changed")}</>
     if (row.kind === "boundary") {
       return (
-        <span class="w-[120px] text-right">
-          {fmt().time(row.created)}
+        <span class="text-text-weak">
+          {ctx.t("row.request")} · {fmt().time(row.created)}
           <Show when={row.messages} keyed>
             {(count) => <> · {ctx.t("row.boundary.messages", { count })}</>}
           </Show>
         </span>
       )
     }
+    if (row.kind === "event") {
+      // 压缩行的标签已经说明是什么，后面直接跟摘要。
+      const label = row.label === "compaction" || !KIND_LABEL[row.label] ? "" : `${ctx.t(KIND_LABEL[row.label])} · `
+      return (
+        <>
+          {label}
+          {row.text}
+        </>
+      )
+    }
+    return <>{row.text}</>
+  }
+
+  const metrics = (): JSX.Element => {
+    const row = props.row
     if (row.kind === "step") {
       return (
         <>
@@ -369,38 +480,43 @@ function TrajectoryRow(props: {
       data-kind={props.row.kind}
       data-row-id={props.row.id}
       data-selected={props.selected ? "" : undefined}
-      class={`flex w-full items-center gap-2 border-b border-border-base px-3 text-left text-12-regular ${
+      class={`flex w-full items-center gap-2 border-b border-border-base pr-2 pl-1 text-left text-12-regular ${
         props.selected ? "bg-background-strong" : "hover:bg-background-weak"
-      } ${props.row.kind === "turn" ? "text-12-medium text-text-strong" : "text-text-base"}`}
+      } ${props.row.kind === "turn" ? "text-12-medium text-text-strong" : isTool() ? "font-mono text-text-base" : "text-text-base"}`}
       classList={{ "text-text-weak": props.row.kind === "boundary" }}
-      style={{ height: `${ROW_HEIGHT}px`, "padding-inline-start": props.row.kind === "tool" ? "28px" : undefined }}
+      style={{ height: `${ROW_HEIGHT}px` }}
       aria-selected={props.selected}
       onClick={() => props.onClick(props.row)}
     >
-      <Icon name={kindIcon(props.row)} class="shrink-0 text-text-weak" />
-      <Show
-        when={props.row.kind === "turn" || (props.row.kind === "step" && props.row.toolCount > 0)}
-        fallback={<span class="w-4 shrink-0" />}
-      >
-        <span
-          class="flex w-4 shrink-0 items-center justify-center text-text-weak"
-          data-slot="trajectory-toggle"
-          onClick={(event) => {
-            if (props.row.kind !== "step") return
-            event.stopPropagation()
-            props.onToggle(props.row)
-          }}
-        >
-          <Icon name={props.row.kind === "step" ? (props.callsShown ? "chevron-down" : "chevron-right") : "chevron-down"} />
-        </span>
-      </Show>
-      <span class="min-w-0 flex-1 truncate">
-        {label()}
-        <Show when={toolCount() > 0}>
-          <span class="text-text-weak"> · {ctx.plural("row.tools", toolCount())}</span>
+      <span class="flex w-14 shrink-0 items-center justify-end pr-1 text-11-regular text-text-weak">
+        {gutter(props.row, ctx)}
+        <Show when={isStep() && toolCount() > 0}>
+          <span
+            class="flex h-4 w-4 items-center justify-center"
+            data-slot="trajectory-toggle"
+            onClick={(event) => {
+              event.stopPropagation()
+              props.onToggle(props.row)
+            }}
+          >
+            <Icon name={props.callsShown ? "chevron-down" : "chevron-right"} />
+          </span>
+        </Show>
+        <Show when={isStep() && toolCount() === 0}>
+          <span class="flex h-4 w-4 items-center justify-center">
+            <span class="h-1 w-1 rounded-full bg-text-weak" />
+          </span>
         </Show>
       </span>
-      <span class="flex shrink-0 items-center gap-2 text-text-weak">{metrics()}</span>
+      <span class="flex w-9 shrink-0 justify-start">
+        <Show when={tag()} keyed>
+          {(kind) => <span class={`rounded-sm px-1 text-11-medium ${TAG_CLASS[kind]}`}>{ctx.t(TAG_KEY[kind])}</span>}
+        </Show>
+      </span>
+      <span class="min-w-0 flex-1 truncate">{content()}</span>
+      <Show when={isStep() || isTool()}>
+        <span class="flex shrink-0 items-center gap-2 text-text-weak">{metrics()}</span>
+      </Show>
     </button>
   )
 }

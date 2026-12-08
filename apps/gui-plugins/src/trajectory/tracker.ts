@@ -1,6 +1,6 @@
 import { isRpcError, type SessionMessageInfo } from "@opencode/client/promise"
 import type { MountedSession } from "@opencode/plugin/gui"
-import type { RequestHead, RequestRecord } from "./rows"
+import type { MessageSnapshot, RequestHead, RequestRecord } from "./rows"
 
 /** 自定义插件 `plugins/session-tracker` 的 `rpcID`。 */
 export const RPC_ID = "session-tracker"
@@ -27,6 +27,14 @@ export function tracker(session: MountedSession) {
         { signal },
       )
       return decodeHead(result.output)
+    },
+    /** 一份消息快照，几百 KiB；一个会话通常只有两三份。 */
+    async snapshot(seq: number, signal: AbortSignal): Promise<MessageSnapshot | undefined> {
+      const result = await client().rpc.call(
+        { rpcID: RPC_ID, method: "messages", input: { sessionID: session.id, seq }, location: location() },
+        { signal },
+      )
+      return decodeSnapshot(result.output)
     },
   }
 }
@@ -62,8 +70,15 @@ function decodeRecord(value: unknown): RequestRecord[] {
       created,
       head,
       messages: { count: messages.count, hash: messages.hash, bytes: messages.bytes },
+      snapshot: isTime(value.snapshot) ? value.snapshot : undefined,
     },
   ]
+}
+
+/** 一份消息快照；形状不对返回 undefined，这一步就不出上下文行。 */
+export function decodeSnapshot(value: unknown): MessageSnapshot | undefined {
+  if (!isRecord(value) || !isTime(value.count) || !isHash(value.hash) || !Array.isArray(value.messages)) return undefined
+  return { count: value.count, hash: value.hash, messages: value.messages }
 }
 
 export function decodeHead(value: unknown): RequestHead | undefined {

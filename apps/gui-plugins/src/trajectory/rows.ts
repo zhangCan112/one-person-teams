@@ -10,6 +10,15 @@ export type RequestRecord = {
   /** 用的哪个头部版本，`head` 方法用它取全文。 */
   readonly head: string
   readonly messages: { readonly count: number; readonly hash: string; readonly bytes: number }
+  /** 这次的消息在哪份快照里（插件的 `messages` 方法用它取）；插件没记或旧记录没有就是 undefined。 */
+  readonly snapshot: number | undefined
+}
+
+/** 一份消息快照（`rpc.call` 的 `messages` 的返回）：某个会话某一刻发出的全部消息。 */
+export type MessageSnapshot = {
+  readonly count: number
+  readonly hash: string
+  readonly messages: readonly unknown[]
 }
 
 /** 一份请求头部（`rpc.call` 的 `head` 的返回）。 */
@@ -47,6 +56,28 @@ export type Row =
       readonly created: number
       /** 这次请求带了几条消息；插件没记就是 undefined。 */
       readonly messages: number | undefined
+      /** 这次的请求头部是哪一份；插件没记就是 undefined。 */
+      readonly head: string | undefined
+      readonly snapshot: number | undefined
+    }
+  | {
+      /** 系统提示词行：请求头部和上一步不一样时出一行，点开看全文。 */
+      readonly kind: "system"
+      readonly id: string
+      readonly hash: string
+      readonly created: number
+      /** 是这张表里第一次出现的系统提示词，还是后来变过的。 */
+      readonly first: boolean
+    }
+  | {
+      /** 上下文行：这一步比上一步多发出的一条消息，多半是注入的内容。 */
+      readonly kind: "context"
+      readonly id: string
+      /** 在快照里的序号，检查器按它取全文。 */
+      readonly index: number
+      readonly snapshot: number
+      readonly created: number
+      readonly text: string
     }
   | {
       readonly kind: "step"
@@ -62,6 +93,8 @@ export type Row =
       /** 失败时的错误文字。 */
       readonly error: string | undefined
       readonly text: string
+      /** 思考（reasoning 片段）的文字预览。 */
+      readonly thinking: string
       readonly toolCount: number
       /** 这次请求发了什么；插件没记、或对不上就是 undefined。 */
       readonly request: RequestRecord | undefined
@@ -77,6 +110,8 @@ export type Row =
       /** 工具实际执行的时长；还没跑完就是 undefined。 */
       readonly duration: number | undefined
       readonly text: string
+      /** 结果的预览；没跑完就是空。 */
+      readonly result: string
       readonly error: string | undefined
     }
   | {
@@ -119,11 +154,31 @@ function errorText(error: { message?: string; data?: unknown } | undefined): str
 }
 
 /** 内容片段里模型写的文字，拼成一段。 */
-function stepText(content: readonly { type: string; text?: string }[]): string {
+function partText(content: readonly { type: string; text?: string }[], type: string): string {
   return content
-    .filter((part) => part.type === "text" && part.text)
+    .filter((part) => part.type === type && part.text)
     .map((part) => part.text)
     .join("\n")
+}
+
+function stepText(content: readonly { type: string; text?: string }[]): string {
+  return partText(content, "text")
+}
+
+/** 一条发出去的消息里的文字。形状不确定（字符串、`content` 字符串、`content` 片段数组），都认。 */
+export function messageText(message: unknown): string {
+  if (typeof message === "string") return message
+  if (typeof message !== "object" || message === null) return ""
+  const record = message as { role?: unknown; content?: unknown }
+  if (typeof record.content === "string") return record.content
+  if (Array.isArray(record.content)) return stepText(record.content as { type: string; text?: string }[])
+  return ""
+}
+
+function messageRole(message: unknown): string {
+  return typeof message === "object" && message !== null && typeof (message as { role?: unknown }).role === "string"
+    ? (message as { role: string }).role
+    : ""
 }
 
 /**
@@ -135,11 +190,20 @@ function stepText(content: readonly { type: string; text?: string }[]): string {
  * - 请求记录对到步骤：每条记录归给创建时间不晚于它的下一条还没认领的助手消息。
  *   对不上的（压缩、起标题的请求，或者助手消息还没出来）变成一行 `request`。
  */
-export function buildRows(messages: readonly SessionMessageInfo[], records: readonly RequestRecord[]): Row[] {
+export function buildRows(
+  messages: readonly SessionMessageInfo[],
+  records: readonly RequestRecord[],
+  snapshots: ReadonlyMap<number, readonly unknown[]> = new Map(),
+): Row[] {
   const rows: Row[] = []
   const pending = [...records].sort((a, b) => a.created - b.created || a.seq - b.seq)
+  const userTexts = new Set(messages.flatMap((message) => (message.type === "user" ? [preview(message.text)] : [])))
   let claimed = 0
   let turn = 0
+  let lastHead: string | undefined
+  let lastRecord: RequestRecord | undefined
+  /** 到 `time` 为止有没有压缩过。 */
+  const compacted = (time: number) => messages.some((message) => message.type === "compaction" && message.time.created <= time)
 
   // 比最早一条已加载消息还早的请求对不到任何一步（更早的消息还没加载）。两条以上合成一行，免得一排"其他请求"。
   const firstCreated = messages[0]?.time.created
@@ -217,6 +281,45 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
           ? (message.time.completed ?? message.time.streamed!) - created
           : undefined
 
+      if (request) {
+        if (request.head !== lastHead) {
+          rows.push({
+            kind: "system",
+            id: `system/${request.head}`,
+            hash: request.head,
+            created: request.created,
+            first: lastHead === undefined,
+          })
+          lastHead = request.head
+        }
+        // 同一份快照里接着上一步：多出来的几条就是这一步新收到的。中间压缩过：列表重写了，从头都算新的。
+        const from =
+          request.snapshot === undefined
+            ? undefined
+            : lastRecord?.snapshot === request.snapshot
+              ? lastRecord.messages.count
+              : lastRecord && !compacted(request.created)
+                ? request.messages.count
+                : 0
+        const list = request.snapshot === undefined ? undefined : snapshots.get(request.snapshot)
+        if (from !== undefined && list) {
+          list.slice(from, request.messages.count).forEach((item, offset) => {
+            const role = messageRole(item)
+            const text = preview(messageText(item))
+            if (role === "assistant" || role === "tool" || (role === "user" && userTexts.has(text))) return
+            rows.push({
+              kind: "context",
+              id: `context/${request.seq}/${from + offset}`,
+              index: from + offset,
+              snapshot: request.snapshot as number,
+              created: request.created,
+              text,
+            })
+          })
+        }
+        lastRecord = request
+      }
+
       rows.push({
         kind: "boundary",
         id: `boundary/${message.id}`,
@@ -224,6 +327,8 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
         stepID: `step/${message.id}`,
         created: request?.created ?? created,
         messages: request?.messages.count,
+        head: request?.head,
+        snapshot: request?.snapshot,
       })
 
       rows.push({
@@ -237,8 +342,9 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
         tokens: message.tokens ? totalTokens(message.tokens) : undefined,
         cost: message.cost,
         error: errorText(message.error),
-        /** 没写文字只调了工具时为空，由界面写"N 个工具"。 */
+        /** 没写文字只调了工具时为空，界面拿思考的文字当标题。 */
         text: preview(stepText(message.content)),
+        thinking: preview(partText(message.content, "reasoning")),
         toolCount: tools.length,
         request,
       })
@@ -246,6 +352,7 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
       for (const tool of tools) {
         const state = tool.state
         const input = state.status === "streaming" ? undefined : state.input
+        const output = state.status === "completed" || state.status === "error" ? state.content : undefined
         rows.push({
           kind: "tool",
           id: `tool/${message.id}/${tool.id}`,
@@ -257,6 +364,7 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
           duration:
             tool.time.completed !== undefined ? tool.time.completed - (tool.time.ran ?? tool.time.created) : undefined,
           text: preview(toolText(input)),
+          result: preview(messageText({ content: output })),
           error: state.status === "error" ? errorText(state.error) : undefined,
         })
       }

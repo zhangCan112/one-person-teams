@@ -132,6 +132,7 @@ describe("tracker 解码", () => {
     created: 1,
     head: hash,
     messages: { count: 3, hash: "b".repeat(64), bytes: 99 },
+    snapshot: undefined,
   }
 
   test("形状对的记录留下，不对的丢掉，不抛错", () => {

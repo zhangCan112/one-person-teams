@@ -141,6 +141,46 @@ function RequestSection(props: { session: () => MountedSession; request: Request
   )
 }
 
+/** 系统提示词行：按来源列出全文。头部还没读到时显示读取中，读不到说明已不存在。 */
+function SystemDetails(props: { session: () => MountedSession; hash: string }) {
+  const ctx = usePlugin<typeof definition>()
+  const head = useHead(props.session, () => props.hash)
+  const sources = createMemo(() => {
+    const value = head()?.head
+    return value ? headSummary(value).sources.map((source, index) => ({ key: source.key, text: headText(value.system, index) })) : undefined
+  })
+
+  return (
+    <Section title={ctx.t("inspector.system")}>
+      <Show
+        when={sources()}
+        fallback={<div class="text-12-regular text-text-weak">{ctx.t(head()?.failed ? "inspector.request.headMissing" : "tracker.loading")}</div>}
+      >
+        {(value) => (
+          <For each={value()}>
+            {(source, index) => (
+              <div class="flex flex-col gap-1">
+                <div class="truncate font-mono text-12-regular text-text-weak">{source.key || "—"}</div>
+                <JsonBlock
+                  value={source.text}
+                  name={`${(source.key || `source-${index()}`).replaceAll("/", "-")}.md`}
+                />
+              </div>
+            )}
+          </For>
+        )}
+      </Show>
+    </Section>
+  )
+}
+
+function headText(system: readonly unknown[], index: number): string {
+  const part = system[index]
+  // SAFETY: `headSummary` already read this entry as an object with an optional `text`.
+  const text = (part as { text?: unknown } | undefined)?.text
+  return typeof text === "string" ? text : JSON.stringify(part, null, 2)
+}
+
 function StepOverview(props: { row: StepRow; message: SessionMessageAssistant }) {
   const ctx = usePlugin<typeof definition>()
   const i18n = useI18n()
@@ -209,6 +249,8 @@ export default function Inspector(props: {
   session: () => MountedSession
   row: Row | undefined
   recordsMissing: boolean
+  /** 记录指向的消息快照，上下文行按它取全文。 */
+  snapshots: () => ReadonlyMap<number, readonly unknown[]>
   onOpenContext: (messageID: string) => void
   onClose: () => void
 }) {
@@ -220,8 +262,14 @@ export default function Inspector(props: {
   const message = createMemo(() => {
     const row = props.row
     const id = props.session().id
-    if (!row || row.kind === "turn" || !row.messageID || !id) return undefined
+    if (!row || !("messageID" in row) || !row.messageID || !id) return undefined
     return data().session.message.get(id, row.messageID)
+  })
+  /** 上下文行的全文：它在快照里的那一条。 */
+  const contextMessage = createMemo(() => {
+    const row = props.row
+    if (!row || row.kind !== "context") return undefined
+    return props.snapshots().get(row.snapshot)?.[row.index]
   })
   const assistant = createMemo(() => {
     const value = message()
@@ -276,10 +324,23 @@ export default function Inspector(props: {
             <Show when={toolView()} keyed>
               {(value) => <ToolDetails row={value.row} tool={value.tool} />}
             </Show>
-            <Show when={row.kind === "event"}>
+            <Show when={row.kind === "event" || row.kind === "system" || row.kind === "context"}>
               <Section title={ctx.t("inspector.overview")}>
                 <Field label={ctx.t("inspector.field.time")} value={fmt().time(row.created)} />
               </Section>
+            </Show>
+            <Show when={props.row?.kind === "system" ? props.row : undefined} keyed>
+              {(row) => <SystemDetails session={props.session} hash={row.hash} />}
+            </Show>
+            <Show when={contextMessage()} keyed>
+              {(value) => (
+                <Section title={ctx.t("inspector.context")}>
+                  <JsonBlock value={value} name={`context-${row.kind === "context" ? row.index : 0}.json`} />
+                </Section>
+              )}
+            </Show>
+            <Show when={row.kind === "context" && contextMessage() === undefined}>
+              <div class="text-12-regular text-text-weak">{ctx.t("tracker.loading")}</div>
             </Show>
             <Show when={request()} keyed>
               {(value) => <RequestSection session={props.session} request={value} />}
