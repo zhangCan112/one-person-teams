@@ -8,6 +8,7 @@ import { createKeyed, usePlugin, type MountedSession, type Persisted } from "@op
 import type definition from "./index"
 import { createTrajectoryFormatter } from "./format"
 import Inspector from "./inspector"
+import ContextView from "./context-view"
 import { clampInspectorWidth, inspectorWidthAt, layoutMode } from "./layout"
 import {
   allTurnsFolded,
@@ -135,6 +136,8 @@ export default function TrajectoryTab(props: {
     fold: remembered ? copyFold(remembered.fold) : createFold(),
     selected: undefined,
   })
+  /** 面板里当前看哪个视图：轨迹表，或上下文占用。 */
+  const [pane, setPane] = createSignal<"trajectory" | "context">("trajectory")
   const selected = () => (view.selected?.key === props.session.key ? view.selected.id : undefined)
   const selectedRow = createMemo(() => rows().find((row) => row.id === selected()))
 
@@ -146,7 +149,11 @@ export default function TrajectoryTab(props: {
   /** 一步的工具调用现在列不列出来：跟着整体开关，被单独翻过的步骤相反。 */
   const callsShown = (step: string) => (view.fold.calls === "open") !== view.fold.callExceptions.includes(step)
   const visible = createMemo(() => visibleRows(rows(), view.fold))
-  const turnIDs = createMemo(() => rows().filter((row) => row.kind === "turn").map((row) => row.id))
+  const turnIDs = createMemo(() =>
+    rows()
+      .filter((row) => row.kind === "turn")
+      .map((row) => row.id),
+  )
 
   // 搜索。匹配规则在 search.ts；这里只把状态机接上输入框和虚拟列表。
   const [search, setSearch] = createSignal<SearchState>(createSearchState())
@@ -282,7 +289,10 @@ export default function TrajectoryTab(props: {
 
   const openContext = () => ctx.layout.open(CONTEXT_PANEL, props.session)
 
-  const mode = createMemo(() => layoutMode(containerWidth(), selected() !== undefined))
+  // 上下文视图是整宽的一张表，不占检查器；轨迹视图按宽度决定表和检查器怎么摆。
+  const mode = createMemo(() =>
+    pane() === "context" ? "list" : layoutMode(containerWidth(), selected() !== undefined),
+  )
 
   /** 拖分隔条：按住后指针到右边缘的距离就是检查器的宽度，松手时记进 store。 */
   const onHandleDown = (event: PointerEvent & { currentTarget: HTMLElement }) => {
@@ -308,67 +318,95 @@ export default function TrajectoryTab(props: {
   return (
     <div ref={setRoot} class="relative flex h-full min-h-0 min-w-0">
       <div class="flex min-w-0 flex-1 flex-col" classList={{ invisible: mode() === "cover" }}>
-        <TrackerNotice state={records.state()} />
+        <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-base px-3 py-1.5 text-text-base">
+          <ViewSwitch value={pane()} onChange={setPane} />
+          <Show when={pane() === "trajectory" && rows().length > 0}>
+            <FoldBar
+              state={view.fold}
+              turns={turnIDs()}
+              onToggle={fold}
+              searching={search().status === "open"}
+              onSearch={() => dispatchSearch({ type: "open" })}
+            />
+          </Show>
+        </div>
         <Show
-          when={rows().length > 0}
+          when={pane() === "context"}
           fallback={
-            <div role="status" class="px-3 py-6 text-center text-12-regular text-text-weak">
-              {ctx.t("row.empty")}
-            </div>
+            <>
+              <TrackerNotice state={records.state()} />
+              <Show
+                when={rows().length > 0}
+                fallback={
+                  <div role="status" class="px-3 py-6 text-center text-12-regular text-text-weak">
+                    {ctx.t("row.empty")}
+                  </div>
+                }
+              >
+                <Show when={search().status === "open"}>
+                  <SearchBar
+                    state={search()}
+                    onEvent={dispatchSearch}
+                    matchesFor={matchesFor}
+                    setInput={setSearchInput}
+                  />
+                </Show>
+                <div class="relative flex min-h-0 flex-1 flex-col">
+                  <div
+                    ref={setScroller}
+                    class="min-h-0 flex-1 overflow-y-auto"
+                    data-scrollable
+                    onScroll={onScroll}
+                    tabIndex={-1}
+                  >
+                    <Show when={scroller()} keyed>
+                      {(element) => (
+                        <VirtualList
+                          scroller={element}
+                          rows={visible}
+                          follow={follow}
+                          selected={selected}
+                          callsShown={callsShown}
+                          onStepToggle={onStepToggle}
+                          onRowClick={onRowClick}
+                          onScrollToEndReady={(run) => (scrollToEnd = run)}
+                          canLoadOlder={canLoadOlder}
+                          onLoadOlder={loadOlder}
+                          allRows={() => rows().length}
+                          leadingNeedsParent={() => leadingTurnNeedsParent(rows())}
+                          restoreTop={remembered?.following === false ? remembered.top : undefined}
+                          reveal={reveal}
+                          searchActive={searchActive}
+                          searchHits={searchHits}
+                        />
+                      )}
+                    </Show>
+                  </div>
+                  {/* 只在读者离开底部时出现：一眼看得见的最新几行不在屏幕里了。 */}
+                  <Show when={follow().status === "paused"}>
+                    <button
+                      type="button"
+                      data-component="trajectory-bottom"
+                      aria-label={ctx.t("scroll.bottom")}
+                      class="absolute right-3 bottom-3 flex h-7 items-center gap-1 rounded-full border border-border-base bg-background-base px-2.5 text-11-medium text-text-base shadow-[var(--v2-elevation-raised)] hover:bg-background-weak"
+                      onClick={backToBottom}
+                    >
+                      <Icon name="arrow-down-to-line" />
+                      {ctx.t("scroll.bottom")}
+                    </button>
+                  </Show>
+                </div>
+              </Show>
+            </>
           }
         >
-          <FoldBar
-            state={view.fold}
-            turns={turnIDs()}
-            onToggle={fold}
-            searching={search().status === "open"}
-            onSearch={() => dispatchSearch({ type: "open" })}
-          />
-          <Show when={search().status === "open"}>
-            <SearchBar state={search()} onEvent={dispatchSearch} matchesFor={matchesFor} setInput={setSearchInput} />
+          {/* 换会话时整个上下文视图重挂，桶的展开和原文请求都跟着清掉。 */}
+          <Show when={sessionID()} keyed>
+            {(_id) => <ContextView session={session} />}
           </Show>
-          <div class="relative flex min-h-0 flex-1 flex-col">
-            <div ref={setScroller} class="min-h-0 flex-1 overflow-y-auto" data-scrollable onScroll={onScroll} tabIndex={-1}>
-              <Show when={scroller()} keyed>
-                {(element) => (
-                  <VirtualList
-                    scroller={element}
-                    rows={visible}
-                    follow={follow}
-                    selected={selected}
-                    callsShown={callsShown}
-                    onStepToggle={onStepToggle}
-                    onRowClick={onRowClick}
-                    onScrollToEndReady={(run) => (scrollToEnd = run)}
-                    canLoadOlder={canLoadOlder}
-                    onLoadOlder={loadOlder}
-                    allRows={() => rows().length}
-                    leadingNeedsParent={() => leadingTurnNeedsParent(rows())}
-                    restoreTop={remembered?.following === false ? remembered.top : undefined}
-                    reveal={reveal}
-                    searchActive={searchActive}
-                    searchHits={searchHits}
-                  />
-                )}
-              </Show>
-            </div>
-            {/* 只在读者离开底部时出现：一眼看得见的最新几行不在屏幕里了。 */}
-            <Show when={follow().status === "paused"}>
-              <button
-                type="button"
-                data-component="trajectory-bottom"
-                aria-label={ctx.t("scroll.bottom")}
-                class="absolute right-3 bottom-3 flex h-7 items-center gap-1 rounded-full border border-border-base bg-background-base px-2.5 text-11-medium text-text-base shadow-[var(--v2-elevation-raised)] hover:bg-background-weak"
-                onClick={backToBottom}
-              >
-                <Icon name="arrow-down-to-line" />
-                {ctx.t("scroll.bottom")}
-              </button>
-            </Show>
-          </div>
         </Show>
       </div>
-      <Show when={mode() === "side"}>
+      <Show when={pane() === "trajectory" && mode() === "side"}>
         <div
           role="separator"
           aria-orientation="vertical"
@@ -383,7 +421,7 @@ export default function TrajectoryTab(props: {
           <span class="h-8 w-0.5 rounded-full bg-current" />
         </div>
       </Show>
-      <Show when={mode() !== "list"}>
+      <Show when={pane() === "trajectory" && mode() !== "list"}>
         <div
           class="shrink-0"
           classList={{ "absolute inset-0 z-10": mode() === "cover" }}
@@ -537,6 +575,30 @@ function VirtualList(props: {
   )
 }
 
+/** 面板顶部的视图开关：轨迹表，或上下文占用。 */
+function ViewSwitch(props: { value: "trajectory" | "context"; onChange: (value: "trajectory" | "context") => void }) {
+  const ctx = usePlugin<typeof definition>()
+  const entry = (value: "trajectory" | "context", key: "view.trajectory" | "view.context") => (
+    <button
+      type="button"
+      aria-pressed={props.value === value}
+      data-component="trajectory-view"
+      data-view={value}
+      class="flex h-6 items-center rounded-sm px-2 text-11-medium text-text-weak hover:bg-background-weak hover:text-text-base"
+      classList={{ "bg-background-strong text-text-strong": props.value === value }}
+      onClick={() => props.onChange(value)}
+    >
+      {ctx.t(key)}
+    </button>
+  )
+  return (
+    <div class="flex shrink-0 items-center gap-0.5 rounded-md border border-border-base p-0.5">
+      {entry("trajectory", "view.trajectory")}
+      {entry("context", "view.context")}
+    </div>
+  )
+}
+
 /** 整体折叠开关：轮次的正文、工具调用各开或收。按下的样子表示现在是收起的。 */
 function FoldBar(props: {
   state: Fold
@@ -563,7 +625,7 @@ function FoldBar(props: {
   )
   const all = () => allTurnsFolded(props.state, props.turns)
   return (
-    <div class="flex items-center gap-2 border-b border-border-base px-3 py-1.5 text-text-base">
+    <>
       {entry({ kind: "turns" }, ctx.t("fold.turns"), props.state.turns === "folded")}
       {entry({ kind: "calls" }, ctx.t("fold.calls"), props.state.calls === "folded")}
       {/* 批量操作，不是第三个开关：靠右、无边框，把每一轮单独折起来；没有轮次时不出。 */}
@@ -590,7 +652,7 @@ function FoldBar(props: {
       >
         <Icon name="magnifying-glass" />
       </button>
-    </div>
+    </>
   )
 }
 
@@ -773,7 +835,9 @@ function TrajectoryRow(props: {
     }
     if (row.kind === "turn") {
       // 标注放在正文前面：正文预览有一百多字，排在它后面的标注在窄表里永远被截掉。
-      const parts: string[] = row.skills.map((skill) => ctx.t("row.turn.skill", { name: skill.name, count: skill.chars }))
+      const parts: string[] = row.skills.map((skill) =>
+        ctx.t("row.turn.skill", { name: skill.name, count: skill.chars }),
+      )
       if (row.files > 0) parts.push(ctx.plural("row.turn.files", row.files))
       return (
         <>

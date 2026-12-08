@@ -20,6 +20,19 @@ export function createTrajectoryFormatter(locale: string) {
     tokensExact(value: number | undefined): string {
       return value === undefined ? "—" : number.format(value)
     },
+    /** 1.2 KB、3.4 MB；给媒体大小这类不用词元数的数。 */
+    bytes(value: number | undefined): string {
+      if (value === undefined) return "—"
+      if (value < 1024) return `${number.format(value)} B`
+      const units = ["KB", "MB", "GB", "TB"] as const
+      let size = value / 1024
+      let unit = 0
+      while (size >= 1024 && unit < units.length - 1) {
+        size /= 1024
+        unit++
+      }
+      return `${size >= 10 ? size.toFixed(0) : size.toFixed(1)} ${units[unit]}`
+    },
     /** 小额给四位小数：一步的成本常常不到一分钱，两位小数全是 0。 */
     cost(value: number | undefined): string {
       if (value === undefined) return "—"
