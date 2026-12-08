@@ -1,0 +1,283 @@
+import type { SessionMessageInfo } from "@opencode/client/promise"
+
+/** 自定义插件 `session-tracker` 记下的一次请求（`rpc.call` 的 `list` 里的一项）。 */
+export type RequestRecord = {
+  readonly seq: number
+  readonly sessionID: string
+  readonly agent: string
+  readonly model: { readonly providerID: string; readonly id: string }
+  readonly created: number
+  /** 用的哪个头部版本，`head` 方法用它取全文。 */
+  readonly head: string
+  readonly messages: { readonly count: number; readonly hash: string; readonly bytes: number }
+}
+
+/** 一份请求头部（`rpc.call` 的 `head` 的返回）。 */
+export type RequestHead = {
+  readonly hash: string
+  readonly system: readonly unknown[]
+  readonly tools: Record<string, unknown>
+  readonly options: Record<string, unknown>
+  readonly bytes: number
+  readonly refs: number
+  readonly firstSeen: number
+}
+
+/**
+ * 轨迹表的一行。表是平的，轮次靠 `turn` 行分组；`step` 和 `tool` 行各自带它要显示的数，
+ * 界面不再回头读消息。每行的 `id` 在一个会话里唯一。
+ */
+export type Row =
+  | {
+      readonly kind: "turn"
+      readonly id: string
+      readonly index: number
+      readonly created: number
+      readonly text: string
+      readonly messageID: string
+    }
+  | {
+      readonly kind: "step"
+      readonly id: string
+      readonly messageID: string
+      readonly created: number
+      /** 首 token 的等待（毫秒），旧消息没有就是 undefined。 */
+      readonly firstToken: number | undefined
+      /** 这一步从发请求到工具跑完（或流结束）的时长。还在跑就是 undefined。 */
+      readonly duration: number | undefined
+      readonly tokens: number | undefined
+      readonly cost: number | undefined
+      /** 失败时的错误文字。 */
+      readonly error: string | undefined
+      readonly text: string
+      readonly toolCount: number
+      /** 这次请求发了什么；插件没记、或对不上就是 undefined。 */
+      readonly request: RequestRecord | undefined
+    }
+  | {
+      readonly kind: "tool"
+      readonly id: string
+      readonly messageID: string
+      readonly toolID: string
+      readonly name: string
+      readonly status: "streaming" | "running" | "completed" | "error"
+      readonly created: number
+      /** 工具实际执行的时长；还没跑完就是 undefined。 */
+      readonly duration: number | undefined
+      readonly text: string
+      readonly error: string | undefined
+    }
+  | {
+      /** 其他消息：压缩、切换模型、系统提示等，各占一行。 */
+      readonly kind: "event"
+      readonly id: string
+      readonly messageID: string
+      readonly label: Exclude<SessionMessageInfo["type"], "user" | "assistant"> | "request"
+      readonly created: number
+      readonly text: string
+      readonly request: RequestRecord | undefined
+    }
+
+const PREVIEW = 120
+
+/** 单行预览：空白压成一个空格，太长截断。 */
+export function preview(text: string): string {
+  const flat = text.replaceAll(/\s+/g, " ").trim()
+  return flat.length > PREVIEW ? `${flat.slice(0, PREVIEW)}…` : flat
+}
+
+function totalTokens(tokens: { input: number; output: number; reasoning: number; cache: { read: number; write: number } }) {
+  return tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write
+}
+
+/** 工具参数里最能说明它在干什么的那一项；都没有就给整段参数。 */
+export function toolText(input: Record<string, unknown> | undefined): string {
+  if (!input) return ""
+  for (const key of ["description", "command", "path", "file_path", "pattern", "query", "prompt", "url"]) {
+    const value = input[key]
+    if (typeof value === "string" && value.trim() !== "") return value
+  }
+  return JSON.stringify(input)
+}
+
+function errorText(error: { message?: string; data?: unknown } | undefined): string | undefined {
+  if (!error) return undefined
+  if (error.message) return error.message
+  return typeof error.data === "string" ? error.data : JSON.stringify(error.data)
+}
+
+/** 内容片段里模型写的文字，拼成一段。 */
+function stepText(content: readonly { type: string; text?: string }[]): string {
+  return content
+    .filter((part) => part.type === "text" && part.text)
+    .map((part) => part.text)
+    .join("\n")
+}
+
+/**
+ * 会话消息加请求记录 → 轨迹表的行，按时间先后排。
+ *
+ * - 一条用户消息开一个轮次，前面插一行 `turn`。
+ * - 一条助手消息是一个步骤；它里面的每个工具片段单独成一行，跟在步骤后面。
+ * - 请求记录对到步骤：每条记录归给创建时间不晚于它的下一条还没认领的助手消息。
+ *   对不上的（压缩、起标题的请求，或者助手消息还没出来）变成一行 `request`。
+ */
+export function buildRows(messages: readonly SessionMessageInfo[], records: readonly RequestRecord[]): Row[] {
+  const rows: Row[] = []
+  const pending = [...records].sort((a, b) => a.created - b.created || a.seq - b.seq)
+  let claimed = 0
+  let turn = 0
+
+  for (const message of messages) {
+    const created = message.time.created
+
+    // 这条消息之前发出去、却没有对应助手消息的请求。助手消息认领其中最晚的一条。
+    let upto = claimed
+    while (upto < pending.length && pending[upto]!.created <= created) upto++
+
+    if (claimed < upto && message.type !== "assistant") {
+      for (const record of pending.slice(claimed, upto)) {
+        rows.push({
+          kind: "event",
+          id: `request/${record.seq}`,
+          messageID: message.id,
+          label: "request",
+          created: record.created,
+          text: "",
+          request: record,
+        })
+      }
+      claimed = upto
+    }
+
+    if (message.type === "user") {
+      turn++
+      rows.push({
+        kind: "turn",
+        id: `turn/${message.id}`,
+        index: turn,
+        created,
+        text: preview(message.text),
+        messageID: message.id,
+      })
+      continue
+    }
+
+    if (message.type === "assistant") {
+      // 紧挨着这条消息的请求就是它的；比它更早、没被认领的是别的请求（压缩、起标题）。
+      for (const other of pending.slice(claimed, Math.max(claimed, upto - 1))) {
+        rows.push({
+          kind: "event",
+          id: `request/${other.seq}`,
+          messageID: message.id,
+          label: "request",
+          created: other.created,
+          text: "",
+          request: other,
+        })
+      }
+      const request = upto > claimed ? pending[upto - 1] : undefined
+      claimed = upto
+      const tools = message.content.filter((part) => part.type === "tool")
+      const duration =
+        message.time.completed !== undefined || message.time.streamed !== undefined
+          ? (message.time.completed ?? message.time.streamed!) - created
+          : undefined
+
+      rows.push({
+        kind: "step",
+        id: `step/${message.id}`,
+        messageID: message.id,
+        created,
+        firstToken:
+          message.time.firstToken !== undefined ? message.time.firstToken - created : undefined,
+        duration,
+        tokens: message.tokens ? totalTokens(message.tokens) : undefined,
+        cost: message.cost,
+        error: errorText(message.error),
+        /** 没写文字只调了工具时为空，由界面写"N 个工具"。 */
+        text: preview(stepText(message.content)),
+        toolCount: tools.length,
+        request,
+      })
+
+      for (const tool of tools) {
+        const state = tool.state
+        const input = state.status === "streaming" ? undefined : state.input
+        rows.push({
+          kind: "tool",
+          id: `tool/${message.id}/${tool.id}`,
+          messageID: message.id,
+          toolID: tool.id,
+          name: tool.name,
+          status: state.status,
+          created: tool.time.created,
+          duration:
+            tool.time.completed !== undefined ? tool.time.completed - (tool.time.ran ?? tool.time.created) : undefined,
+          text: preview(toolText(input)),
+          error: state.status === "error" ? errorText(state.error) : undefined,
+        })
+      }
+      continue
+    }
+
+    rows.push({
+      kind: "event",
+      id: `event/${message.id}`,
+      messageID: message.id,
+      label: message.type,
+      created,
+      text: preview(eventText(message)),
+      request: undefined,
+    })
+  }
+
+  for (const record of pending.slice(claimed)) {
+    rows.push({
+      kind: "event",
+      id: `request/${record.seq}`,
+      messageID: "",
+      label: "request",
+      created: record.created,
+      text: "",
+      request: record,
+    })
+  }
+
+  return rows
+}
+
+/** 其他消息的单行摘要。 */
+function eventText(message: Exclude<SessionMessageInfo, { type: "user" | "assistant" }>): string {
+  switch (message.type) {
+    case "compaction":
+      return message.status === "failed" ? (errorText(message.error) ?? "") : message.summary
+    case "idle":
+      return message.error ? (errorText(message.error) ?? "") : message.outcome
+    case "shell":
+      return message.command
+    case "skill":
+    case "synthetic":
+    case "system":
+      return message.text
+    case "model-switched":
+      return message.model.id
+    case "agent-switched":
+      return message.agent
+    case "location-switched":
+      return ""
+  }
+}
+
+/** 请求头部的概述：系统提示词各来源的字数、工具数、选项，检查器直接显示。 */
+export function headSummary(head: RequestHead): { sources: { key: string; chars: number }[]; tools: number; options: Record<string, unknown> } {
+  const sources = head.system.map((part) => {
+    const item = part as { text?: unknown; metadata?: { experimental?: { instructions?: { key?: unknown } } } }
+    const key = item.metadata?.experimental?.instructions?.key
+    return {
+      key: typeof key === "string" ? key : "",
+      chars: typeof item.text === "string" ? item.text.length : 0,
+    }
+  })
+  return { sources, tools: Object.keys(head.tools).length, options: head.options }
+}

@@ -1,0 +1,32 @@
+/** 表里的几个数的写法。没有的数统一显示 "—"。 */
+export function createTrajectoryFormatter(locale: string) {
+  const number = new Intl.NumberFormat(locale)
+  const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 })
+  const usd = new Intl.NumberFormat(locale, { style: "currency", currency: "USD" })
+  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "numeric", second: "numeric" })
+
+  return {
+    /** 12.3s、1m 04s；不到 1 秒给毫秒。 */
+    duration(ms: number | undefined): string {
+      if (ms === undefined) return "—"
+      if (ms < 1_000) return `${ms}ms`
+      if (ms < 60_000) return `${(ms / 1_000).toFixed(1)}s`
+      const minutes = Math.floor(ms / 60_000)
+      return `${minutes}m ${String(Math.floor((ms % 60_000) / 1_000)).padStart(2, "0")}s`
+    },
+    tokens(value: number | undefined): string {
+      return value === undefined ? "—" : compact.format(value)
+    },
+    tokensExact(value: number | undefined): string {
+      return value === undefined ? "—" : number.format(value)
+    },
+    /** 小额给四位小数：一步的成本常常不到一分钱，两位小数全是 0。 */
+    cost(value: number | undefined): string {
+      if (value === undefined) return "—"
+      return value < 1 && value > 0 ? `$${value.toFixed(4)}` : usd.format(value)
+    },
+    time(value: number | undefined): string {
+      return value === undefined ? "—" : time.format(value)
+    },
+  }
+}
