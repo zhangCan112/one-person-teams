@@ -298,10 +298,10 @@ function TrajectoryRow(props: {
   const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
   const [root, setRoot] = createSignal<HTMLButtonElement>()
   const step = createMemo(() => (props.row.kind === "step" ? props.row : undefined))
-  /** 步骤行尾的调用计数：有工具就一直显示，收起时它是唯一的线索。 */
+  /** 步骤行尾的调用计数：写了文字又调了工具时标在文字后面；没写文字时整行就是计数，不再重复。 */
   const toolCount = createMemo(() => {
     const value = step()
-    return value && value.toolCount > 0 ? value.toolCount : 0
+    return value?.text && value.toolCount > 0 ? value.toolCount : 0
   })
 
   // 这一行带着焦点滚出已挂载的范围时，先把焦点交回滚动容器，不让浏览器去滚别的地方。
