@@ -57,13 +57,11 @@ export type Row =
       readonly head: string | undefined
     }
   | {
-      /** 系统提示词行：请求头部和上一步不一样时出一行，点开看全文。 */
+      /** 系统提示词行：这张表最前面出一行，点开看全文。后来变了由官方的系统消息行交代（那是上下文行）。 */
       readonly kind: "system"
       readonly id: string
       readonly hash: string
       readonly created: number
-      /** 是这张表里第一次出现的系统提示词，还是后来变过的。 */
-      readonly first: boolean
     }
   | {
       /**
@@ -124,6 +122,8 @@ export type Row =
       readonly created: number
       readonly text: string
       readonly request: RequestRecord | undefined
+      /** 这一行代表了几条请求记录；重试时消息没变的记录合成一行。不出就是 1。 */
+      readonly count?: number
     }
 
 const PREVIEW = 120
@@ -213,9 +213,10 @@ function contextSource(
  * - 一条用户消息开一个轮次，前面插一行 `turn`。
  * - 一条助手消息是一个步骤：先一行 `boundary`（请求分隔），再一行 `step`（助手消息），
  *   然后它里面的每个工具片段单独成一行。
- * - 请求头部变了，那一步前面先出一行 `system`。
+ * - 表的最前面出一行 `system`（初始系统提示词）。
  * - 请求记录对到步骤：每条记录归给创建时间不晚于它的下一条还没认领的助手消息。
- *   对不上的（压缩、起标题的请求，或者助手消息还没出来）变成一行 `request`。
+ *   对不上的（压缩、起标题的请求，或者助手消息还没出来）变成一行 `request`；
+ *   消息没变的连续记录（限流重试）合成一行。
  */
 export function buildRows(messages: readonly SessionMessageInfo[], records: readonly RequestRecord[]): Row[] {
   const rows: Row[] = []
@@ -252,17 +253,7 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
     while (upto < pending.length && pending[upto]!.created <= created) upto++
 
     if (claimed < upto && message.type !== "assistant") {
-      for (const record of pending.slice(claimed, upto)) {
-        rows.push({
-          kind: "event",
-          id: `request/${record.seq}`,
-          messageID: message.id,
-          label: "request",
-          created: record.created,
-          text: "",
-          request: record,
-        })
-      }
+      rows.push(...requestEvents(pending.slice(claimed, upto), message.id))
       claimed = upto
     }
 
@@ -289,7 +280,7 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
         created,
         text: preview(message.text),
         messageID: message.id,
-        skills: (message.skills ?? []).map((skill) => ({ name: skill.name, chars: skill.text.length })),
+        skills: (message.skills ?? []).map((skill) => ({ name: skill.name, chars: (skill.text ?? "").length })),
         files: message.files?.length ?? 0,
       })
       continue
@@ -297,17 +288,7 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
 
     if (message.type === "assistant") {
       // 紧挨着这条消息的请求就是它的；比它更早、没被认领的是别的请求（压缩、起标题）。
-      for (const other of pending.slice(claimed, Math.max(claimed, upto - 1))) {
-        rows.push({
-          kind: "event",
-          id: `request/${other.seq}`,
-          messageID: message.id,
-          label: "request",
-          created: other.created,
-          text: "",
-          request: other,
-        })
-      }
+      rows.push(...requestEvents(pending.slice(claimed, Math.max(claimed, upto - 1)), message.id))
       const request = upto > claimed ? pending[upto - 1] : undefined
       claimed = upto
       const tools = message.content.filter((part) => part.type === "tool")
@@ -316,17 +297,9 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
           ? (message.time.completed ?? message.time.streamed!) - created
           : undefined
 
-      if (request) {
-        if (request.head !== lastHead) {
-          rows.push({
-            kind: "system",
-            id: `system/${request.head}`,
-            hash: request.head,
-            created: request.created,
-            first: lastHead === undefined,
-          })
-          lastHead = request.head
-        }
+      if (request && lastHead === undefined) {
+        rows.push({ kind: "system", id: `system/${request.head}`, hash: request.head, created: request.created })
+        lastHead = request.head
       }
 
       rows.push({
@@ -389,7 +362,7 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
         created,
         source: source.source,
         detail: source.detail,
-        text: preview(message.text || message.description),
+        text: preview(message.text || message.description || ""),
       })
       continue
     }
@@ -405,18 +378,35 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
     })
   }
 
-  for (const record of pending.slice(claimed)) {
+  rows.push(...requestEvents(pending.slice(claimed), ""))
+
+  return rows
+}
+
+/**
+ * 没对上任何一步的请求记录 → 事件行。限流重试时每次尝试都发一次请求、消息一字不变，
+ * 这样的连续记录合成一行，`count` 写明合了几条。
+ */
+function requestEvents(records: readonly RequestRecord[], messageID: string): Row[] {
+  const rows: Extract<Row, { kind: "event" }>[] = []
+  for (const record of records) {
+    const previous = rows.at(-1)
+    const last = previous?.request
+    if (previous && last && last.messages.hash === record.messages.hash) {
+      rows[rows.length - 1] = { ...previous, count: (previous.count ?? 1) + 1 }
+      continue
+    }
     rows.push({
       kind: "event",
       id: `request/${record.seq}`,
-      messageID: "",
+      messageID,
       label: "request",
       created: record.created,
       text: "",
       request: record,
+      count: 1,
     })
   }
-
   return rows
 }
 
@@ -450,7 +440,7 @@ type Source = { key: string; chars: number; text: string }
  * 清单里每项一个来源；没有清单的段自成一项。清单形状不对时退回整段文字。
  */
 export function headSummary(head: RequestHead): { sources: Source[]; tools: number; options: Record<string, unknown> } {
-  const sources = head.system.flatMap((part) => {
+  const sources = head.system.flatMap((part, index) => {
     const item = part as { text?: unknown; metadata?: { experimental?: { instructions?: unknown } } }
     const list = item.metadata?.experimental?.instructions
     if (Array.isArray(list)) {
@@ -461,7 +451,17 @@ export function headSummary(head: RequestHead): { sources: Source[]; tools: numb
       if (named.length > 0) return named
     }
     const text = typeof item.text === "string" ? item.text : ""
-    return [{ key: "", chars: text.length, text }]
+    return [{ key: unnamedSource(text, index), chars: text.length, text }]
   })
   return { sources, tools: Object.keys(head.tools).length, options: head.options }
+}
+
+/**
+ * 没有来源清单的段官方不给名字，按内容认：运行规则、模型信息、工作区提示。认不出的按序号叫 `part-N`。
+ */
+function unnamedSource(text: string, index: number): string {
+  if (text.startsWith("You are an AI agent")) return "core/harness"
+  if (text.startsWith("# Your Model")) return "core/model"
+  if (text.includes("`execute`") && text.includes("worktree")) return "core/worktree"
+  return `part-${index + 1}`
 }

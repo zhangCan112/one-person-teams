@@ -155,6 +155,18 @@ describe("buildRows", () => {
     expect(rows[0]).toMatchObject({ kind: "event", label: "request", text: "3" })
   })
 
+  test("限流重试：消息没变的连续请求合成一行，写明重试了几次；消息变了的另起一行", () => {
+    const retry = { ...record(2, 1_020), messages: { count: 10, hash: "e".repeat(64), bytes: 1000 } }
+    const again = { ...record(3, 1_040), messages: { count: 10, hash: "e".repeat(64), bytes: 1000 } }
+    const rows = buildRows(
+      [user("msg_1", "hi", 1_000), assistant("msg_2", 1_100)],
+      [{ ...record(1, 1_010), messages: { count: 10, hash: "e".repeat(64), bytes: 1000 } }, retry, again, { ...record(4, 1_050), messages: { count: 10, hash: "e".repeat(64), bytes: 1000 } }],
+    )
+    expect(kinds(rows).filter((id) => id.includes("request"))).toEqual(["event:request/1"])
+    expect(rows.find((row) => "label" in row && row.label === "request")).toMatchObject({ kind: "event", label: "request", count: 3 })
+    expect(step(rows, "msg_2").request?.seq).toBe(4)
+  })
+
   test("思考的文字单独给出，没有正文的步骤拿它当标题", () => {
     const rows = buildRows(
       [assistant("msg_1", 1_000, { content: [{ type: "reasoning", text: "Let me look" }, { type: "tool", id: "t", name: "read", state: { status: "pending" }, time: { created: 1 } }] })],
@@ -178,7 +190,7 @@ describe("buildRows", () => {
     expect(rows.filter((row) => row.kind === "tool").map((row) => row.kind === "tool" && row.result)).toEqual(["file body", "raw output"])
   })
 
-  test("头部变了就在那一步前面出一行系统提示词；没变不出", () => {
+  test("系统提示词行只在最前面出一行初始的；后来变了由官方的系统消息行交代", () => {
     const first = record(1, 950)
     const second = { ...record(2, 1_550), head: "c".repeat(64) }
     const third = record(3, 1_700)
@@ -187,7 +199,7 @@ describe("buildRows", () => {
       [first, second, third],
     )
     const systems = rows.flatMap((row) => (row.kind === "system" ? [`${row.id}@${rows.indexOf(row)}`] : []))
-    expect(systems).toEqual([`system/${first.head}@1`, `system/${second.head}@5`])
+    expect(systems).toEqual([`system/${first.head}@1`])
     expect(rows[1]).toMatchObject({ kind: "system", created: 950 })
   })
 
@@ -286,7 +298,7 @@ describe("headSummary", () => {
   test("按来源拆开：带来源清单的段每个来源一项，带全文；没有清单的段自成一项", () => {
     expect(headSummary(head)).toEqual({
       sources: [
-        { key: "", chars: 16, text: "you are an agent" },
+        { key: "part-1", chars: 16, text: "you are an agent" },
         { key: "core/codemode", chars: 19, text: "# Code Mode\ncatalog" },
         { key: "core/instructions", chars: 28, text: "Instructions from: AGENTS.md" },
       ],
@@ -297,6 +309,15 @@ describe("headSummary", () => {
 
   test("来源清单形状不对时退回整段的文字，不抛错", () => {
     const odd = { ...head, system: [{ type: "text", text: "body", metadata: { experimental: { instructions: { key: "k" } } } }] }
-    expect(headSummary(odd).sources).toEqual([{ key: "", chars: 4, text: "body" }])
+    expect(headSummary(odd).sources).toEqual([{ key: "part-1", chars: 4, text: "body" }])
+  })
+
+  test("没有清单的段按内容起名：运行规则、模型信息、工作区提示；认不出的按序号", () => {
+    const plain = (text: string) => ({ type: "text", text })
+    const summary = headSummary({
+      ...head,
+      system: [plain("You are an AI agent running in OpenCode"), plain("# Your Model\n- Name: x"), plain("When you create a worktree, `execute` moves the session"), plain("mystery")],
+    })
+    expect(summary.sources.map((source) => source.key)).toEqual(["core/harness", "core/model", "core/worktree", "part-4"])
   })
 })

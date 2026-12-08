@@ -388,7 +388,7 @@ function TrajectoryRow(props: {
         </>
       )
     }
-    if (row.kind === "system") return <>{ctx.t(row.first ? "row.system.first" : "row.system.changed")}</>
+    if (row.kind === "system") return <>{ctx.t("row.system.first")}</>
     if (row.kind === "context") {
       // 标签后面先写是什么（路径、智能体名、变了的来源），再跟内容。
       const head = row.detail ? `${ctx.t(CONTEXT_KEY[row.source])} · ${row.detail}` : ctx.t(CONTEXT_KEY[row.source])
@@ -437,9 +437,12 @@ function TrajectoryRow(props: {
     if (row.kind === "event") {
       // 压缩行的标签已经说明是什么，后面直接跟摘要。
       const label = row.label === "compaction" || !KIND_LABEL[row.label] ? "" : `${ctx.t(KIND_LABEL[row.label])} · `
+      // 合了几条记录（限流重试）就写明。
+      const count = row.label === "request" && (row.count ?? 0) > 1 ? ` ×${row.count}` : ""
       return (
         <>
           {label}
+          {count}
           {row.text}
         </>
       )
