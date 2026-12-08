@@ -188,4 +188,5 @@ export default {
   "column.input": "输入",
   "column.model": "模型",
   "column.tools": "工具",
+  "usage.tokens": "Token",
 }

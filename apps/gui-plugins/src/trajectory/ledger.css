@@ -1,0 +1,356 @@
+/*
+ * 轨迹账本的样式：照 DSH 的记录表画的一行（docs/trajectory-dsh-ui-parity.md「账本」一节）。
+ * 颜色只用「配色映射」表里的主题变量和 color-mix，不写 Tailwind 调色板类名。
+ */
+
+/* 滚动容器的父级是容器查询的容器：工具行两栏的 36cqw 和窄屏（≤620px）的判断都以它为准。 */
+.trj-container {
+  container: trajectory-ledger / inline-size;
+}
+
+/* --- 一行 --- */
+
+.trj-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  /* 高度由虚拟列表按行给（普通 30、摘要 20、只有请求的行 0），行占满外层定位的格子。 */
+  height: 100%;
+  /* 只有右内边距：请求圆点、竖轨、轮次标签都锚在行左缘（left:0 / left:12px），
+     DSH 里它们贴着表格左缘；左边的留白由事件格自己的 padding-left 让出来。 */
+  padding: 0 8px 0 0;
+  border-bottom: 0.5px solid var(--border-weaker-base);
+  color: var(--text-strong);
+  font-size: 12px;
+  cursor: default;
+}
+
+.trj-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--text-interactive-base);
+}
+
+@media (hover: hover) {
+  .trj-row:not([data-selected]):not(.trj-row-request-only):hover {
+    background: var(--background-weak);
+  }
+}
+
+.trj-row[data-selected] {
+  background: var(--background-strong);
+}
+
+/* 一轮（或「轮次之间」）的第一行：上沿一条 2px 的分隔线。
+   表的第一行的线在滚动容器顶端之外（top:-1px），被裁掉，看不见。 */
+.trj-row[data-section-start]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: -1px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--border-weaker-base);
+  pointer-events: none;
+}
+
+/* 摘要行：折起来的一轮或一步留在原地的占位，点它展开。 */
+.trj-row-summary {
+  cursor: pointer;
+}
+
+/* 只有请求、没有记录的行：高度为 0，没有分隔线，只剩圆点。 */
+.trj-row-request-only {
+  border-bottom: 0;
+}
+
+/* --- 事件格 --- */
+
+.trj-event {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  width: 84px;
+  height: 100%;
+  padding: 0 4px 0 36px;
+  overflow: visible;
+}
+
+.trj-event:where(:lang(en)) {
+  width: 122px;
+}
+
+/* --- 请求圆点 --- */
+
+.trj-request {
+  position: absolute;
+  z-index: 6;
+  top: -8px;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.trj-request::before {
+  content: "";
+  position: absolute;
+  top: 5.5px;
+  left: 5.5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-weaker);
+  box-shadow: 0 0 0 2px var(--background-base);
+}
+
+.trj-request:focus-visible {
+  outline: none;
+}
+
+.trj-request:focus-visible::before {
+  background: var(--text-interactive-base);
+}
+
+@media (hover: hover) {
+  .trj-request:hover::before {
+    background: var(--text-interactive-base);
+  }
+}
+
+/* 出错的请求：悬停和聚焦时也是红的。 */
+.trj-request[data-error]::before,
+.trj-request[data-error]:focus-visible::before {
+  background: var(--icon-critical-base);
+}
+
+@media (hover: hover) {
+  .trj-request[data-error]:hover::before {
+    background: var(--icon-critical-base);
+  }
+}
+
+/* --- 轮次竖轨、选中竖条 --- */
+
+.trj-turn-rail,
+.trj-selection-rail {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+}
+
+/* 当前轮次的每一行左侧的浅色竖条。 */
+.trj-turn-rail {
+  z-index: 4;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  background: color-mix(in srgb, var(--text-interactive-base) 22%, var(--background-base));
+}
+
+/* 选中行左侧的强调色竖条。 */
+.trj-selection-rail {
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--text-interactive-base);
+}
+
+/* --- 轮次标签 --- */
+
+.trj-turn-label {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  display: inline-grid;
+  align-items: center;
+  box-sizing: border-box;
+  width: max-content;
+  padding: 1px 5px;
+  border-radius: 0 0 2px 2px;
+  color: var(--text-weak);
+  background: var(--background-weak);
+  font: 8px/10px var(--font-family-mono);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.trj-turn-label-active {
+  color: color-mix(in srgb, var(--text-interactive-base) 55%, var(--text-weak));
+  background: color-mix(in srgb, var(--text-interactive-base) 22%, var(--background-base));
+}
+
+/* 两段文字叠在同一格里：宽的时候写「第 N 轮」，窄的时候只写「#N」。 */
+.trj-turn-label-full,
+.trj-turn-label-compact {
+  grid-area: 1 / 1;
+  max-width: 64px;
+  overflow: hidden;
+  opacity: 1;
+  white-space: nowrap;
+}
+
+.trj-turn-label-compact {
+  max-width: 0;
+  opacity: 0;
+}
+
+/* --- 种类标签 --- */
+
+.trj-kind {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 2px;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 650;
+  letter-spacing: 0.035em;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.trj-kind-user {
+  color: var(--text-interactive-base);
+  background: color-mix(in srgb, var(--text-interactive-base) 12%, transparent);
+}
+
+.trj-kind-message {
+  color: var(--icon-info-active);
+  background: color-mix(in srgb, var(--icon-info-active) 14%, transparent);
+}
+
+.trj-kind-tool {
+  color: var(--icon-warning-active);
+  background: color-mix(in srgb, var(--icon-warning-active) 16%, transparent);
+}
+
+.trj-kind-context {
+  color: color-mix(in srgb, var(--icon-success-active) 68%, var(--text-base));
+  background: color-mix(in srgb, var(--icon-success-active) 14%, transparent);
+}
+
+/* 系统、已压缩、其他事件：灰的。 */
+.trj-kind-neutral {
+  color: var(--text-base);
+  background: var(--background-weak);
+}
+
+/* --- 内容格 --- */
+
+.trj-content {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 正文后面的弱文字标注（轮次的技能和附件、上下文的内容）。 */
+.trj-note {
+  color: var(--text-weak);
+}
+
+/* 只调了工具、没写正文的助手消息。 */
+.trj-tool-call-only {
+  color: var(--text-weak);
+}
+
+/* 工具行：左边工具名加参数，右边箭头加结果，两栏各自单行省略。 */
+.trj-tool {
+  display: grid;
+  grid-template-columns: clamp(180px, calc(36cqw - 56px), 480px) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  font-family: var(--font-family-mono);
+  font-size: 12px;
+}
+
+.trj-tool-call,
+.trj-tool-result {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-base);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trj-tool-name {
+  color: var(--text-strong);
+}
+
+.trj-tool-args {
+  margin-left: 7px;
+  color: var(--text-base);
+}
+
+.trj-tool-arrow {
+  margin-right: 8px;
+  color: var(--text-weaker);
+}
+
+.trj-result-error {
+  color: var(--icon-critical-base);
+}
+
+/* 摘要行：「…」加摘要文字。 */
+.trj-summary {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.trj-summary-ellipsis {
+  flex: none;
+  margin-right: 6px;
+  color: var(--text-weak);
+  font-weight: 600;
+  user-select: none;
+}
+
+.trj-summary-text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-base);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- 窄表 --- */
+
+@container trajectory-ledger (max-width: 620px) {
+  .trj-event {
+    width: 50px;
+    padding-left: 28px;
+  }
+
+  .trj-request {
+    left: 6px;
+  }
+
+  .trj-turn-label-full {
+    max-width: 0;
+    opacity: 0;
+  }
+
+  .trj-turn-label-compact {
+    max-width: 64px;
+    opacity: 1;
+  }
+}

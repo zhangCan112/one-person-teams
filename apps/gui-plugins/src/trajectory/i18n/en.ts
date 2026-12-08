@@ -188,4 +188,5 @@ export default {
   "column.input": "Input",
   "column.model": "Model",
   "column.tools": "Tools",
+  "usage.tokens": "Tokens",
 }

@@ -1,8 +1,9 @@
 import { lazy, onCleanup, Suspense } from "solid-js"
-import { usePanel, type Plugin } from "@opencode/plugin/gui"
+import { Style, usePanel, type Plugin } from "@opencode/plugin/gui"
 import { BuiltinPanel, onIdle, type BuiltinPanelTab } from "@opencode/plugin/gui/builtin"
 import type definition from "./index"
 import type { ScrollPositions } from "./tab"
+import ledgerStyles from "./ledger.css?inline"
 
 const ICON = "sessions-stack"
 
@@ -10,6 +11,8 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
   const TrajectoryTab = lazy(() => import("./tab"))
   // Compile the tab while the app idles, so the first open renders at once.
   onCleanup(onIdle(() => void TrajectoryTab.preload()))
+
+  ctx.add(Style, ledgerStyles)
 
   // 页签切走时整块会卸掉。记下每个会话离开时的位置和折叠状态，切回来接着看，而不是跳回最新。
   const scrollPositions: ScrollPositions = new Map()

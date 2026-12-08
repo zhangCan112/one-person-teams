@@ -81,6 +81,8 @@ export type Row =
       readonly firstToken: number | undefined
       /** 这一步从发请求到工具跑完（或流结束）的时长。还在跑就是 undefined。 */
       readonly duration: number | undefined
+      /** 这条助手消息从创建到流结束的毫秒数（`time.streamed` − 创建时间）；没有 `time.streamed` 就是 undefined。 */
+      readonly replied: number | undefined
       readonly tokens: number | undefined
       readonly cost: number | undefined
       /** 失败时的错误文字。 */
@@ -102,6 +104,10 @@ export type Row =
       readonly created: number
       /** 工具实际执行的时长；还没跑完就是 undefined。 */
       readonly duration: number | undefined
+      /** 工具开始执行的时刻（毫秒时间戳）；没开始执行就是 undefined。 */
+      readonly ran: number | undefined
+      /** 工具执行结束的时刻（毫秒时间戳）；还没跑完就是 undefined。 */
+      readonly completed: number | undefined
       readonly text: string
       /** 结果的预览；没跑完就是空。 */
       readonly result: string
@@ -306,6 +312,7 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
         message.time.completed !== undefined || message.time.streamed !== undefined
           ? (message.time.completed ?? message.time.streamed!) - created
           : undefined
+      const replied = message.time.streamed !== undefined ? message.time.streamed - created : undefined
 
       stepInTurn++
       rows.push({
@@ -317,6 +324,7 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
         firstToken:
           message.time.firstToken !== undefined ? message.time.firstToken - created : undefined,
         duration,
+        replied,
         tokens: message.tokens ? totalTokens(message.tokens) : undefined,
         cost: message.cost,
         error: errorText(message.error),
@@ -341,6 +349,8 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
           created: tool.time.created,
           duration:
             tool.time.completed !== undefined ? tool.time.completed - (tool.time.ran ?? tool.time.created) : undefined,
+          ran: tool.time.ran,
+          completed: tool.time.completed,
           text: preview(toolText(input)),
           result: preview(messageText({ content: output })),
           error: state.status === "error" ? errorText(state.error) : undefined,

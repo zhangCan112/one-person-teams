@@ -270,19 +270,19 @@ describe("turnSections", () => {
 
   test("每行标出属于第几轮和是不是这一轮的第一行；第一条轮次行之前是「轮次之间」", () => {
     const sections = turnSections(rows)
-    expect(sections.get("system/x")).toEqual({ turn: null, start: true })
-    expect(sections.get("event/x")).toEqual({ turn: null, start: false })
-    expect(sections.get("turn/a")).toEqual({ turn: 3, start: true })
-    expect(sections.get("step/a1")).toEqual({ turn: 3, start: false })
-    expect(sections.get("tool/a1/x")).toEqual({ turn: 3, start: false })
-    expect(sections.get("turn/b")).toEqual({ turn: 4, start: true })
-    expect(sections.get("context/x")).toEqual({ turn: 4, start: false })
+    expect(sections.get("system/x")).toEqual({ turn: null, start: true, id: null })
+    expect(sections.get("event/x")).toEqual({ turn: null, start: false, id: null })
+    expect(sections.get("turn/a")).toEqual({ turn: 3, start: true, id: "turn/a" })
+    expect(sections.get("step/a1")).toEqual({ turn: 3, start: false, id: "turn/a" })
+    expect(sections.get("tool/a1/x")).toEqual({ turn: 3, start: false, id: "turn/a" })
+    expect(sections.get("turn/b")).toEqual({ turn: 4, start: true, id: "turn/b" })
+    expect(sections.get("context/x")).toEqual({ turn: 4, start: false, id: "turn/b" })
   })
 
   test("摘要行跟着它前面那轮走，不是任何一轮的第一行", () => {
     const shown = visibleRows(rows, toggleFold(createFold(), { kind: "turn", id: "turn/a" }))
     const sections = turnSections(shown)
-    expect(sections.get("summary/turn/turn/a")).toEqual({ turn: 3, start: false })
+    expect(sections.get("summary/turn/turn/a")).toEqual({ turn: 3, start: false, id: "turn/a" })
   })
 })
 

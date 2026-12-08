@@ -36,8 +36,8 @@ describe("clampInspectorWidth", () => {
 })
 
 describe("inspectorWidthAt", () => {
-  test("拖动条：检查器宽度是容器右边缘到指针的距离，再夹一次", () => {
-    expect(inspectorWidthAt(900, 200, 1000)).toBe(300)
+  test("拖动条：检查器宽度是容器右边缘到指针的距离，再夹一次；贴到最小值就夹住", () => {
+    expect(inspectorWidthAt(900, 200, 1000)).toBe(INSPECTOR_MIN)
     expect(inspectorWidthAt(0, 200, 1000)).toBe(1000 - TABLE_MIN_WIDTH)
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { SessionMessageAssistant } from "@opencode/client/promise"
-import { stepUsage, summarizeUsage, usageRows } from "./usage"
+import { MIN_GENERATION_MS, stepUsage, summarizeUsage, usageRows } from "./usage"
 
 type Message = Record<string, unknown>
 
@@ -40,6 +40,14 @@ describe("stepUsage", () => {
   test("流结束得和首 token 同一毫秒时不除以零，吞吐量没有", () => {
     const same = assistant({ id: "msg_3", type: "assistant", time: { created: 0, firstToken: 10, streamed: 10 }, content: [], tokens: { input: 1, output: 5, reasoning: 0, cache: { read: 0, write: 0 } } })
     expect(stepUsage(same)).toMatchObject({ generation: 0, throughput: undefined, cacheHit: 0 })
+  })
+
+  test("生成只有几毫秒（一次把内容全吐完的回复）不算吞吐量，免得出每秒上万个词元", () => {
+    const burst = assistant({ id: "msg_4", type: "assistant", time: { created: 0, firstToken: 4_000, streamed: 4_003 }, content: [], tokens: { input: 1, output: 44, reasoning: 0, cache: { read: 0, write: 0 } } })
+    expect(stepUsage(burst)).toMatchObject({ generation: 3, throughput: undefined })
+    const slow = assistant({ ...burst, id: "msg_5", time: { created: 0, firstToken: 4_000, streamed: 4_050 } })
+    expect(stepUsage(slow).throughput).toBeCloseTo(44 / 0.05)
+    expect(MIN_GENERATION_MS).toBe(50)
   })
 })
 

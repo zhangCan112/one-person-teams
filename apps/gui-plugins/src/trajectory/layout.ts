@@ -1,10 +1,10 @@
 import { Schema } from "effect"
 
-/** 检查器（右侧详情）的宽度范围。 */
-export const INSPECTOR_MIN = 240
+/** 检查器（右侧详情）的宽度范围，照 DSH 的 `clamp(320px, 38%, 440px)`：最小 320、默认 440。 */
+export const INSPECTOR_MIN = 320
 export const INSPECTOR_MAX = 720
 /** 检查器的初始宽度。 */
-export const INSPECTOR_DEFAULT = 320
+export const INSPECTOR_DEFAULT = 440
 /** 并排时表至少留这么宽：放得下轮次号、四个字的标签（「上下文」）和右边的三个数。 */
 export const TABLE_MIN_WIDTH = 300
 /** 容器窄于这个宽度时，表和检查器不再并排。 */

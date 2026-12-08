@@ -1,14 +1,14 @@
-import { batch, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js"
+import { batch, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createVirtualizer } from "@tanstack/solid-virtual"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { Icon } from "@opt-harness/ui/icon"
-import { useI18n } from "@opt-harness/ui/context/i18n"
 import { createKeyed, usePlugin, type MountedSession, type Persisted } from "@opencode/plugin/gui"
 import type definition from "./index"
-import { createTrajectoryFormatter } from "./format"
 import Inspector from "./inspector"
-import { clampInspectorWidth, inspectorWidthAt, layoutMode } from "./layout"
+import { LedgerRow } from "./ledger"
+import { clampInspectorWidth, INSPECTOR_DEFAULT, layoutMode } from "./layout"
+import { Overview } from "./overview"
 import {
   allTurnsFolded,
   copyFold,
@@ -17,25 +17,28 @@ import {
   selectRecords,
   toggleFold,
   transitionFollow,
+  turnSections,
   visibleRows,
   type Fold,
   type FoldTarget,
   type FollowState,
   type RecordsState,
+  type RowSection,
 } from "./machine"
 import { loadedMessages } from "./tracker"
-import { buildRows, type Row } from "./rows"
+import { buildRows, type Row, type TrackedRequest } from "./rows"
 import { syncRecords } from "./records"
 import {
   createSearchState,
   findMatches,
   normalizeQuery,
-  searchCount,
   searchableParts,
   transitionSearch,
   type SearchEvent,
   type SearchState,
 } from "./search"
+import { timelineSpans, turnStarts } from "./timeline"
+import { Toolbar } from "./toolbar"
 
 const ROW_HEIGHT = 30
 const EMPTY_IDS: readonly string[] = []
@@ -43,53 +46,14 @@ const EMPTY_IDS: readonly string[] = []
 /** 「上下文」页签的面板键：`<插件 id>:<面板 id>`。 */
 const CONTEXT_PANEL = "context:main"
 
-const KIND_LABEL = {
-  compaction: "row.kind.compaction",
-  "model-switched": "row.kind.model-switched",
-  "agent-switched": "row.kind.agent-switched",
-  "location-switched": "row.kind.location-switched",
-  system: "row.kind.system",
-  synthetic: "row.kind.synthetic",
-  skill: "row.kind.skill",
-  shell: "row.kind.shell",
-  idle: "row.kind.idle",
-  request: "row.kind.request",
-} as const
+/** 一次选中：表里的一行，或一个请求（按它在会话里的记录序号）。 */
+type Selection = { readonly kind: "row"; readonly id: string } | { readonly kind: "request"; readonly seq: number }
 
-/** 种类标签和它的颜色：一列窄标签，每种行一个颜色。 */
-type Tag = "user" | "assistant" | "thinking" | "tool" | "context" | "system" | "compacted" | "other"
-
-const TAG_CLASS: Record<Tag, string> = {
-  user: "bg-blue-500/10 text-blue-600",
-  assistant: "bg-indigo-500/10 text-indigo-600",
-  thinking: "bg-purple-500/10 text-purple-600",
-  tool: "bg-orange-500/10 text-orange-600",
-  context: "bg-emerald-500/10 text-emerald-600",
-  system: "bg-zinc-500/10 text-zinc-600",
-  compacted: "bg-zinc-500/10 text-zinc-600",
-  other: "bg-zinc-500/10 text-zinc-600",
-}
-
-/** 每种上下文行的文案键。 */
-const CONTEXT_KEY = {
-  instruction: "row.context.instruction",
-  background: "row.context.background",
-  subagent: "row.context.subagent",
-  notice: "row.context.notice",
-  automation: "row.context.automation",
-  other: "row.context.other",
-} as const
-
-/** 每种标签的文案键。 */
-const TAG_KEY: Record<Tag, string> = {
-  user: "row.tag.user",
-  assistant: "row.tag.assistant",
-  thinking: "row.tag.thinking",
-  tool: "row.tag.tool",
-  context: "row.tag.context",
-  system: "row.tag.system",
-  compacted: "row.kind.compaction",
-  other: "row.tag.other",
+/** 一行的高度：摘要行 20，只有请求的行 0，其余 30。虚拟列表按行估高，行自己占满外层的格子。 */
+function rowHeight(row: Row): number {
+  if (row.kind === "summary") return 20
+  if (row.kind === "event" && row.label === "request" && row.request !== undefined) return 0
+  return ROW_HEIGHT
 }
 
 /** 每个会话离开轨迹页时的样子，存活在插件实例里：侧栏页签切走会卸掉整块。 */
@@ -118,7 +82,7 @@ export default function TrajectoryTab(props: {
   const [root, setRoot] = createSignal<HTMLDivElement>()
   const [containerWidth, setContainerWidth] = createSignal(0)
   createResizeObserver(root, (rect) => setContainerWidth(Math.round(rect.width)))
-  // 拖动分隔条期间的宽度；没在拖就是 undefined，用 store 里存的。
+  // 拖动检查器把手期间的宽度；没在拖就是 undefined，用 store 里存的。
   const [dragging, setDragging] = createSignal<number>()
   const inspectorWidth = () => clampInspectorWidth(dragging() ?? props.inspector.value.width, containerWidth())
 
@@ -130,13 +94,71 @@ export default function TrajectoryTab(props: {
   // 上次离开这个会话时留在哪、折叠成什么样；第一次打开为空。
   const remembered = props.scrollPositions.get(props.session.key)
 
-  // 折叠状态和选中的行都跟着会话走：存下会话的 key，换了会话就不算数。
-  const [view, setView] = createStore<{ fold: Fold; selected: { key: string; id: string } | undefined }>({
+  // 折叠状态、概览条的时长开关和选中项都跟着会话走：存下会话的 key，换了会话就不算数。
+  const [view, setView] = createStore<{
+    fold: Fold
+    /** 时间概览条按实际时长排列；false 时等宽。 */
+    actualDuration: boolean
+    selected: { key: string; selection: Selection } | undefined
+  }>({
     fold: remembered ? copyFold(remembered.fold) : createFold(),
+    actualDuration: true,
     selected: undefined,
   })
-  const selected = () => (view.selected?.key === props.session.key ? view.selected.id : undefined)
-  const selectedRow = createMemo(() => rows().find((row) => row.id === selected()))
+  /** 现在有效的选中项：换了会话、或者选中的行/请求已经不在表里，就不算数。 */
+  const selection = createMemo<Selection | undefined>(() => {
+    const current = view.selected
+    if (current?.key !== props.session.key) return undefined
+    const target = current.selection
+    if (target.kind === "row") return rows().some((row) => row.id === target.id) ? target : undefined
+    return rows().some((row) => "request" in row && row.request?.seq === target.seq) ? target : undefined
+  })
+  const selectedSeq = createMemo(() => {
+    const current = selection()
+    return current?.kind === "request" ? current.seq : undefined
+  })
+  const selectedRow = createMemo(() => {
+    const current = selection()
+    if (current?.kind !== "row") return undefined
+    return rows().find((row) => row.id === current.id)
+  })
+  const selectedRowID = createMemo(() => selectedRow()?.id)
+  /** 选中的请求：步骤行或事件行上带的那次请求（`request.seq` 相等）。 */
+  const selectedRequest = createMemo(() => {
+    const seq = selectedSeq()
+    if (seq === undefined) return undefined
+    for (const row of rows()) {
+      if ("request" in row && row.request?.seq === seq) return row.request
+    }
+    return undefined
+  })
+  /** 选中的请求对应的步骤行 id；只有事件行对得上（请求没落下助手消息）就是 undefined。 */
+  const requestStepID = createMemo(() => {
+    const seq = selectedSeq()
+    if (seq === undefined) return undefined
+    for (const row of rows()) {
+      if (row.kind === "step" && row.request?.seq === seq) return row.id
+    }
+    return undefined
+  })
+  /** 选中的请求重试了几次：同一条请求连续发出的记录数减一；对不上事件行就是 undefined。 */
+  const requestRetries = createMemo(() => {
+    const seq = selectedSeq()
+    if (seq === undefined) return undefined
+    for (const row of rows()) {
+      if (row.kind === "event" && row.label === "request" && row.request?.seq === seq) return (row.count ?? 1) - 1
+    }
+    return undefined
+  })
+  /** 工具行自己没有 `request`：Schema 页签改用它所属步骤（同一个 messageID 的 step 行）那次请求的头部。 */
+  const headHash = createMemo(() => {
+    const row = selectedRow()
+    if (row?.kind !== "tool") return undefined
+    for (const candidate of rows()) {
+      if (candidate.kind === "step" && candidate.messageID === row.messageID) return candidate.request?.head
+    }
+    return undefined
+  })
 
   const fold = (target: FoldTarget) => {
     setView("fold", (current: Fold) => toggleFold(current, target))
@@ -182,8 +204,15 @@ export default function TrajectoryTab(props: {
     setReveal({ id: rowID, n: (reveal()?.n ?? 0) + 1 })
   }
   const dispatchSearch = (event: SearchEvent) => {
-    const next = transitionSearch(search(), event)
-    if (next.state === search()) return
+    const current = search()
+    // 工具栏的搜索框常驻，没有单独的「打开搜索」按钮：关闭状态下收到输入，先过渡到 open 再处理这条事件
+    // （打开时的 focus-input 效果不要，焦点本来就在输入框里）。Escape 发的 close 照旧。
+    const base =
+      current.status === "closed" && event.type === "query.changed"
+        ? transitionSearch(current, { type: "open" }).state
+        : current
+    const next = transitionSearch(base, event)
+    if (next.state === base && base === current) return
     setSearch(next.state)
     for (const effect of next.effects) {
       if (effect.type === "focus-input") searchInput()?.focus()
@@ -198,6 +227,20 @@ export default function TrajectoryTab(props: {
       if (hits) dispatchSearch({ type: "results.changed", rowIDs: hits })
     },
   )
+  /** 表里显示的行：没在搜就是折叠后的全部行；在搜只留命中的行（DSH 搜索时表里只留命中行）。 */
+  const displayedRows = createMemo(() => {
+    if (!searchQuery()) return visible()
+    const hits = new Set(searchHits())
+    return visible().filter((row) => hits.has(row.id))
+  })
+  /** 搜索命中的行集合；没在搜就是 undefined。概览条用它淡出没命中的条。 */
+  const hitIDs = createMemo<ReadonlySet<string> | undefined>(() => {
+    if (!searchQuery()) return undefined
+    return new Set(searchHits())
+  })
+
+  /** 时间概览条的泳道条：用全部行算，不是只显示的行。 */
+  const spans = createMemo(() => timelineSpans(rows()))
 
   const [scroller, setScroller] = createSignal<HTMLDivElement>()
   // 上次离开时在往上读，就仍然算暂停：回来时接着那个位置，不跟着最新一行走。
@@ -254,86 +297,150 @@ export default function TrajectoryTab(props: {
     if (nearTop) loadOlder()
   }
 
-  const onRowClick = (row: Row) => {
-    if (row.kind === "turn") {
-      fold({ kind: "turn", id: row.id })
-      return
-    }
-    // 点一步：选中它；它的调用还收着就同时放开。别的步骤不动。
-    if (row.kind === "step" && row.toolCount > 0 && !callsShown(row.id)) {
-      batch(() => {
-        fold({ kind: "step", id: row.id })
-        setView("selected", { key: props.session.key, id: row.id })
-      })
-      return
-    }
-    setView("selected", { key: props.session.key, id: row.id })
+  /** 单击只选中：调用展开交给双击和工具栏。 */
+  const selectRow = (row: Row) => setView("selected", { key: props.session.key, selection: { kind: "row", id: row.id } })
+  /** 选中一个请求（步骤行或圆点）。 */
+  const selectRequest = (request: TrackedRequest) =>
+    setView("selected", { key: props.session.key, selection: { kind: "request", seq: request.seq } })
+  /** 选中一行并滚过去（概览条、检查器里的跳转）：被折叠藏起来的先展开。 */
+  const selectAndReveal = (rowID: string) => {
+    setView("selected", { key: props.session.key, selection: { kind: "row", id: rowID } })
+    revealRow(rowID)
   }
 
-  /** 步骤行上的圆点：只收放这一步的调用，不改变选中的行。 */
-  const onStepToggle = (row: Row) => {
-    if (row.kind === "step") fold({ kind: "step", id: row.id })
+  /** 每一行属于第几轮：账本的轮次竖轨、轮次标签和双击都要用。 */
+  const sections = createMemo(() => turnSections(rows()))
+  /** 选中记录的轮次分区。 */
+  const selectedSection = createMemo(() => {
+    const row = selectedRow()
+    return row ? sections().get(row.id) : undefined
+  })
+  /** 选中记录所在的轮次号；没有选中就是 null。 */
+  const activeTurn = createMemo(() => selectedSection()?.turn ?? null)
+
+  /**
+   * 一轮里的记录数：轮次行自己加上这一轮的其余行。只有请求的行（重试等）和摘要行不算；
+   * 系统提示词行在所有轮次之前，轮不到它。双击折一轮之前先数一数，只有一条记录的轮次不值得折。
+   */
+  const recordsInTurn = (turnID: string): number => {
+    let count = 0
+    let inside = false
+    for (const row of rows()) {
+      if (row.kind === "turn") inside = row.id === turnID
+      if (!inside || row.kind === "summary") continue
+      if (row.kind === "event" && row.label === "request" && row.request !== undefined) continue
+      count++
+    }
+    return count
   }
+
+  const toggleTurn = (turnID: string) => fold({ kind: "turn", id: turnID })
+  const toggleCalls = (stepID: string) => fold({ kind: "step", id: stepID })
 
   const openContext = () => ctx.layout.open(CONTEXT_PANEL, props.session)
 
-  const mode = createMemo(() => layoutMode(containerWidth(), selected() !== undefined))
+  const mode = createMemo(() => layoutMode(containerWidth(), selection() !== undefined))
 
-  /** 拖分隔条：按住后指针到右边缘的距离就是检查器的宽度，松手时记进 store。 */
-  const onHandleDown = (event: PointerEvent & { currentTarget: HTMLElement }) => {
+  // 拖动期间挂在把手上的监听的收尾；组件卸载时如果还在拖，在这里清掉。
+  let stopDrag: (() => void) | undefined
+  onCleanup(() => stopDrag?.())
+
+  /**
+   * 拖检查器自己的把手：按住后宽度是面板右边缘到指针的距离，松手时记进 store。
+   * 监听挂在对 DOM 的把手上，指针捕获让指针出了面板也继续收到事件。
+   */
+  const onResizeStart = (event: PointerEvent & { currentTarget: HTMLElement }) => {
     event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    const element = root()
-    if (element) setDragging(inspectorWidthAt(event.clientX, element.getBoundingClientRect().left, containerWidth()))
+    // 上一次拖动还没收尾（比如换了指针）：先原样收掉，别把两套监听叠在一起。
+    if (stopDrag) {
+      stopDrag()
+      stopDrag = undefined
+      setDragging(undefined)
+    }
+    const handle = event.currentTarget
+    const panel = handle.parentElement
+    if (!panel) return
+    handle.setPointerCapture(event.pointerId)
+    const right = panel.getBoundingClientRect().right
+    const move = (moveEvent: PointerEvent) => {
+      setDragging(clampInspectorWidth(right - moveEvent.clientX, containerWidth()))
+    }
+    const finish = () => {
+      stopDrag?.()
+      stopDrag = undefined
+      const width = dragging()
+      setDragging(undefined)
+      if (width !== undefined) {
+        props.inspector.update((draft) => {
+          draft.width = width
+        })
+      }
+    }
+    handle.addEventListener("pointermove", move)
+    handle.addEventListener("pointerup", finish)
+    handle.addEventListener("pointercancel", finish)
+    stopDrag = () => {
+      handle.removeEventListener("pointermove", move)
+      handle.removeEventListener("pointerup", finish)
+      handle.removeEventListener("pointercancel", finish)
+    }
   }
-  const onHandleMove = (event: PointerEvent) => {
-    if (dragging() === undefined) return
-    const element = root()
-    if (element) setDragging(inspectorWidthAt(event.clientX, element.getBoundingClientRect().left, containerWidth()))
-  }
-  const onHandleUp = () => {
-    const width = dragging()
-    if (width === undefined) return
-    setDragging(undefined)
+  /** 双击把手：恢复默认宽度。 */
+  const onResizeReset = () => {
     props.inspector.update((draft) => {
-      draft.width = width
+      draft.width = INSPECTOR_DEFAULT
     })
   }
 
   return (
-    <div ref={setRoot} class="relative flex h-full min-h-0 min-w-0">
-      <div class="flex min-w-0 flex-1 flex-col" classList={{ invisible: mode() === "cover" }}>
-        <TrackerNotice state={records.state()} />
-        <Show
-          when={rows().length > 0}
-          fallback={
-            <div role="status" class="px-3 py-6 text-center text-12-regular text-text-weak">
-              {ctx.t("row.empty")}
-            </div>
-          }
-        >
-          <FoldBar
-            state={view.fold}
-            turns={turnIDs()}
-            onToggle={fold}
-            searching={search().status === "open"}
-            onSearch={() => dispatchSearch({ type: "open" })}
-          />
-          <Show when={search().status === "open"}>
-            <SearchBar state={search()} onEvent={dispatchSearch} matchesFor={matchesFor} setInput={setSearchInput} />
-          </Show>
-          <div class="relative flex min-h-0 flex-1 flex-col">
+    <div ref={setRoot} class="relative flex h-full min-h-0 min-w-0 flex-col">
+      <TrackerNotice state={records.state()} />
+      <Show
+        when={rows().length > 0}
+        fallback={
+          <div role="status" class="px-3 py-6 text-center text-12-regular text-text-weak">
+            {ctx.t("row.empty")}
+          </div>
+        }
+      >
+        <Toolbar
+          actualDuration={view.actualDuration}
+          onActualDurationChange={(value) => setView("actualDuration", value)}
+          turnsFolded={allTurnsFolded(view.fold, turnIDs())}
+          callsFolded={view.fold.calls === "folded"}
+          onToggleTurns={() => fold({ kind: "all", turns: turnIDs() })}
+          onToggleCalls={() => fold({ kind: "calls" })}
+          search={search()}
+          onSearch={dispatchSearch}
+          matchesFor={matchesFor}
+          setInput={setSearchInput}
+        />
+        <Overview
+          spans={spans()}
+          turnStarts={turnStarts(rows())}
+          actualDuration={view.actualDuration}
+          selectedID={selectedRowID()}
+          hitIDs={hitIDs()}
+          onSelect={selectAndReveal}
+        />
+        {/* 账本和检查器的分栏；盖住账本时检查器以这里定位。 */}
+        <div class="relative flex min-h-0 flex-1">
+          <div class="trj-container relative flex min-w-0 flex-1 flex-col" classList={{ invisible: mode() === "cover" }}>
             <div ref={setScroller} class="min-h-0 flex-1 overflow-y-auto" data-scrollable onScroll={onScroll} tabIndex={-1}>
               <Show when={scroller()} keyed>
                 {(element) => (
                   <VirtualList
                     scroller={element}
-                    rows={visible}
+                    rows={displayedRows}
+                    sections={sections}
+                    activeTurn={activeTurn}
                     follow={follow}
-                    selected={selected}
-                    callsShown={callsShown}
-                    onStepToggle={onStepToggle}
-                    onRowClick={onRowClick}
+                    selected={selectedRowID}
+                    onSelect={selectRow}
+                    onRequest={selectRequest}
+                    onToggleTurn={toggleTurn}
+                    onToggleCalls={toggleCalls}
+                    recordsInTurn={recordsInTurn}
                     onScrollToEndReady={(run) => (scrollToEnd = run)}
                     canLoadOlder={canLoadOlder}
                     onLoadOlder={loadOlder}
@@ -361,36 +468,31 @@ export default function TrajectoryTab(props: {
               </button>
             </Show>
           </div>
-        </Show>
-      </div>
-      <Show when={mode() === "side"}>
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={ctx.t("inspector.resize")}
-          data-component="trajectory-resize"
-          class="flex w-2 shrink-0 cursor-col-resize items-center justify-center touch-none text-border-base hover:bg-background-weak"
-          onPointerDown={onHandleDown}
-          onPointerMove={onHandleMove}
-          onPointerUp={onHandleUp}
-          onPointerCancel={onHandleUp}
-        >
-          <span class="h-8 w-0.5 rounded-full bg-current" />
-        </div>
-      </Show>
-      <Show when={mode() !== "list"}>
-        <div
-          class="shrink-0"
-          classList={{ "absolute inset-0 z-10": mode() === "cover" }}
-          style={{ width: mode() === "side" ? `${inspectorWidth()}px` : undefined }}
-        >
-          <Inspector
-            session={session}
-            row={selectedRow()}
-            recordsMissing={recordsMissing()}
-            onOpenContext={openContext}
-            onClose={() => setView("selected", undefined)}
-          />
+          {/* 检查器：只在选中了记录或请求时出现；窄到放不下并排时盖住账本。 */}
+          <Show when={(selectedRow() !== undefined || selectedRequest() !== undefined) && mode() !== "list"}>
+            <div
+              class="shrink-0"
+              classList={{ "absolute inset-0 z-10": mode() === "cover" }}
+              style={{ width: mode() === "side" ? `${inspectorWidth()}px` : undefined }}
+            >
+              <Inspector
+                session={session}
+                row={selectedRow()}
+                request={selectedRequest()}
+                section={selectedSection()}
+                recordsMissing={recordsMissing()}
+                requestStepID={requestStepID()}
+                requestRetries={requestRetries()}
+                headHash={headHash()}
+                onSelectRow={selectAndReveal}
+                onSelectRequest={selectRequest}
+                onClose={() => setView("selected", undefined)}
+                onOpenContext={openContext}
+                onResizeStart={onResizeStart}
+                onResizeReset={onResizeReset}
+              />
+            </div>
+          </Show>
         </div>
       </Show>
     </div>
@@ -404,11 +506,18 @@ export default function TrajectoryTab(props: {
 function VirtualList(props: {
   scroller: HTMLDivElement
   rows: () => Row[]
+  /** 每一行在轮次分区里的位置；key 是行的 id。 */
+  sections: () => ReadonlyMap<string, RowSection>
+  /** 选中记录所在的轮次；没有选中就是 null。 */
+  activeTurn: () => number | null
   follow: () => FollowState
   selected: () => string | undefined
-  callsShown: (step: string) => boolean
-  onStepToggle: (row: Row) => void
-  onRowClick: (row: Row) => void
+  onSelect: (row: Row) => void
+  onRequest: (request: TrackedRequest) => void
+  onToggleTurn: (turnID: string) => void
+  onToggleCalls: (stepID: string) => void
+  /** 一轮里的记录数：双击折一轮之前，账本先看这一轮是不是不止一条。 */
+  recordsInTurn: (turnID: string) => number
   /** 交出滚到最后一行的方法；「回到底部」在滚动处理器里调用它。 */
   onScrollToEndReady: (run: () => void) => void
   canLoadOlder: () => boolean
@@ -444,7 +553,11 @@ function VirtualList(props: {
       return props.rows().length
     },
     getScrollElement: () => (attached() ? props.scroller : null),
-    estimateSize: () => ROW_HEIGHT,
+    // 行高按行给：摘要行 20，只有请求的行 0，其余 30。列表没有逐行测量，估出来的就是实际高度。
+    estimateSize: (index) => {
+      const row = props.rows()[index]
+      return row ? rowHeight(row) : ROW_HEIGHT
+    },
     overscan: 12,
     get getItemKey() {
       const items = props.rows()
@@ -508,148 +621,40 @@ function VirtualList(props: {
 
   const hitSet = createMemo(() => new Set(props.searchHits()))
 
+  /**
+   * 一行的轮次分区。摘要行的 id 不在 `turnSections` 的表里（它不是 `rows()` 的一员），
+   * 跟着它折掉的锚点行走；摘要行也永远不算一轮的第一行，免得重复画轮次标签和分隔线。
+   */
+  const sectionOf = (row: Row): RowSection => {
+    const base = props.sections().get(row.id) ?? (row.kind === "summary" ? props.sections().get(row.target) : undefined)
+    if (!base) return { turn: null, start: false, id: null }
+    return row.kind === "summary" ? { ...base, start: false } : base
+  }
+
   return (
     <div class="relative" style={{ height: `${virtualizer.getTotalSize()}px` }}>
       <For each={entries()}>
         {(entry) => (
           <div
             class="absolute inset-x-0 top-0"
-            style={{ transform: `translateY(${entry.item.start}px)`, height: `${ROW_HEIGHT}px` }}
+            style={{ transform: `translateY(${entry.item.start}px)`, height: `${entry.item.size}px` }}
           >
-            <TrajectoryRow
+            <LedgerRow
               row={entry.row!}
+              section={sectionOf(entry.row!)}
+              activeTurn={props.activeTurn()}
               selected={entry.row!.id === props.selected()}
-              callsShown={entry.row!.kind === "step" && props.callsShown(entry.row!.id)}
               searchActive={entry.row!.id === props.searchActive()}
               searchHit={hitSet().has(entry.row!.id)}
-              onToggle={props.onStepToggle}
-              onClick={props.onRowClick}
+              onSelect={props.onSelect}
+              onRequest={props.onRequest}
+              onToggleTurn={props.onToggleTurn}
+              onToggleCalls={props.onToggleCalls}
+              recordsInTurn={props.recordsInTurn}
             />
           </div>
         )}
       </For>
-    </div>
-  )
-}
-
-/** 整体折叠开关：轮次的正文、工具调用各开或收。按下的样子表示现在是收起的。 */
-function FoldBar(props: {
-  state: Fold
-  turns: readonly string[]
-  onToggle: (target: FoldTarget) => void
-  /** 搜索栏开着；再按一次只是聚焦输入框。 */
-  searching: boolean
-  onSearch: () => void
-}) {
-  const ctx = usePlugin<typeof definition>()
-  const entry = (target: FoldTarget, label: string, folded: boolean) => (
-    <button
-      type="button"
-      aria-pressed={folded}
-      data-component="trajectory-fold"
-      data-fold={target.kind}
-      class="flex h-6 items-center gap-1 rounded-md border border-border-base px-2 text-11-medium hover:bg-background-weak"
-      classList={{ "bg-background-strong": folded }}
-      onClick={() => props.onToggle(target)}
-    >
-      <Icon name={folded ? "chevron-right" : "chevron-down"} class="text-text-weak" />
-      {label}
-    </button>
-  )
-  const all = () => allTurnsFolded(props.state, props.turns)
-  return (
-    <div class="flex items-center gap-2 border-b border-border-base px-3 py-1.5 text-text-base">
-      {entry({ kind: "turns" }, ctx.t("fold.turns"), props.state.turns === "folded")}
-      {entry({ kind: "calls" }, ctx.t("fold.calls"), props.state.calls === "folded")}
-      {/* 批量操作，不是第三个开关：靠右、无边框，把每一轮单独折起来；没有轮次时不出。 */}
-      <Show when={props.turns.length > 0}>
-        <button
-          type="button"
-          data-component="trajectory-fold"
-          data-fold="all"
-          class="ml-auto flex h-6 items-center gap-1 rounded-md px-2 text-11-medium text-text-weak hover:bg-background-weak hover:text-text-base"
-          onClick={() => props.onToggle({ kind: "all", turns: props.turns })}
-        >
-          <Icon name={all() ? "expand" : "collapse"} />
-          {ctx.t(all() ? "fold.all.expand" : "fold.all")}
-        </button>
-      </Show>
-      <button
-        type="button"
-        aria-pressed={props.searching}
-        aria-label={ctx.t("search.open")}
-        data-component="trajectory-search-toggle"
-        class="flex h-6 items-center gap-1 rounded-md px-2 text-11-medium text-text-weak hover:bg-background-weak hover:text-text-base"
-        classList={{ "bg-background-strong": props.searching, "ml-auto": props.turns.length === 0 }}
-        onClick={props.onSearch}
-      >
-        <Icon name="magnifying-glass" />
-      </button>
-    </div>
-  )
-}
-
-/**
- * 搜索栏。回车下一个、Shift+回车上一个、Esc 关闭；只搜已加载的消息，
- * 所以"没有结果"只说明加载出来的部分里没有。
- */
-function SearchBar(props: {
-  state: SearchState
-  onEvent: (event: SearchEvent) => void
-  matchesFor: (value: string) => readonly string[]
-  setInput: (element: HTMLInputElement) => void
-}) {
-  const ctx = usePlugin<typeof definition>()
-  const state = () => (props.state.status === "open" ? props.state : undefined)
-  const count = createMemo(() => {
-    const current = state()
-    if (!current) return ""
-    const shown = searchCount(current)
-    return shown || (current.value.trim() ? ctx.t("search.none") : "")
-  })
-  const none = () => (state()?.rowIDs.length ?? 0) === 0
-  const step = (delta: number) => props.onEvent({ type: "move", delta })
-  const button = (label: string, run: () => void, icon: string, flip: boolean) => (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      disabled={none()}
-      class="flex h-5 w-5 items-center justify-center rounded-sm text-text-weak hover:bg-background-weak hover:text-text-strong disabled:opacity-40 disabled:hover:bg-transparent"
-      onClick={run}
-    >
-      <Icon name={icon} class={flip ? "rotate-180" : undefined} />
-    </button>
-  )
-
-  return (
-    <div class="flex items-center gap-2 border-b border-border-base px-3 py-1" data-component="trajectory-search">
-      <Icon name="magnifying-glass" class="shrink-0 text-text-weak" />
-      <input
-        ref={props.setInput}
-        type="text"
-        spellcheck={false}
-        value={state()?.value ?? ""}
-        placeholder={ctx.t("search.placeholder")}
-        aria-label={ctx.t("search.placeholder")}
-        class="min-w-0 flex-1 bg-transparent text-12-regular text-text-strong outline-none placeholder:text-text-weak"
-        onInput={(event) => {
-          const value = event.currentTarget.value
-          props.onEvent({ type: "query.changed", value, rowIDs: props.matchesFor(value) })
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault()
-            step(event.shiftKey ? -1 : 1)
-          } else if (event.key === "Escape") props.onEvent({ type: "close" })
-        }}
-      />
-      <span class="shrink-0 text-11-regular text-text-weak" data-slot="trajectory-search-count">
-        {count()}
-      </span>
-      {button(ctx.t("search.previous"), () => step(-1), "arrow-up", true)}
-      {button(ctx.t("search.next"), () => step(1), "arrow-up", false)}
-      {button(ctx.t("search.close"), () => props.onEvent({ type: "close" }), "close", false)}
     </div>
   )
 }
@@ -664,221 +669,5 @@ function TrackerNotice(props: { state: RecordsState }) {
         {ctx.t(status() === "missing" ? "tracker.missing" : "tracker.failed")}
       </div>
     </Show>
-  )
-}
-
-/** 一行左边窄栏里的字：轮次号，或压缩行的"轮次之间"。其余行留空。 */
-function gutter(row: Row, ctx: ReturnType<typeof usePlugin<typeof definition>>): JSX.Element {
-  if (row.kind === "turn") return <>{ctx.t("turn.title", { index: row.index })}</>
-  if (row.kind === "event" && row.label === "compaction") return <>{ctx.t("row.gutter.between")}</>
-  return <></>
-}
-
-/** 一行的种类标签；没有标签的行（摘要行）返回 undefined。 */
-function tagOf(row: Row): Tag | undefined {
-  switch (row.kind) {
-    case "turn":
-      return "user"
-    case "step":
-      return row.text ? "assistant" : row.thinking ? "thinking" : "assistant"
-    case "tool":
-      return "tool"
-    case "context":
-      return "context"
-    case "system":
-      return "system"
-    case "summary":
-      return undefined
-    case "event":
-      return row.label === "compaction" ? "compacted" : "other"
-  }
-}
-
-function TrajectoryRow(props: {
-  row: Row
-  selected: boolean
-  /** 步骤行的工具调用现在是否列出来。 */
-  callsShown: boolean
-  /** 搜索当前所在的行，和其余命中的行。 */
-  searchActive: boolean
-  searchHit: boolean
-  onToggle: (row: Row) => void
-  onClick: (row: Row) => void
-}) {
-  const ctx = usePlugin<typeof definition>()
-  const i18n = useI18n()
-  const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
-  const [root, setRoot] = createSignal<HTMLButtonElement>()
-  const tag = createMemo(() => tagOf(props.row))
-  const toolCount = createMemo(() => (props.row.kind === "step" ? props.row.toolCount : 0))
-  const isStep = () => props.row.kind === "step"
-  const isTool = () => props.row.kind === "tool"
-
-  // 这一行带着焦点滚出已挂载的范围时，先把焦点交回滚动容器，不让浏览器去滚别的地方。
-  onCleanup(() => {
-    const element = root()
-    if (element && element.contains(document.activeElement)) {
-      element.closest<HTMLElement>("[data-scrollable]")?.focus({ preventScroll: true })
-    }
-  })
-
-  /** 行里的正文：工具行是"名字 {参数} → 结果"，步骤行没有正文时拿思考当标题。 */
-  const content = (): JSX.Element => {
-    const row = props.row
-    if (row.kind === "tool") {
-      return (
-        <>
-          <span class="text-text-strong">{row.name}</span>
-          <Show when={row.text}>
-            {" {"}
-            <span class="text-text-weak">{row.text}</span>
-            {" }"}
-          </Show>
-          <Show when={row.result || row.error}>
-            <span class="text-text-weak"> → </span>
-            <span class="text-text-weak" classList={{ "text-red-500": row.error !== undefined }}>
-              {row.error ?? row.result}
-            </span>
-          </Show>
-        </>
-      )
-    }
-    if (row.kind === "step") {
-      return (
-        <>
-          {row.text || row.thinking || ctx.t("row.toolsOnly")}
-          <Show when={row.text && row.toolCount > 0}>
-            <span class="text-text-weak"> · {ctx.plural("row.tools", row.toolCount)}</span>
-          </Show>
-        </>
-      )
-    }
-    if (row.kind === "system") return <>{ctx.t("row.system.first")}</>
-    if (row.kind === "context") {
-      // 标签后面先写是什么（路径、智能体名、变了的来源），再跟内容。
-      const head = row.detail ? `${ctx.t(CONTEXT_KEY[row.source])} · ${row.detail}` : ctx.t(CONTEXT_KEY[row.source])
-      return (
-        <>
-          <span class="text-text-strong">{head}</span>
-          <Show when={row.text && row.text !== row.detail}>
-            <span class="text-text-weak"> · {row.text}</span>
-          </Show>
-        </>
-      )
-    }
-    if (row.kind === "turn") {
-      // 标注放在正文前面：正文预览有一百多字，排在它后面的标注在窄表里永远被截掉。
-      const parts: string[] = row.skills.map((skill) => ctx.t("row.turn.skill", { name: skill.name, count: skill.chars }))
-      if (row.files > 0) parts.push(ctx.plural("row.turn.files", row.files))
-      return (
-        <>
-          <Show when={parts.length > 0}>
-            <span class="shrink-0 text-text-weak">
-              {parts.join(" · ")}
-              {" · "}
-            </span>
-          </Show>
-          {row.text}
-        </>
-      )
-    }
-    if (row.kind === "summary") return <></>
-    if (row.kind === "event") {
-      // 压缩行的标签已经说明是什么，后面直接跟摘要。
-      const label = row.label === "compaction" || !KIND_LABEL[row.label] ? "" : `${ctx.t(KIND_LABEL[row.label])} · `
-      // 合了几条记录（限流重试）就写明。
-      const count = row.label === "request" && (row.count ?? 0) > 1 ? ` ×${row.count}` : ""
-      return (
-        <>
-          {label}
-          {count}
-          {row.text}
-        </>
-      )
-    }
-  }
-
-  const metrics = (): JSX.Element => {
-    const row = props.row
-    if (row.kind === "step") {
-      return (
-        <>
-          <span class="w-14 text-right">{fmt().duration(row.duration)}</span>
-          <span class="w-12 text-right">{fmt().tokens(row.tokens)}</span>
-          <span class="w-16 text-right">{fmt().cost(row.cost)}</span>
-        </>
-      )
-    }
-    if (row.kind === "tool") {
-      return (
-        <>
-          <span class="w-14 text-right">{fmt().duration(row.duration)}</span>
-          <span class="w-12" />
-          <span class="w-16" />
-        </>
-      )
-    }
-    return (
-      <>
-        <span class="w-14" />
-        <span class="w-12" />
-        <span class="w-16" />
-      </>
-    )
-  }
-
-  return (
-    <button
-      ref={setRoot}
-      type="button"
-      role="row"
-      data-component="trajectory-row"
-      data-kind={props.row.kind}
-      data-row-id={props.row.id}
-      data-selected={props.selected ? "" : undefined}
-      data-search-active={props.searchActive ? "" : undefined}
-      class={`flex w-full items-center gap-2 border-b border-border-base pr-2 pl-1 text-left text-12-regular ${
-        props.searchActive
-          ? "bg-yellow-500/25"
-          : props.selected
-            ? "bg-background-strong"
-            : props.searchHit
-              ? "bg-yellow-500/10"
-              : "hover:bg-background-weak"
-      } ${props.row.kind === "turn" ? "text-12-medium text-text-strong" : isTool() ? "font-mono text-text-base" : "text-text-base"}`}
-      style={{ height: `${ROW_HEIGHT}px` }}
-      aria-selected={props.selected}
-      onClick={() => props.onClick(props.row)}
-    >
-      <span class="flex w-14 shrink-0 items-center justify-end pr-1 text-11-regular text-text-weak">
-        {gutter(props.row, ctx)}
-        <Show when={isStep() && toolCount() > 0}>
-          <span
-            class="flex h-4 w-4 items-center justify-center"
-            data-slot="trajectory-toggle"
-            onClick={(event) => {
-              event.stopPropagation()
-              props.onToggle(props.row)
-            }}
-          >
-            <Icon name={props.callsShown ? "chevron-down" : "chevron-right"} />
-          </span>
-        </Show>
-        <Show when={isStep() && toolCount() === 0}>
-          <span class="flex h-4 w-4 items-center justify-center">
-            <span class="h-1 w-1 rounded-full bg-text-weak" />
-          </span>
-        </Show>
-      </span>
-      <span class="flex w-12 shrink-0 justify-start">
-        <Show when={tag()} keyed>
-          {(kind) => <span class={`rounded-sm px-1 text-11-medium ${TAG_CLASS[kind]}`}>{ctx.t(TAG_KEY[kind])}</span>}
-        </Show>
-      </span>
-      <span class="min-w-0 flex-1 truncate">{content()}</span>
-      <Show when={isStep() || isTool()}>
-        <span class="flex shrink-0 items-center gap-2 text-text-weak">{metrics()}</span>
-      </Show>
-    </button>
   )
 }

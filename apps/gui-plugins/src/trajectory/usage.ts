@@ -24,6 +24,12 @@ export type StepUsage = {
   readonly cost: number | undefined
 }
 
+/**
+ * 生成耗时不到这个数就不算吞吐量：有的回复一次就把全部内容吐完（比如只带工具调用的那几步），
+ * 流结束和首 token 只差几毫秒，除出来是每秒上万个词元，没有意义。
+ */
+export const MIN_GENERATION_MS = 50
+
 export function stepUsage(message: SessionMessageAssistant): StepUsage {
   const time = message.time
   const firstToken = time.firstToken !== undefined ? time.firstToken - time.created : undefined
@@ -36,7 +42,7 @@ export function stepUsage(message: SessionMessageAssistant): StepUsage {
     created: time.created,
     firstToken,
     generation,
-    throughput: generation !== undefined && generation > 0 ? output / (generation / 1000) : undefined,
+    throughput: generation !== undefined && generation >= MIN_GENERATION_MS ? output / (generation / 1000) : undefined,
     cacheHit: tokens && prompt > 0 ? tokens.cache.read / prompt : undefined,
     prompt,
     output,

@@ -268,11 +268,16 @@ export function visibleRows(rows: readonly Row[], fold: Fold): Row[] {
   return result
 }
 
-/** 一行在轮次分区里的位置：属于第几轮，以及是不是这一轮的第一行。 */
-export type RowSection = { readonly turn: number | null; readonly start: boolean }
+/** 一行在轮次分区里的位置：属于第几轮，是不是这一轮的第一行，以及所属轮次那一行的 id。 */
+export type RowSection = {
+  readonly turn: number | null
+  readonly start: boolean
+  /** 所属轮次那一行的 id；「轮次之间」没有轮次行，是 null。 */
+  readonly id: string | null
+}
 
 /**
- * 每一行属于第几轮（`null` 是「轮次之间」），以及它是不是这一轮的第一行。按行 id 查。
+ * 每一行属于第几轮（`null` 是「轮次之间」）、它是不是这一轮的第一行，以及所属轮次那一行的 id。按行 id 查。
  * 遇到 `turn` 行就开始新一轮，轮次号用这一行的 `index`，它自己是这一轮的第一行；
  * 之后的行都属于这一轮，直到下一个 `turn` 行。第一条 `turn` 行之前的行是「轮次之间」，
  * 其中第一行（如果有）算这个区域的第一行。
@@ -280,13 +285,15 @@ export type RowSection = { readonly turn: number | null; readonly start: boolean
 export function turnSections(rows: readonly Row[]): ReadonlyMap<string, RowSection> {
   const sections = new Map<string, RowSection>()
   let turn: number | null = null
+  let turnID: string | null = null
   let start = true
   for (const row of rows) {
     if (row.kind === "turn") {
       turn = row.index
+      turnID = row.id
       start = true
     }
-    sections.set(row.id, { turn, start })
+    sections.set(row.id, { turn, start, id: turnID })
     start = false
   }
   return sections

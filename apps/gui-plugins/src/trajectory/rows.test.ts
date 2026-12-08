@@ -74,13 +74,22 @@ describe("buildRows", () => {
     expect(step(rows, "msg_2")).toMatchObject({
       firstToken: 400,
       duration: 2_000,
+      replied: 900,
       tokens: 165,
       cost: 0.0012,
       text: "I will read it",
       toolCount: 2,
       request: undefined,
     })
-    expect(rows[2]).toMatchObject({ kind: "tool", name: "read", status: "completed", duration: 490, text: "src/a.ts" })
+    expect(rows[2]).toMatchObject({
+      kind: "tool",
+      name: "read",
+      status: "completed",
+      duration: 490,
+      ran: 1_510,
+      completed: 2_000,
+      text: "src/a.ts",
+    })
     expect(rows[3]).toMatchObject({ kind: "tool", name: "bash", status: "error", text: "ls", error: "boom" })
   })
 
@@ -97,8 +106,8 @@ describe("buildRows", () => {
       ],
       [],
     )
-    expect(step(rows, "msg_2")).toMatchObject({ duration: undefined, tokens: undefined, text: "", toolCount: 1 })
-    expect(rows[2]).toMatchObject({ status: "streaming", duration: undefined, text: "" })
+    expect(step(rows, "msg_2")).toMatchObject({ duration: undefined, replied: undefined, tokens: undefined, text: "", toolCount: 1 })
+    expect(rows[2]).toMatchObject({ status: "streaming", duration: undefined, ran: undefined, completed: undefined, text: "" })
   })
 
   test("请求记录归给创建时间不晚于它的下一条助手消息，认领过的不重复用", () => {
