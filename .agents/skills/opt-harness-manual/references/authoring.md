@@ -63,7 +63,7 @@
 | --- | --- | --- |
 | 加一个设置页 | [settings](../features/settings.md) | `apps/app/src/settings/pages.ts`、页面组件、设置搜索索引、`apps/app/src/runtime/i18n/en.ts` |
 | 加一个内置 GUI 插件 | [plugins](../features/plugins.md) | `apps/gui-plugins/src/<id>/`、`apps/gui-plugins/src/main.ts`、`apps/gui-plugins/src/renderer.ts`、插件 `i18n/` |
-| 加一个自定义插件 | [plugins](../features/plugins.md)、ADR 0003 | `plugins/<id>/`、`package.json` 工作区、该插件目录的 `plugins/session-tracker/scripts/sync-global.ts` 一类同步脚本、根 `typecheck`/`test` 脚本 |
+| 加一个自定义插件 | [plugins](../features/plugins.md)、ADR 0003 | `plugins/<id>/`、`package.json` 工作区、根 `typecheck`/`test` 脚本；放全局的在插件目录带同步脚本（如 `plugins/glm-quota-wakeup/scripts/sync-global.ts`），只对本仓库生效的在根目录 `opencode.jsonc` 的 `plugins` 里引用（如 `./plugins/session-tracker`） |
 | 加一个命令或快捷键 | [shell](../features/shell.md) | `apps/app/src/shell/commands/`、命令面板搜索、快捷键迁移 |
 | 改时间线一行 | [timeline](../features/timeline.md) | `apps/session-ui/src/timeline/` 或 `timeline-next/`；先读三份 `AGENTS.md` 的 Timeline stability |
 | 接一个新的公开 API | [runtime](../features/runtime.md) | `apps/app/src/runtime/server/`；确认客户端版本与 experimental 标记 |

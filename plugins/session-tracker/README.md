@@ -17,13 +17,17 @@
 
 ## 装法
 
-插件拷贝在全局插件目录 `~/.config/opencode/plugins/session-tracker`，官方 OpenCode 会自动发现，对所有项目的会话生效。仓库里改完代码后重新拷一次：
+**这个插件是 harness 项目的内置插件，跟着项目启动，不放全局插件目录。** 仓库根目录的 `opencode.jsonc` 用相对路径引用它：
 
-```sh
-bun run --cwd plugins/session-tracker scripts/sync-global.ts
+```jsonc
+{
+  "plugins": ["./plugins/session-tracker"]
+}
 ```
 
-托管服务监听插件目录，拷过去约 1 秒内自动加载。要关掉就在全局配置的 `plugins` 里加 `-session-tracker`。
+官方 OpenCode 给这个仓库里的会话加载插件时读到这一项，按目录的 `package.json`（`name` 加 `exports`）加载仓库里的源码，改了代码下一次请求就是新的，不用拷贝、不用重启。全局目录里不要再放它的副本：两份同时加载会重复记录，还会抢同一个 RPC 名。
+
+要关掉就在根目录的 `plugins` 里改成 `-session-tracker`。它只对本仓库的会话生效；别的项目的会话不记录，那里的轨迹页没有请求圆点。
 
 ## 选项
 
@@ -98,7 +102,8 @@ bun run --cwd plugins/session-tracker typecheck
 
 ## 已验证的事实（2026-12-08，本机 v2.4.5）
 
-- 插件拷到全局插件目录后，托管服务约 1 秒内自动加载，不用重启。
+- 2026-12-09 起由仓库根目录的 `opencode.jsonc` 加载，全局目录里的副本已经挪走；实测挪走后本仓库会话的请求照常一条一条记录（每个请求一条，没有重复），轨迹页读到一个会话的全部 251 条记录（修翻页之前只读得到 100 条）。
+- 早先（2026-12-08）验证过另一条路：拷到全局插件目录后，托管服务约 1 秒内自动加载，不用重启。这条路现在不用了。
 - **`ctx.rpc.register` 加 `client.rpc.call` 这条路是通的。** HTTP 是 `POST /api/rpc/<rpcID>/<method>`，请求体 `{ input }`，返回外面多一层 `output`：`list` 返回 `{"output": [...]}`，界面要按 `.output` 取。
 - **实测大小**：一条请求记录 343 字节（消息 155 条时）；一份头部 50,005 字节，含 11 个工具。一个会话 12 次请求头部全相同，只存了一份，引用数 12。
 - **消息条数每步加 2**（助手消息加工具结果）：132、134、136……155。
