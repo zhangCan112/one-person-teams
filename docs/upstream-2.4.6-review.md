@@ -199,4 +199,4 @@ preload 脚本读取 `opencode-theme-bg-light/dark` 缓存，在 bundle 执行�
 
 同时补上了仓库缺失的 Prettier 配置（`semi: false`、`printWidth: 120`），与上游保持一致。
 
-验证：`bun run typecheck`、app unit/browser、ui、session-ui、gui-plugins、plugin、patchmark 和两个自定义插件测试全部通过，`bun run build` 通过。未搬运：新版导航的视图菜单/Custom 行布局、Go 用量设置项。上下文占用面板已在「轨迹」页签内实现（窗口、桶、缓存、媒体、每步增量，按项展开原文），验证记录见提交。
+验证：`bun run typecheck`、app unit/browser、ui、session-ui、gui-plugins、plugin、patchmark 和两个自定义插件测试全部通过，`bun run build` 通过。未搬运：新版导航的视图菜单/Custom 行布局、Go 用量设置项。上下文占用面板直接替换了右上角“上下文”入口的旧页面（窗口、桶、缓存、媒体、每步增量，按项展开原文），并保留会话导出；不再在「轨迹」页签内另设视图。

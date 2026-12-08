@@ -1,7 +1,10 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js"
+import { makeEventListener } from "@solid-primitives/event-listener"
 import { Icon } from "@opt-harness/ui/icon"
+import { Loader } from "@opt-harness/ui/loader"
+import { showToast } from "@opt-harness/ui/toast"
 import { useI18n } from "@opt-harness/ui/context/i18n"
-import { createLatest, usePlugin, type MountedSession } from "@opencode/plugin/gui"
+import { createKeyed, createLatest, usePlugin, type MountedSession } from "@opencode/plugin/gui"
 import type {
   SessionContextUsageBucketID,
   SessionContextUsageBucketItem,
@@ -10,7 +13,19 @@ import type {
   SessionContextUsageRawPart,
 } from "@opencode/client/promise"
 import type definition from "./index"
-import { createTrajectoryFormatter } from "./format"
+import { createSessionContextFormatter } from "./format"
+import { fetchSessionExport, sessionExportFilename } from "./export"
+import {
+  createContextScrollState,
+  createSessionExportState,
+  selectSessionExporting,
+  transitionContextScroll,
+  transitionSessionExport,
+  type ContextScrollEffect,
+  type ContextScrollEvent,
+  type SessionExportEffect,
+  type SessionExportEvent,
+} from "./machine"
 import {
   bucketLabelKey,
   cacheView,
@@ -20,8 +35,7 @@ import {
   stepTotals,
   windowView,
   type StepRow,
-} from "./context"
-import { loadedMessages } from "./tracker"
+} from "./usage"
 
 /** 每个桶只带最靠前的这些项；展开后够看清大头，又不把默认请求撑大。 */
 const TOP_ITEMS = 12
@@ -73,8 +87,10 @@ function Section(props: { title: string; aside?: JSX.Element; children: JSX.Elem
  * 上下文占用：服务端 v2.4.6 的实验端点给出的窗口、桶、缓存、媒体和每步增量。
  * 只读展示，不改会话；打开时读一次，之后新消息或手动刷新再读。
  */
-export default function ContextView(props: { session: () => MountedSession }) {
+export default function ContextUsageView(props: { session: () => MountedSession }) {
   const ctx = usePlugin<typeof definition>()
+  const layout = ctx.layout
+  const system = ctx.system
   const [refresh, setRefresh] = createSignal(0)
   /** 哪个桶展开着；同时只展开一个，表不至于太长。 */
   const [expanded, setExpanded] = createSignal<SessionContextUsageBucketID>()
@@ -82,10 +98,13 @@ export default function ContextView(props: { session: () => MountedSession }) {
   const [text, setText] = createSignal<{ readonly key: string; readonly item: SessionContextUsageBucketItem }>()
 
   const client = () => props.session().server.client
+  const messages = createMemo(() =>
+    props.session().id ? props.session().server.data.session.message.list(props.session().id) : [],
+  )
   // 换会话、来了新消息、最后一步流完、或按下刷新时重读。`latest` 在重读期间保留上一次的数据，表不闪。
   // 只看最后一行的 id 不够：助手消息在开始时就有了 id，流完才更新 `streamed` / `completed`。
   const revision = () => {
-    const last = loadedMessages(props.session()).at(-1)
+    const last = messages().at(-1)
     if (!last) return ""
     return last.type === "assistant" ? `${last.id}:${last.time.streamed ?? ""}:${last.time.completed ?? ""}` : last.id
   }
@@ -94,7 +113,11 @@ export default function ContextView(props: { session: () => MountedSession }) {
     (_key, signal) => {
       const id = props.session().id
       if (!id) return Promise.resolve(undefined)
-      return client().experimental.session.contextUsage({ sessionID: id, topItems: TOP_ITEMS }, { signal })
+      return client().experimental.session.contextUsage(
+        // The server rejects an empty includeText with 400, and some client paths serialize an omitted field that way.
+        { sessionID: id, topItems: TOP_ITEMS, includeText: false },
+        { signal },
+      )
     },
   )
   /** 上一个会话的数据在切换后还留在 `latest` 里，只有同一个会话的才显示。 */
@@ -102,6 +125,174 @@ export default function ContextView(props: { session: () => MountedSession }) {
     const value = usage.latest
     return value && value.sessionID === props.session().id ? value : undefined
   })
+
+  const [exportState, setExportState] = createSignal(createSessionExportState())
+  const exportControllers = new Map<number, AbortController>()
+  const exporting = () => selectSessionExporting(exportState(), props.session().key)
+
+  const dispatchExport = (event: SessionExportEvent) => {
+    const next = transitionSessionExport(exportState(), event)
+
+    setExportState(next.state)
+    next.effects.forEach(
+      (effect) =>
+        void Promise.try(() => runExport(effect)).catch((cause: unknown) => console.error("[context] export", cause)),
+    )
+  }
+
+  const runExport = (effect: SessionExportEffect) => {
+    if (effect.type === "export.fetch") {
+      const controller = new AbortController()
+
+      const failed = (cause: unknown) =>
+        dispatchExport({
+          type: "export.failed",
+          attempt: effect.attempt,
+          sessionKey: effect.sessionKey,
+          message: cause instanceof Error ? cause.message : undefined,
+        })
+
+      exportControllers.set(effect.attempt, controller)
+      // Runs inside the click that asked for it, so the routed session is the one being exported.
+      const api = props.session().server.client
+      void Promise.try(() => fetchSessionExport({ sessionID: effect.sessionID, api, signal: controller.signal }))
+        .then(
+          (data) =>
+            dispatchExport({ type: "export.fetched", attempt: effect.attempt, sessionKey: effect.sessionKey, data }),
+          failed,
+        )
+        .finally(() => exportControllers.delete(effect.attempt))
+
+      return
+    }
+
+    if (effect.type === "export.save") {
+      const filename = sessionExportFilename(effect.data.info)
+
+      void Promise.try(() => system.save({ name: filename, content: JSON.stringify(effect.data, null, 2) })).then(
+        (saved) =>
+          dispatchExport({
+            type: "export.saved",
+            attempt: effect.attempt,
+            sessionKey: effect.sessionKey,
+            filename,
+            saved,
+          }),
+        (cause: unknown) =>
+          dispatchExport({
+            type: "export.failed",
+            attempt: effect.attempt,
+            sessionKey: effect.sessionKey,
+            message: cause instanceof Error ? cause.message : undefined,
+          }),
+      )
+
+      return
+    }
+
+    if (effect.type === "export.abort") return exportControllers.get(effect.attempt)?.abort()
+
+    if (effect.type === "toast.exported") {
+      return void showToast({
+        variant: "success",
+        // Solid resolves JSX accessors under the toast's render owner, not this imperative call site.
+        icon: () => <Icon name="circle-check" />,
+        title: ctx.t("export.success.title"),
+        description: ctx.t("export.success.description", { filename: effect.filename }),
+      })
+    }
+
+    showToast({
+      variant: "error",
+      title: ctx.t("export.failed.title"),
+      description: effect.message ?? ctx.t("export.failed.description"),
+    })
+  }
+
+  const exportSession = () => {
+    if (!props.session().id) return
+    dispatchExport({ type: "export.requested", sessionKey: props.session().key, sessionID: props.session().id })
+  }
+
+  onCleanup(() => dispatchExport({ type: "disposed" }))
+
+  let scrollState = createContextScrollState()
+  let scroller: HTMLDivElement | undefined
+  let frame: number | undefined
+  // The session the scroll machine last targeted; a switch writes its final offset after props.session moved on.
+  let scrollSession: MountedSession | undefined
+  const contentChanged: ContextScrollEvent = { type: "content.changed" }
+  const interacted: ContextScrollEvent = { type: "interacted" }
+
+  const dispatchScroll = (event: ContextScrollEvent) => {
+    const next = transitionContextScroll(scrollState, event)
+
+    scrollState = next.state
+    next.effects.forEach(
+      (effect) =>
+        void Promise.try(() => runScroll(effect)).catch((cause: unknown) => console.error("[context] scroll", cause)),
+    )
+  }
+
+  const runScroll = (effect: ContextScrollEffect) => {
+    if (effect.type === "save.write") {
+      const session = props.session().key === effect.sessionKey ? props.session() : scrollSession
+
+      if (session?.key === effect.sessionKey) layout.scroll.set(session, "context", effect.position)
+
+      return
+    }
+
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    frame = undefined
+
+    if (effect.type === "frame.cancel") return
+
+    frame = requestAnimationFrame(() => {
+      frame = undefined
+
+      if (effect.kind === "save") return dispatchScroll({ type: "save.flushed", attempt: effect.attempt })
+
+      dispatchScroll({ type: "restore.applied", attempt: effect.attempt, applied: restoreScroll() })
+    })
+  }
+
+  /** Applies the stored offset, or the top for a session without one, and returns where the scroller moved to. */
+  const restoreScroll = () => {
+    const el = scroller
+
+    if (!el) return
+    const stored = layout.scroll.get(props.session(), "context") ?? { x: 0, y: 0 }
+    const before = { x: el.scrollLeft, y: el.scrollTop }
+
+    if (el.scrollTop !== stored.y) el.scrollTop = stored.y
+
+    if (el.scrollLeft !== stored.x) el.scrollLeft = stored.x
+
+    if (el.scrollTop === before.y && el.scrollLeft === before.x) return
+
+    return { x: el.scrollLeft, y: el.scrollTop }
+  }
+
+  // Follows the routed session and whether its stored layout can be read.
+  createKeyed(
+    () => ({ session: props.session(), active: layout.ready() && props.session().location !== undefined }),
+    (target) => {
+      dispatchScroll({ type: "target.synced", sessionKey: target.session.key, active: target.active })
+      scrollSession = target.session
+    },
+    { equals: (previous, next) => previous.session.key === next.session.key && previous.active === next.active },
+  )
+
+  // The usage arrives after the first restore; a longer page can now reach its stored offset.
+  createKeyed(
+    () => info(),
+    () => dispatchScroll(contentChanged),
+    { equals: (previous, next) => previous === next },
+  )
+
+  // Writes the offset the save frame has not stored yet.
+  onCleanup(() => dispatchScroll({ type: "disposed" }))
 
   const load = () => (
     <div role="status" class="flex flex-col items-center gap-2 px-3 py-10 text-center">
@@ -124,7 +315,7 @@ export default function ContextView(props: { session: () => MountedSession }) {
   )
 
   return (
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div class="flex h-full min-h-0 flex-col">
       <div class="flex h-7 shrink-0 items-center gap-2 border-b border-border-base px-3 text-11-regular text-text-weak">
         <Show when={info()} keyed>
           {(value) => <span>{ctx.t("context.through", { seq: value.throughSeq })}</span>}
@@ -138,17 +329,46 @@ export default function ContextView(props: { session: () => MountedSession }) {
         </Show>
         <button
           type="button"
+          aria-label={ctx.t("export.session")}
+          title={ctx.t("export.session")}
+          disabled={!props.session().id || exporting()}
+          class="ml-auto flex h-5 items-center gap-1 rounded-sm px-1.5 hover:bg-background-weak hover:text-text-strong disabled:opacity-40 disabled:hover:bg-transparent"
+          onClick={exportSession}
+        >
+          <Show when={exporting()} fallback={<Icon name="download" />}>
+            <Loader class="size-4 shrink-0" />
+          </Show>
+        </button>
+        <button
+          type="button"
           aria-label={ctx.t("context.refresh")}
           title={ctx.t("context.refresh")}
           disabled={usage.loading}
           aria-busy={usage.loading}
-          class="ml-auto flex h-5 items-center gap-1 rounded-sm px-1.5 hover:bg-background-weak hover:text-text-strong disabled:opacity-40 disabled:hover:bg-transparent"
+          class="flex h-5 items-center gap-1 rounded-sm px-1.5 hover:bg-background-weak hover:text-text-strong disabled:opacity-40 disabled:hover:bg-transparent"
           onClick={() => setRefresh((value) => value + 1)}
         >
           <Icon name="refresh" />
         </button>
       </div>
-      <div class="min-h-0 flex-1 overflow-y-auto p-3" data-scrollable>
+      <div
+        class="min-h-0 flex-1 overflow-y-auto p-3"
+        data-scrollable
+        ref={(el) => {
+          scroller = el
+          // Input of the user's own takes over from restoring, even before it scrolls.
+          makeEventListener(el, "wheel", () => dispatchScroll(interacted), { passive: true })
+          makeEventListener(el, "pointerdown", () => dispatchScroll(interacted), { passive: true })
+          makeEventListener(el, "touchstart", () => dispatchScroll(interacted), { passive: true })
+          makeEventListener(el, "keydown", () => dispatchScroll(interacted))
+        }}
+        onScroll={(event) =>
+          dispatchScroll({
+            type: "scrolled",
+            position: { x: event.currentTarget.scrollLeft, y: event.currentTarget.scrollTop },
+          })
+        }
+      >
         <Show when={info()} fallback={usage.error ? failure() : load()}>
           {(value) => (
             <div class="flex flex-col gap-5">
@@ -190,7 +410,7 @@ export default function ContextView(props: { session: () => MountedSession }) {
 function WindowCard(props: { info: SessionContextUsageInfo }) {
   const ctx = usePlugin<typeof definition>()
   const i18n = useI18n()
-  const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
+  const fmt = createMemo(() => createSessionContextFormatter(i18n.locale()))
   const view = createMemo(() => windowView(props.info))
   const used = createMemo(() => {
     const ratio = view().ratio
@@ -270,7 +490,7 @@ function WindowCard(props: { info: SessionContextUsageInfo }) {
 function CacheCard(props: { info: SessionContextUsageInfo }) {
   const ctx = usePlugin<typeof definition>()
   const i18n = useI18n()
-  const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
+  const fmt = createMemo(() => createSessionContextFormatter(i18n.locale()))
   const cache = createMemo(() => cacheView(props.info.cache))
 
   return (
@@ -290,7 +510,7 @@ function CacheCard(props: { info: SessionContextUsageInfo }) {
 function MediaCard(props: { info: SessionContextUsageInfo }) {
   const ctx = usePlugin<typeof definition>()
   const i18n = useI18n()
-  const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
+  const fmt = createMemo(() => createSessionContextFormatter(i18n.locale()))
 
   return (
     <div class="flex min-w-[200px] flex-1 flex-col gap-2 rounded-md border border-border-base p-3">
@@ -324,7 +544,7 @@ function CompositionCard(props: {
 }) {
   const ctx = usePlugin<typeof definition>()
   const i18n = useI18n()
-  const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
+  const fmt = createMemo(() => createSessionContextFormatter(i18n.locale()))
   const view = createMemo(() => composition(props.info))
 
   return (
@@ -494,7 +714,7 @@ function RawText(props: { session: () => MountedSession; item: SessionContextUsa
 function StepsCard(props: { steps: readonly StepRow[] }) {
   const ctx = usePlugin<typeof definition>()
   const i18n = useI18n()
-  const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
+  const fmt = createMemo(() => createSessionContextFormatter(i18n.locale()))
   const totals = createMemo(() => stepTotals(props.steps))
   const cell = "px-1 py-0.5 text-right tabular-nums"
   const head = "px-1 py-0.5 text-right font-normal"

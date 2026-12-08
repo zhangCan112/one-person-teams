@@ -13,7 +13,7 @@ import {
   stepRows,
   stepTotals,
   windowView,
-} from "./context"
+} from "./usage"
 import en from "./i18n/en"
 import zh from "./i18n/zh"
 import zht from "./i18n/zht"
