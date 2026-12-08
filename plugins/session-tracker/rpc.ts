@@ -21,19 +21,6 @@ export const definition = {
       input: { type: "object", properties: { hash: string }, required: ["hash"], additionalProperties: false },
       output: { type: "object" },
     },
-    /**
-     * 一份消息快照的全文：某个会话某一刻发出的全部消息，含注入的内容。
-     * `seq` 取请求记录的 `snapshot`。最大几百 KiB，界面按需取，一个会话通常只有一两份。
-     */
-    messages: {
-      input: {
-        type: "object",
-        properties: { sessionID: string, seq: { type: "integer", minimum: 1 } },
-        required: ["sessionID", "seq"],
-        additionalProperties: false,
-      },
-      output: { type: "object" },
-    },
   },
   events: {},
 } as const

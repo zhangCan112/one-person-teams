@@ -3,12 +3,10 @@
  *
  * - `request/<会话 id>/<序号>`：一次请求的小记录。
  * - `head/<内容哈希>`：一份头部，所有会话共用，按哈希去重。
- * - `messages/<会话 id>/<序号>`：一份消息快照，序号是它第一次写入时的流水号。
  * - `seq`：全局流水号，插件重启后接着用。
  */
 const REQUEST_PREFIX = "request/"
 const HEAD_PREFIX = "head/"
-const MESSAGES_PREFIX = "messages/"
 const SEQ_KEY = "seq"
 const SEQ_WIDTH = 12
 const HASH = /^[0-9a-f]{64}$/
@@ -28,24 +26,6 @@ export function requestKey(sessionID: string, seq: number): string {
 /** 某个会话全部请求记录的扫描前缀。 */
 export function requestPrefix(sessionID: string): string {
   return `${sessionKey(sessionID)}`
-}
-
-/** 一份消息快照的存储键。`seq` 是这份快照第一次写入时的流水号。 */
-export function snapshotKey(sessionID: string, seq: number): string {
-  return `${snapshotPrefix(sessionID)}${String(seq).padStart(SEQ_WIDTH, "0")}`
-}
-
-/** 某个会话全部消息快照的扫描前缀。 */
-export function snapshotPrefix(sessionID: string): string {
-  return `${MESSAGES_PREFIX}${sessionID}/`
-}
-
-/** 从存储键里取回快照的序号；不是这个会话的快照键返回 undefined。 */
-export function snapshotSeqOf(key: string, sessionID: string): number | undefined {
-  const prefix = snapshotPrefix(sessionID)
-  if (!key.startsWith(prefix)) return undefined
-  const seq = Number(key.slice(prefix.length))
-  return Number.isSafeInteger(seq) ? seq : undefined
 }
 
 /** 一份头部的存储键。`hash` 来自界面时先过 `isHash`。 */

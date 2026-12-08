@@ -28,8 +28,8 @@ export type StoredHead = Head & {
 }
 
 /**
- * 一次请求的小记录（不到 1 KiB）。消息正文不在这里，在每个会话的消息快照里
- * （`messages/<会话 id>/<序号>`），记录用 `snapshot` 指向它所属的那份。
+ * 一次请求的小记录（不到 1 KiB）。消息不记正文：会话消息托管服务已经保存，
+ * 这里只记发了几条和内容哈希，用来回答"这次发了多少条、和会话里的对不对得上"。
  */
 export interface RequestRecord {
   readonly sessionID: string
@@ -39,27 +39,13 @@ export interface RequestRecord {
   /** 用的哪个头部版本，`head/<hash>` 的键。 */
   readonly head: string
   readonly messages: { readonly count: number; readonly hash: string; readonly bytes: number }
-  /** 这次的全部消息在哪份快照里，`messages/<会话 id>/<snapshot>` 的键。 */
-  readonly snapshot: number
 }
 
-/**
- * 一份消息快照：某个会话某一刻发出的全部消息。消息只增不减时后来的请求覆盖同一份；
- * 压缩把消息列表重写后就另存一份，旧的原样留着，压缩前每一步发过的消息才还原得出来。
- */
-export type MessageSnapshot = {
-  readonly count: number
-  /** 前 `count` 条消息稳定序列化后的哈希，和引用它的记录的 `messages.hash` 相同。 */
-  readonly hash: string
-  readonly messages: Json
-}
-
-/** 钩子交来的一次请求：一份头部（可能已有同样的）、一条小记录和这次的消息正文。 */
+/** 钩子交来的一次请求：一份头部（可能已有同样的）和一条小记录。 */
 export interface Capture {
   /** 新算出的头部，还没有并进存储里已有的同一份。 */
   readonly head: StoredHead
-  readonly request: Omit<RequestRecord, "snapshot">
-  readonly messages: Json
+  readonly request: RequestRecord
 }
 
 /** 钩子事件里本模块用到的字段。只声明用到的，官方事件类型是它的超集。 */
@@ -100,7 +86,7 @@ function convert(value: unknown, path: Set<object>, done: WeakMap<object, unknow
 }
 
 /** 稳定序列化后的文本：对象键按字典序，同样的内容总是同样的文本。 */
-export function stable(value: Json): string {
+function stable(value: Json): string {
   return JSON.stringify(value, (_key, item: unknown) =>
     item !== null && typeof item === "object" && !Array.isArray(item)
       ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
@@ -108,35 +94,18 @@ export function stable(value: Json): string {
   )
 }
 
-export function digest(text: string): string {
+function digest(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex")
 }
 
-export function messageHash(messages: Json): string {
-  return digest(stable(messages))
-}
-
-/**
- * 新的一次请求是不是上一次的延续：条数不少于上一次，而且上一次的那几条原样排在开头。
- * 压缩会把消息列表重写，那就不是延续。上一次的快照和它自己记的哈希对不上时也不认，宁可另存一份。
- */
-export function isExtension(previous: MessageSnapshot, messages: Json): boolean {
-  if (!Array.isArray(previous.messages) || !Array.isArray(messages) || messages.length < previous.count) return false
-  // 快照自己的内容要和它记的哈希一致，否则前 count 条的比对没有意义。
-  if (messageHash(previous.messages) !== previous.hash) return false
-  return messageHash(messages.slice(0, previous.count)) === previous.hash
-}
-
-/** `session.hook("context")` 的事件 → 头部、小记录和消息正文。 */
+/** `session.hook("context")` 的事件 → 头部和小记录。 */
 export function fromContext(event: ContextEvent, created: number): Capture {
   const parts = { system: toJson(event.system), tools: toJson(event.tools), options: toJson(event.options) }
   const headText = stable(parts)
-  const messages = toJson(event.messages)
-  const messagesText = stable(messages)
+  const messagesText = stable(toJson(event.messages))
   const hash = digest(headText)
   return {
     head: { ...parts, hash, refs: 0, firstSeen: created, bytes: Buffer.byteLength(headText, "utf8") },
-    messages,
     request: {
       sessionID: event.sessionID,
       agent: event.agent,
