@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import {
+  allTurnsFolded,
+  createFold,
   createRecordsState,
-  DEFAULT_FOLD,
   FOLLOW_THRESHOLD,
+  leadingTurnNeedsParent,
   toggleFold,
   visibleRows,
   selectRecords,
@@ -99,12 +101,85 @@ describe("fold", () => {
   const ids = (shown: readonly { id: string }[]) => shown.map((row) => row.id)
 
   test("默认：轮次正文打开，工具调用收起", () => {
-    expect(DEFAULT_FOLD).toMatchObject({ turns: "open", calls: "folded" })
-    expect(ids(visibleRows(rows, DEFAULT_FOLD))).toEqual(["turn/a", "step/a1", "turn/b", "step/b1"])
+    expect(createFold()).toEqual({ turns: "open", calls: "folded", turnExceptions: [], callExceptions: [] })
+    expect(ids(visibleRows(rows, createFold()))).toEqual(["turn/a", "step/a1", "turn/b", "step/b1"])
+  })
+
+  test("默认折叠状态每次是新对象：store 合并写不会漏到别的页签", () => {
+    const first = createFold()
+    const second = createFold()
+    expect(first).not.toBe(second)
+    expect(first.turnExceptions).not.toBe(second.turnExceptions)
+    expect(first.callExceptions).not.toBe(second.callExceptions)
+  })
+
+  test("全部折叠把每一轮单独折起来，不动整体开关，也不藏轮次之外的行", () => {
+    const everyTurn = ["turn/a", "turn/b"]
+    // 最新一页可能从会话中间开始：最前面的几步还没有 turn 行，不属于任何已加载的轮次。
+    const partial: Row[] = [
+      { kind: "boundary", id: "boundary/x" },
+      { kind: "step", id: "step/x" },
+      { kind: "turn", id: "turn/a" },
+      { kind: "step", id: "step/a1" },
+      { kind: "turn", id: "turn/b" },
+      { kind: "step", id: "step/b1" },
+      // SAFETY: `visibleRows` reads only `kind` and `id`.
+    ] as unknown as Row[]
+
+    const folded = toggleFold(createFold(), { kind: "all", turns: everyTurn })
+    expect(folded).toEqual({ turns: "open", calls: "folded", turnExceptions: everyTurn, callExceptions: [] })
+    expect(allTurnsFolded(folded, everyTurn)).toBe(true)
+    expect(ids(visibleRows(partial, folded))).toEqual(["boundary/x", "step/x", "turn/a", "turn/b"])
+
+    const expanded = toggleFold(folded, { kind: "all", turns: everyTurn })
+    expect(expanded).toEqual({ turns: "open", calls: "folded", turnExceptions: [], callExceptions: [] })
+    expect(allTurnsFolded(expanded, everyTurn)).toBe(false)
+    expect(ids(visibleRows(partial, expanded))).toEqual([
+      "boundary/x",
+      "step/x",
+      "turn/a",
+      "step/a1",
+      "turn/b",
+      "step/b1",
+    ])
+  })
+
+  test("窗口从一轮中间开始时，要先把这一轮的开头读出来", () => {
+    const row = (kind: Row["kind"], id = `${kind}/x`) => ({ kind, id }) as unknown as Row
+    const header = (kind: "system" | "event") => row(kind, kind === "system" ? "system/x" : "request/earlier")
+    // SAFETY: `leadingTurnNeedsParent` reads only `kind`; the ids above are the two headers it skips.
+    expect(leadingTurnNeedsParent([])).toBe(false)
+    expect(leadingTurnNeedsParent([header("system"), header("event"), row("turn")])).toBe(false)
+    expect(leadingTurnNeedsParent([header("system"), row("event", "event/compaction"), row("turn")])).toBe(false)
+    expect(leadingTurnNeedsParent([header("system"), row("boundary"), row("step"), row("turn")])).toBe(true)
+    expect(leadingTurnNeedsParent([header("system"), row("context"), row("turn")])).toBe(true)
+    expect(leadingTurnNeedsParent([header("system"), row("step")])).toBe(true)
+    expect(leadingTurnNeedsParent([header("system")])).toBe(false)
+  })
+
+  test("整体收着时全部折叠等于全部展开；逐轮开过之后又能把它们折回去", () => {
+    const everyTurn = ["turn/a", "turn/b"]
+    const globally = toggleFold(createFold(), { kind: "turns" })
+    expect(allTurnsFolded(globally, everyTurn)).toBe(true)
+    expect(toggleFold(globally, { kind: "all", turns: everyTurn })).toEqual({
+      turns: "open",
+      calls: "folded",
+      turnExceptions: [],
+      callExceptions: [],
+    })
+
+    const oneOpen = toggleFold(globally, { kind: "turn", id: "turn/a" })
+    expect(allTurnsFolded(oneOpen, everyTurn)).toBe(false)
+    expect(toggleFold(oneOpen, { kind: "all", turns: everyTurn })).toEqual({
+      turns: "open",
+      calls: "folded",
+      turnExceptions: everyTurn,
+      callExceptions: [],
+    })
   })
 
   test("整体开关翻一面，并清掉这一面的个别例外", () => {
-    const one = toggleFold(DEFAULT_FOLD, { kind: "step", id: "step/a1" })
+    const one = toggleFold(createFold(), { kind: "step", id: "step/a1" })
     expect(ids(visibleRows(rows, one))).toEqual(["turn/a", "step/a1", "tool/a1/x", "turn/b", "step/b1"])
     const all = toggleFold(one, { kind: "calls" })
     expect(all).toMatchObject({ calls: "open", callExceptions: [] })
@@ -115,11 +190,12 @@ describe("fold", () => {
   })
 
   test("收起的轮次只剩轮次行；单独翻一个轮次和整体相反", () => {
-    const all = toggleFold(DEFAULT_FOLD, { kind: "turns" })
+    const all = toggleFold(createFold(), { kind: "turns" })
     expect(ids(visibleRows(rows, all))).toEqual(["turn/a", "turn/b"])
     const one = toggleFold(all, { kind: "turn", id: "turn/b" })
     expect(ids(visibleRows(rows, one))).toEqual(["turn/a", "turn/b", "step/b1"])
   })
+
 })
 
 describe("tracker 解码", () => {

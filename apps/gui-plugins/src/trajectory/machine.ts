@@ -125,19 +125,51 @@ export type Fold = {
   readonly callExceptions: readonly string[]
 }
 
-export const DEFAULT_FOLD: Fold = { turns: "open", calls: "folded", turnExceptions: [], callExceptions: [] }
+/**
+ * 默认折叠状态：轮次正文打开、工具调用收起，一步只占两行。每次要放进 store 时新建一份：
+ * `setStore` 把新对象并进旧对象，共享同一个常量会让一个页签的折叠状态漏到别的页签和会话。
+ */
+export function createFold(): Fold {
+  return { turns: "open", calls: "folded", turnExceptions: [], callExceptions: [] }
+}
+
+/** 复制一份折叠状态，两个例外清单也换成新数组：store 会改写对象本身，不能共享。 */
+export function copyFold(fold: Fold): Fold {
+  return { ...fold, turnExceptions: [...fold.turnExceptions], callExceptions: [...fold.callExceptions] }
+}
 
 export type FoldTarget =
+  /** 把列出的每一轮单独折起来，或全部打开；不动整体的「轮次」开关。 */
+  | { readonly kind: "all"; readonly turns: readonly string[] }
   | { readonly kind: "turns" }
   | { readonly kind: "calls" }
   | { readonly kind: "turn"; readonly id: string }
   | { readonly kind: "step"; readonly id: string }
 
+/** 这一轮现在是不是折着：整体收着时，例外清单里的那一轮反而是开的。 */
+function turnFolded(fold: Fold, id: string): boolean {
+  return (fold.turns === "open") === fold.turnExceptions.includes(id)
+}
+
+/** 列出的每一轮都折着：界面据此把批量按钮写成"全部展开"。没有轮次时不算。 */
+export function allTurnsFolded(fold: Fold, turns: readonly string[]): boolean {
+  return turns.length > 0 && turns.every((id) => turnFolded(fold, id))
+}
+
 const flip = (list: readonly string[], id: string) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id])
 
-/** 翻一个整体开关或一个轮次、步骤。翻整体开关时清掉这一面的个别例外，免得越点越乱。 */
+/**
+ * 翻一个整体开关、一个轮次或步骤，或把列出的每一轮一起折/开。
+ * 翻整体开关时清掉这一面的个别例外，免得越点越乱。
+ */
 export function toggleFold(fold: Fold, target: FoldTarget): Fold {
   switch (target.kind) {
+    // 批量操作落在每一轮上：整体开关保持在"开"，把这些轮次记成例外。
+    // 这样轮次之外的行（压缩、上下文、还没加载出 turn 的最前面几步）不会被一起藏掉。
+    case "all": {
+      if (allTurnsFolded(fold, target.turns)) return { ...fold, turns: "open", turnExceptions: [] }
+      return { ...fold, turns: "open", turnExceptions: [...target.turns] }
+    }
     case "turns":
       return { ...fold, turns: fold.turns === "open" ? "folded" : "open", turnExceptions: [] }
     case "calls":
@@ -147,6 +179,20 @@ export function toggleFold(fold: Fold, target: FoldTarget): Fold {
     case "step":
       return { ...fold, callExceptions: flip(fold.callExceptions, target.id) }
   }
+}
+
+/**
+ * 已加载的窗口是不是从一轮中间开始：第一条轮次行之前还有属于某一轮的正文（分隔、步骤、工具、上下文）。
+ * 是的话要再读更早的页，直到这一轮的 `turn` 行出现，免得这些行散落在第一轮上面、没法折叠。
+ * 系统提示词和事件行不算：它们是轮次之间本来就有的内容。
+ */
+export function leadingTurnNeedsParent(rows: readonly Row[]): boolean {
+  for (const row of rows) {
+    if (row.kind === "turn") return false
+    if (row.kind === "system" || row.kind === "event") continue
+    return true
+  }
+  return false
 }
 
 /** 表里实际显示的行：收起的轮次只剩轮次行，收起调用的步骤后面不列工具调用行。 */

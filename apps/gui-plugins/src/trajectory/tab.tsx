@@ -8,7 +8,10 @@ import type definition from "./index"
 import { createTrajectoryFormatter } from "./format"
 import Inspector from "./inspector"
 import {
-  DEFAULT_FOLD,
+  allTurnsFolded,
+  copyFold,
+  createFold,
+  leadingTurnNeedsParent,
   selectRecords,
   toggleFold,
   transitionFollow,
@@ -76,45 +79,100 @@ const TAG_KEY: Record<Tag, string> = {
   other: "row.tag.other",
 }
 
-export default function TrajectoryTab(props: { session: MountedSession }) {
+/** 每个会话离开轨迹页时的样子，存活在插件实例里：侧栏页签切走会卸掉整块。 */
+export type ScrollMemory = {
+  readonly top: number
+  readonly following: boolean
+  readonly fold: Fold
+}
+
+export type ScrollPositions = Map<string, ScrollMemory>
+
+export default function TrajectoryTab(props: { session: MountedSession; scrollPositions: ScrollPositions }) {
   const ctx = usePlugin<typeof definition>()
   const session = () => props.session
   const data = () => props.session.server.data
   const sessionID = () => props.session.id
 
-  const messages = createMemo(() => loadedMessages(props.session))
-  const records = syncRecords(session, () => messages().at(-1)?.id)
+  // 会话消息是一个原地追加的数组：先存进 memo 再读，memo 一直是同一个引用，下游不会跟着变。
+  // 两个读者因此都直接读 store，滚动加载和流式追加才会进到表里。
+  const records = syncRecords(session, () => loadedMessages(props.session).at(-1)?.id)
   const recordsMissing = () => records.state().status === "missing"
-  const rows = createMemo(() => buildRows(messages(), selectRecords(records.state())))
+  const rows = createMemo(() => buildRows(loadedMessages(props.session), selectRecords(records.state())))
+  // 上次离开这个会话时留在哪、折叠成什么样；第一次打开为空。
+  const remembered = props.scrollPositions.get(props.session.key)
 
   // 折叠状态和选中的行都跟着会话走：存下会话的 key，换了会话就不算数。
   const [view, setView] = createStore<{ fold: Fold; selected: { key: string; id: string } | undefined }>({
-    fold: DEFAULT_FOLD,
+    fold: remembered ? copyFold(remembered.fold) : createFold(),
     selected: undefined,
   })
   const selected = () => (view.selected?.key === props.session.key ? view.selected.id : undefined)
   const selectedRow = createMemo(() => rows().find((row) => row.id === selected()))
 
-  const fold = (target: FoldTarget) => setView("fold", (current: Fold) => toggleFold(current, target))
+  const fold = (target: FoldTarget) => {
+    setView("fold", (current: Fold) => toggleFold(current, target))
+    // 行数变了，虚拟列表会把当前行留在原处；等它改完再记，下次回来才是同一个位置。
+    queueMicrotask(() => remember(scroller()?.scrollTop ?? 0, follow()))
+  }
   /** 一步的工具调用现在列不列出来：跟着整体开关，被单独翻过的步骤相反。 */
   const callsShown = (step: string) => (view.fold.calls === "open") !== view.fold.callExceptions.includes(step)
   const visible = createMemo(() => visibleRows(rows(), view.fold))
+  const turnIDs = createMemo(() => rows().filter((row) => row.kind === "turn").map((row) => row.id))
 
   const [scroller, setScroller] = createSignal<HTMLDivElement>()
-  const [follow, setFollow] = createSignal<FollowState>({ status: "following" })
+  // 上次离开时在往上读，就仍然算暂停：回来时接着那个位置，不跟着最新一行走。
+  const [follow, setFollow] = createSignal<FollowState>(
+    remembered?.following === false ? { status: "paused" } : { status: "following" },
+  )
+  const remember = (top: number, state: FollowState) =>
+    props.scrollPositions.set(props.session.key, {
+      top,
+      following: state.status === "following",
+      fold: copyFold(view.fold),
+    })
+  // 虚拟列表挂上之后给出滚到最后一行的方法；用户点「回到底部」时调用。
+  let scrollToEnd: (() => void) | undefined
+  const backToBottom = () =>
+    batch(() => {
+      setFollow({ status: "following" })
+      scrollToEnd?.()
+    })
+
+  /** 还有更早的页，而且没有一页正在读。 */
+  const canLoadOlder = () => {
+    const id = sessionID()
+    return !!id && data().session.message.more(id) && !data().session.message.loading(id)
+  }
+
+  /** 读更早的一页。滚到顶部、或整张表还没填满视口时调用。 */
+  const loadOlder = () => {
+    const id = sessionID()
+    if (!id || !canLoadOlder()) return
+    const before = loadedMessages(props.session)[0]?.id
+    void data()
+      .session.message.loadMore(id)
+      .then(() => {
+        // 这一页可能还是从一轮中间开始：接着读，直到这一轮的 turn 行出现。
+        // 没有更早的消息进来说明这页没落地，别再追。
+        if (!scroller()?.isConnected) return
+        if (loadedMessages(props.session)[0]?.id === before) return
+        if (leadingTurnNeedsParent(rows())) queueMicrotask(loadOlder)
+      })
+      .catch((error: unknown) => console.error("[trajectory] loadMore", error))
+  }
 
   const onScroll = () => {
     const element = scroller()
     if (!element) return
     // 读在前，写在后：滚动事件里不先改样式再读几何。
     const distance = element.scrollHeight - element.scrollTop - element.clientHeight
-    const id = sessionID()
     const nearTop = element.scrollTop < 240
+    const next = transitionFollow(follow(), { type: "scrolled", distance }).state
 
-    setFollow(transitionFollow(follow(), { type: "scrolled", distance }).state)
-    if (nearTop && id && data().session.message.more(id) && !data().session.message.loading(id)) {
-      void data().session.message.loadMore(id).catch((error: unknown) => console.error("[trajectory] loadMore", error))
-    }
+    setFollow(next)
+    remember(element.scrollTop, next)
+    if (nearTop) loadOlder()
   }
 
   const onRowClick = (row: Row) => {
@@ -157,20 +215,41 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
             </div>
           }
         >
-          <FoldBar state={view.fold} onToggle={fold} />
-          <div ref={setScroller} class="min-h-0 flex-1 overflow-y-auto" data-scrollable onScroll={onScroll} tabIndex={-1}>
-            <Show when={scroller()} keyed>
-              {(element) => (
-                <VirtualList
-                  scroller={element}
-                  rows={visible}
-                  follow={follow}
-                  selected={selected}
-                  callsShown={callsShown}
-                  onStepToggle={onStepToggle}
-                  onRowClick={onRowClick}
-                />
-              )}
+          <FoldBar state={view.fold} turns={turnIDs()} onToggle={fold} />
+          <div class="relative flex min-h-0 flex-1 flex-col">
+            <div ref={setScroller} class="min-h-0 flex-1 overflow-y-auto" data-scrollable onScroll={onScroll} tabIndex={-1}>
+              <Show when={scroller()} keyed>
+                {(element) => (
+                  <VirtualList
+                    scroller={element}
+                    rows={visible}
+                    follow={follow}
+                    selected={selected}
+                    callsShown={callsShown}
+                    onStepToggle={onStepToggle}
+                    onRowClick={onRowClick}
+                    onScrollToEndReady={(run) => (scrollToEnd = run)}
+                    canLoadOlder={canLoadOlder}
+                    onLoadOlder={loadOlder}
+                    allRows={() => rows().length}
+                    leadingNeedsParent={() => leadingTurnNeedsParent(rows())}
+                    restoreTop={remembered?.following === false ? remembered.top : undefined}
+                  />
+                )}
+              </Show>
+            </div>
+            {/* 只在读者离开底部时出现：一眼看得见的最新几行不在屏幕里了。 */}
+            <Show when={follow().status === "paused"}>
+              <button
+                type="button"
+                data-component="trajectory-bottom"
+                aria-label={ctx.t("scroll.bottom")}
+                class="absolute right-3 bottom-3 flex h-7 items-center gap-1 rounded-full border border-border-base bg-background-base px-2.5 text-11-medium text-text-base shadow-[var(--v2-elevation-raised)] hover:bg-background-weak"
+                onClick={backToBottom}
+              >
+                <Icon name="arrow-down-to-line" />
+                {ctx.t("scroll.bottom")}
+              </button>
             </Show>
           </div>
         </Show>
@@ -200,14 +279,29 @@ function VirtualList(props: {
   callsShown: (step: string) => boolean
   onStepToggle: (row: Row) => void
   onRowClick: (row: Row) => void
+  /** 交出滚到最后一行的方法；「回到底部」在滚动处理器里调用它。 */
+  onScrollToEndReady: (run: () => void) => void
+  canLoadOlder: () => boolean
+  onLoadOlder: () => void
+  /** 折叠之前的总行数：判断"数据本来就少"还是"只是被折叠藏起来了"。 */
+  allRows: () => number
+  /** 窗口从一轮中间开始：第一轮上面还有这一轮的正文，需要再读更早的页。 */
+  leadingNeedsParent: () => boolean
+  /** 上次离开时的滚动位置；读者当时在底部就没有这一项。 */
+  restoreTop: number | undefined
 }) {
   const virtualizer = createVirtualizer<HTMLDivElement, HTMLDivElement>({
     get count() {
       return props.rows().length
     },
-    getScrollElement: () => props.scroller,
-    // 给个初始尺寸：容器量到之前也要能画出第一屏的行。
-    initialRect: { width: 440, height: 600 },
+    // 只把已经挂进文档的元素交给虚拟列表：`ref` 执行时元素还没插入，`ownerDocument.defaultView` 是 null，
+    // 虚拟列表会因此拿不到 `targetWindow`，之后不再挂滚动监听（容器换了才重挂）。和 `file/list.tsx` 同法。
+    getScrollElement: () => (props.scroller.isConnected ? props.scroller : null),
+    // 初始尺寸取容器自己的大小：容器量到之前也要能画出第一屏的行，后来的量测再按实际视口修正。
+    initialRect: {
+      width: props.scroller.clientWidth || 440,
+      height: props.scroller.clientHeight || 600,
+    },
     estimateSize: () => ROW_HEIGHT,
     overscan: 12,
     get getItemKey() {
@@ -223,18 +317,33 @@ function VirtualList(props: {
       .filter((entry) => entry.row !== undefined),
   )
 
-  // 刚出现时读者在底部附近，所以直接滚到最新的一行。写的是容器自己的滚动位置，
-  // 此时内层的高度已经是整张表的高度，不用等虚拟列表量完。
-  onMount(() => {
-    const jump = () => {
-      if (props.follow().status !== "following") return
-      props.scroller.scrollTop = props.scroller.scrollHeight
+  // 刚打开、行数变化后各看一次：窗口从一轮中间开始就先补上这一轮的开头；否则整张表不满一屏时
+  // 没有滚动条，也就永远触发不了加载更早的页。
+  const loadMissingHistory = () => {
+    if (!props.canLoadOlder()) return
+    if (props.leadingNeedsParent()) {
+      props.onLoadOlder()
+      return
     }
-    jump()
-    queueMicrotask(jump)
+    const element = props.scroller
+    if (!element.isConnected || element.clientHeight === 0) return
+    // 数据本身要真的不够一屏。折叠把行藏起来时整张表看着短，但不该顺手去抓更早的页。
+    if (props.allRows() * ROW_HEIGHT >= element.clientHeight) return
+    if (element.scrollHeight > element.clientHeight) return
+    props.onLoadOlder()
+  }
+
+  // 刚出现时读者在底部附近，所以直接滚到最新的一行。滚的是虚拟列表自己的偏移，
+  // 它记下的 scrollOffset 和容器一致。
+  onMount(() => {
+    props.onScrollToEndReady(() => virtualizer.scrollToEnd())
+    // 接着上次的位置；第一次打开、或上次就在底部，才滚到最新一行。
+    if (props.follow().status === "following") virtualizer.scrollToEnd()
+    else if (props.restoreTop !== undefined) props.scroller.scrollTop = props.restoreTop
+    loadMissingHistory()
   })
 
-  // 行数变了（新消息、新记录）且读者在底部，才滚到底；读者往上翻了就不动。
+  // 行数变了（新消息、新记录、折叠）且读者在底部，才滚到底；读者往上翻了就不动。
   createKeyed(
     () => props.rows().length,
     (count) => {
@@ -242,6 +351,7 @@ function VirtualList(props: {
       if (next.effects.includes("scroll-to-end")) {
         queueMicrotask(() => virtualizer.scrollToIndex(count - 1, { align: "end" }))
       }
+      queueMicrotask(loadMissingHistory)
     },
   )
 
@@ -268,7 +378,7 @@ function VirtualList(props: {
 }
 
 /** 整体折叠开关：轮次的正文、工具调用各开或收。按下的样子表示现在是收起的。 */
-function FoldBar(props: { state: Fold; onToggle: (target: FoldTarget) => void }) {
+function FoldBar(props: { state: Fold; turns: readonly string[]; onToggle: (target: FoldTarget) => void }) {
   const ctx = usePlugin<typeof definition>()
   const entry = (target: FoldTarget, label: string, folded: boolean) => (
     <button
@@ -284,10 +394,24 @@ function FoldBar(props: { state: Fold; onToggle: (target: FoldTarget) => void })
       {label}
     </button>
   )
+  const all = () => allTurnsFolded(props.state, props.turns)
   return (
     <div class="flex items-center gap-2 border-b border-border-base px-3 py-1.5 text-text-base">
       {entry({ kind: "turns" }, ctx.t("fold.turns"), props.state.turns === "folded")}
       {entry({ kind: "calls" }, ctx.t("fold.calls"), props.state.calls === "folded")}
+      {/* 批量操作，不是第三个开关：靠右、无边框，把每一轮单独折起来；没有轮次时不出。 */}
+      <Show when={props.turns.length > 0}>
+        <button
+          type="button"
+          data-component="trajectory-fold"
+          data-fold="all"
+          class="ml-auto flex h-6 items-center gap-1 rounded-md px-2 text-11-medium text-text-weak hover:bg-background-weak hover:text-text-base"
+          onClick={() => props.onToggle({ kind: "all", turns: props.turns })}
+        >
+          <Icon name={all() ? "expand" : "collapse"} />
+          {ctx.t(all() ? "fold.all.expand" : "fold.all")}
+        </button>
+      </Show>
     </div>
   )
 }
@@ -447,7 +571,6 @@ function TrajectoryRow(props: {
         </>
       )
     }
-    return <>{row.text}</>
   }
 
   const metrics = (): JSX.Element => {

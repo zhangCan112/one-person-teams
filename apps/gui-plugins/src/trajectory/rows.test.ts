@@ -126,9 +126,9 @@ describe("buildRows", () => {
   test("比助手消息早、没被认领的请求（压缩、起标题）排在那一步前面；比所有消息都晚的排在最后", () => {
     const rows = buildRows([user("msg_1", "hi", 100), assistant("msg_2", 1_000)], [record(1, 90), record(2, 950), record(3, 2_000)])
     expect(kinds(rows)).toEqual([
+      `system:system/${"a".repeat(64)}`,
       "event:request/1",
       "turn:turn/msg_1",
-      `system:system/${"a".repeat(64)}`,
       "boundary:boundary/msg_2",
       "step:step/msg_2",
       "event:request/3",
@@ -151,8 +151,14 @@ describe("buildRows", () => {
 
   test("比最早一条已加载消息还早的请求，两条以上合成一行并写明个数", () => {
     const rows = buildRows([user("msg_1", "hi", 1_000), assistant("msg_2", 1_100)], [record(1, 10), record(2, 20), record(3, 30)])
-    expect(kinds(rows)).toEqual(["event:request/earlier", "turn:turn/msg_1", "boundary:boundary/msg_2", "step:step/msg_2"])
-    expect(rows[0]).toMatchObject({ kind: "event", label: "request", text: "3" })
+    expect(kinds(rows)).toEqual([
+      `system:system/${"a".repeat(64)}`,
+      "event:request/earlier",
+      "turn:turn/msg_1",
+      "boundary:boundary/msg_2",
+      "step:step/msg_2",
+    ])
+    expect(rows[1]).toMatchObject({ kind: "event", label: "request", text: "3" })
   })
 
   test("限流重试：消息没变的连续请求合成一行，写明重试了几次；消息变了的另起一行", () => {
@@ -199,8 +205,21 @@ describe("buildRows", () => {
       [first, second, third],
     )
     const systems = rows.flatMap((row) => (row.kind === "system" ? [`${row.id}@${rows.indexOf(row)}`] : []))
-    expect(systems).toEqual([`system/${first.head}@1`])
-    expect(rows[1]).toMatchObject({ kind: "system", created: 950 })
+    expect(systems).toEqual([`system/${first.head}@0`])
+    expect(rows[0]).toMatchObject({ kind: "system", created: 950 })
+  })
+
+  test("系统提示词行永远是第一行，即使已加载的页从会话中间开始", () => {
+    const rows = buildRows(
+      [assistant("msg_5", 1_000), user("msg_6", "hi", 1_100), assistant("msg_7", 1_200)],
+      [record(5, 950), record(6, 1_150)],
+    )
+    expect(rows[0]).toMatchObject({ kind: "system", created: 950 })
+    expect(kinds(rows).slice(0, 3)).toEqual([
+      `system:system/${"a".repeat(64)}`,
+      "boundary:boundary/msg_5",
+      "step:step/msg_5",
+    ])
   })
 
   const synthetic = (id: string, text: string, extra: Message, created = 1_100) =>

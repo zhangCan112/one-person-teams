@@ -223,7 +223,6 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
   const pending = [...records].sort((a, b) => a.created - b.created || a.seq - b.seq)
   let claimed = 0
   let turn = 0
-  let lastHead: string | undefined
 
   // 比最早一条已加载消息还早的请求对不到任何一步（更早的消息还没加载）。两条以上合成一行，免得一排"其他请求"。
   const firstCreated = messages[0]?.time.created
@@ -296,11 +295,6 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
         message.time.completed !== undefined || message.time.streamed !== undefined
           ? (message.time.completed ?? message.time.streamed!) - created
           : undefined
-
-      if (request && lastHead === undefined) {
-        rows.push({ kind: "system", id: `system/${request.head}`, hash: request.head, created: request.created })
-        lastHead = request.head
-      }
 
       rows.push({
         kind: "boundary",
@@ -379,6 +373,11 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
   }
 
   rows.push(...requestEvents(pending.slice(claimed), ""))
+
+  // 系统提示词是整张表的表头：取最早一条请求记录的头部，永远排在第一行。
+  // 不用"第一条对得上助手消息的请求"——已加载的页可能从会话中间开始，那时它会在很下面，甚至这一页里没有。
+  const first = pending[0]
+  if (first) rows.unshift({ kind: "system", id: `system/${first.head}`, hash: first.head, created: first.created })
 
   return rows
 }
