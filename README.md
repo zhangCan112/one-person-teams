@@ -56,6 +56,6 @@ scripts/host.ts   UI 托管进程：静态文件 + 转发 /api、事件流与终
 docs/             ADR 与计划
 ```
 
-`plugins/` 下每个目录是一个插件的源码。用的时候拷到全局插件目录（`bun run --cwd plugins/<插件名> scripts/sync-global.ts`），由官方 OpenCode 自动发现，对所有项目的会话生效；改了代码要重新拷一次。目前有 `plugins/glm-quota-wakeup`（智谱额度耗尽后按重置时间自动唤醒会话）；每个插件目录里有说明和选项。
+`plugins/` 下每个目录是一个插件的源码。用的时候拷到全局插件目录（`bun run --cwd plugins/<插件名> scripts/sync-global.ts`），由官方 OpenCode 自动发现，对所有项目的会话生效；改了代码要重新拷一次。目前有 `plugins/glm-quota-wakeup`（智谱额度耗尽后按重置时间自动唤醒会话）和 `plugins/session-tracker`（记下每次发给模型的请求的头部，供「轨迹」页签用，分析见 `docs/trajectory-view-analysis.md` 第八节）；每个插件目录里有说明和选项。
 
 官方 API 客户端等 `@opencode/*` 包的版本只写在根 `package.json` 的 `catalog` 里（`@opencode/client` 等均为 2.4.5）。升级：先升级全局 OpenCode，再把这些版本改到同一版本，然后 `bun install && bun test`。
