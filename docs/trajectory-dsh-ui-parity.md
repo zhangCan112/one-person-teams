@@ -1,0 +1,346 @@
+---
+status: proposed
+date: 2026-12-08
+---
+
+# 轨迹页与 DSH 的界面对齐：规格与任务拆分
+
+目标：轨迹页的界面尽量和 DSH（DeepSeek Harness）的「轨迹」页一致。功能数据来源不变，只改界面结构与外观。本文是实现的依据和验收标准。
+
+依据的版本：本机正在运行的 DSH 前端包 `@deepseek-ai/dsh-client-ui-trajectory` 0.2.2-rc.5（用户实际看到的那一份，源码在 `C:\Users\user\AppData\Local\npm-cache\_npx\1e7f6d9597241db0\node_modules\@deepseek-ai\dsh-client-ui-trajectory\src\client\`，下称「DSH 源码」）。结论全部来自读它的样式表和组件，没有截图；拿不准的以源码为准。
+
+## 一、DSH 的界面事实
+
+从上到下四块：工具栏、时间概览条、账本（记录表）、检查器。
+
+### 账本（`TrajectoryTable.tsx`、`TrajectoryTable.module.css`）
+
+- 两列，没有表头。事件列中文 84px（英文 122px），内容列占其余。行高 30px，行间 0.5px 分隔线。
+- **事件列**从左到右：
+  - 请求圆点：5px 的圆点，离开行顶 8px，悬停或聚焦时旁边浮出「请求 #N」的提示，点它打开请求检查器。**请求分隔不是一行文字**；只有请求、没有记录的行高度为 0。出错时圆点是红的。
+  - 轮次竖轨：当前轮次（选中记录所在的轮次）的每一行左侧有 2px 的浅色竖条。
+  - 选中竖条：选中行左侧 3px 的强调色。
+  - 轮次标签：贴在一轮第一行的左上角，8px 等宽字，灰底灰字，圆角只在下面两个角；写「第 N 轮」，窄的时候只写「#N」。不属于任何一轮的行写「轮次之间」。
+  - 种类标签：右对齐，19px 高，10px 字、字重 650，内边距 0 5px，圆角 2px。
+- **内容列**：单行省略。工具行是两栏：`工具名 参数` 和 `→ 结果`，两栏各占一半左右，等宽字体。工具名用主文字色，参数用次文字色，箭头用最淡的文字色，出错时结果标红。助手消息只调了工具时，内容写「（仅工具调用）」，用弱文字色。
+- 表里**没有**每行的耗时、词元、成本列；这些都在检查器里。
+- 折叠：一轮折起来后，用户行下面留一条 20px 的「… N 个步骤」摘要行；一步的调用折起来后留一条「… N 个工具调用」。
+- 选中行底色是「激活」底色，悬停是「悬停」底色。时间概览条拖选区间后，区间外的行不透明度降到 0.24；搜索时没命中的行不参与（DSH 是只留命中行）。
+
+种类标签的配色（DSH 用 `color-mix` 从它的调色板调出来）：
+
+| 种类 | DSH 的文字色 | DSH 的底色 |
+| --- | --- | --- |
+| 用户 | 强调蓝 | 蓝的淡底 |
+| 系统、已压缩 | 次文字色 | 浅灰 |
+| 上下文 | 绿 68% 混次文字色 | 绿的淡底 |
+| 消息（助手） | 品牌紫 60% 混红 | 紫的更淡底 |
+| 工具 | 琥珀 | 琥珀的淡底 |
+
+### 工具栏（`TrajectoryToolbar.*`）
+
+高 30px，吸顶。左边一排 20px 高的无边框文字按钮：「时长」（带时钟图标，按下表示按实际时长显示）、「轮次」「调用」「子调用」（各带 ⊟/⊞ 图标，按下表示全部收起）。右边一个 22px 高的搜索框，占位文字「搜索」。窄时自动换行。
+
+### 时间概览条（`TrajectoryTimeline.*`）
+
+高 50px，浅底。左边 44px 宽的泳道标签：输入、模型、工具（10px，最淡的文字色）。右边是轨道，三条泳道，每条 8px 高的小条：用户和上下文在第一条（蓝、绿），助手在第二条（紫，且首 token 前浅、之后深），工具在第三条（琥珀），出错是红的。条与条之间留一点缝，最窄 2px。轮次交界处有 0.5px 的竖线。悬停半秒出提示：总计时长、开始时间、首 token 与解码时长。点一条选中那条记录。
+
+### 检查器（`TrajectoryTable.tsx` 里的 `aside.details`）
+
+只在选中了记录或请求时出现，宽度 `clamp(320px, 38%, 440px)`，左边 8px 宽的可拖把手，双击恢复默认。高 42px 的头：左边是种类标签和位置（「第 3 轮 · 第 2 步」），右边是 ×。下面一排 34px 高的页签，激活页签是强调色字加 2px 下划线。
+
+| 选中的是什么 | 页签 |
+| --- | --- |
+| 用户、助手、上下文、系统这类消息 | 概述、预览、原始内容、来源（有来源信息时） |
+| 工具 | 概述、参数、结果、Schema、计时 |
+| 请求（点圆点） | 概述、选项、用量、计时 |
+| 压缩 | 概述、原始输出 |
+
+概述页先是一张两列的清单（标签在左、值在右），例如状态、Token（输出，下面缩进列出推理、内容）；再是几个带「打开」入口的小节（预览、参数、结果、Schema、请求计时），点了跳到对应页签。
+
+- 请求的「用量」页分「本次请求」「会话累计」两组：输入（合计，下面缩进列出缓存读取、缓存写入、其他）、输出（下面缩进列出推理、内容）。
+- 计时：开始时间（点一下在本地时间和 Unix 时间戳间切换）、总时长、首 token 延迟、生成、吞吐量。生成 = 回复结束 − 首 token；吞吐量 = 输出词元 ÷ 生成秒数，时长不大于 0 时写「时长过短」。
+
+文案沿用 DSH 的中文（`locales.ts` 的 `zh`）：种类「系统／用户／上下文／已压缩／消息／工具」，页签「概述／预览／原始内容／来源／参数／结果／Schema／计时／选项／用量」，计时「首 token 延迟／生成／吞吐量」，用量「输入／缓存读取／缓存写入／其他／输出／推理／内容」。
+
+## 二、和现状的差距
+
+| 现状 | DSH | 处理 |
+| --- | --- | --- |
+| 每步上面有一整行「请求 · 时间」 | 一个 5px 的圆点 | 去掉分隔行，请求数据并到步骤行 |
+| 轮次是一行加粗的标题行 | 用户消息是普通行，轮次号是左上角的小标签 | 轮次行按普通记录行渲染，加轮次标签 |
+| 每行右侧有耗时、词元、成本 | 表里没有，在检查器里 | 去掉行内指标列 |
+| 标签全灰（`text-blue-600` 这类类名在主题里不存在） | 五种彩色标签 | 用 `color-mix` 和主题变量重写 |
+| 助手行分「助手」「思考」两种标签 | 只有一种「消息」 | 统一成「消息」 |
+| 折叠后什么也不留 | 留一条摘要行 | 加摘要行 |
+| 工具栏是带边框的按钮，搜索要点开 | 无边框小按钮，搜索框常驻 | 重做工具栏 |
+| 没有时间概览条 | 有 | 新做 |
+| 检查器是一长条滚动的内容，没选中时放用量表 | 页签式，没选中时不出现 | 重做检查器；用量表并入请求的「用量」页 |
+| 「仅工具调用」前面还有个点 | 只有文字 | 去掉点 |
+| 选中、当前轮次没有竖条 | 有 | 加 |
+
+## 三、目标设计
+
+目录 `apps/gui-plugins/src/trajectory/`。模块职责：
+
+| 文件 | 职责 |
+| --- | --- |
+| `rows.ts` | 纯逻辑：消息和请求记录 → 行（见下面的数据模型变更） |
+| `machine.ts` | 纯逻辑：折叠、可见行（含摘要行）、轮次分区 |
+| `ledger.tsx`、`ledger.css` | 账本：一行的画法（事件列、内容列）、种类标签、轮次标签、请求圆点 |
+| `toolbar.tsx` | 工具栏 |
+| `timeline.ts`、`overview.tsx` | 时间概览条：`timeline.ts` 纯逻辑（行 → 泳道条），`overview.tsx` 画出来 |
+| `inspector.tsx` | 检查器：头、页签、各页内容 |
+| `tab.tsx` | 组装：工具栏、概览条、账本与检查器的分栏；虚拟列表、滚动记忆、搜索接线 |
+| `renderer.tsx` | 注册样式（`ctx.add(Style, css)`） |
+
+### 数据模型变更（`rows.ts`）
+
+- 删除 `boundary` 行。步骤行加两个字段：`step`（本轮第几步，从 1 起）和 `request` 里的请求号。
+- `RequestRecord` 不改（它是对插件返回值的校验结果）。步骤行和事件行上原来的 `request` 字段改成 `TrackedRequest | undefined`：
+  ```ts
+  export type TrackedRequest = RequestRecord & {
+    /** 会话内按时间排的第几个请求，从 1 起。 */
+    readonly number: number
+  }
+  ```
+- 新增摘要行：
+  ```ts
+  | {
+      readonly kind: "summary"
+      readonly id: string
+      /** 折起来的是一轮还是一步的调用。 */
+      readonly of: "turn" | "calls"
+      /** 被折叠的那一轮或那一步的行 id。 */
+      readonly target: string
+      /** 折掉的步骤数（`of: "turn"` 时有）。 */
+      readonly steps: number
+      /** 折掉的工具调用名，按出现顺序（`of: "calls"` 时有）。 */
+      readonly toolNames: readonly string[]
+    }
+  ```
+- 其余行种类和字段不变。
+
+### 纯逻辑（`machine.ts`）
+
+- `visibleRows`：一轮折起来时，轮次行后面跟一条摘要行；一步的调用折起来时，步骤行后面跟一条摘要行。
+- 新增 `turnSections(rows)`：给每一行标出它属于第几轮（`number | null`，`null` 是「轮次之间」）以及它是不是这一轮的第一行。
+- `leadingTurnNeedsParent`：摘要行不算。
+- 请求号的分配放在 `buildRows`：按时间排序后的全部请求记录依次编号。
+
+### 配色映射
+
+DSH 的 `--dsw-alias-*` 换成我们主题的变量（`apps/ui/src/styles/theme.css`），写进 `ledger.css` 等样式文件，类名一律 `trj-` 开头：
+
+| 用途 | 主题变量 |
+| --- | --- |
+| 页面底色 | `--background-base` |
+| 悬停底色、浅灰底、概览条底色 | `--background-weak` |
+| 选中行底色 | `--background-strong` |
+| 行分隔线 | `--border-weaker-base` |
+| 区块分隔线 | `--border-weak-base` |
+| 主文字 | `--text-strong` |
+| 次文字 | `--text-base` |
+| 弱文字 | `--text-weak` |
+| 最淡文字（箭头、圆点、泳道标签） | `--text-weaker` |
+| 强调色（用户标签、选中竖条、轮次竖轨） | `--text-interactive-base` |
+| 绿（上下文） | `--icon-success-active` |
+| 琥珀（工具） | `--icon-warning-active` |
+| 紫（消息） | `--icon-info-active` |
+| 红（错误） | `--icon-critical-base` |
+| 等宽字体 | `--font-family-mono` |
+
+淡底一律用 `color-mix(in srgb, <颜色> 14%, transparent)`；轮次竖轨用 `color-mix(in srgb, var(--text-interactive-base) 22%, var(--background-base))`。只引用变量，不写死颜色，深浅色主题都能用。
+
+### 组件接口
+
+```ts
+// ledger.tsx
+export function LedgerRow(props: {
+  row: Row
+  section: { turn: number | null; start: boolean }   // 来自 turnSections
+  activeTurn: number | null                            // 选中记录所在的轮次
+  selected: boolean
+  searchHit: boolean
+  searchActive: boolean
+  onSelect: (row: Row) => void
+  onRequest: (request: TrackedRequest) => void
+  onToggleTurn: (turnID: string) => void
+}): JSX.Element
+
+// toolbar.tsx
+export function Toolbar(props: {
+  actualDuration: boolean
+  onActualDurationChange: (value: boolean) => void
+  turnsFolded: boolean        // 能折叠的轮次是否都折着
+  callsFolded: boolean
+  onToggleTurns: () => void
+  onToggleCalls: () => void
+  search: SearchState
+  onSearch: (event: SearchEvent) => void
+  matchesFor: (value: string) => readonly string[]
+  setInput: (element: HTMLInputElement) => void
+}): JSX.Element
+
+// timeline.ts
+export type Span = {
+  readonly rowID: string
+  readonly lane: 0 | 1 | 2          // 0 输入、1 模型、2 工具
+  readonly kind: "user" | "context" | "message" | "tool"
+  readonly start: number            // 毫秒时间戳
+  readonly end: number
+  readonly ttft?: number            // 模型条：首 token 距开始的毫秒数
+  readonly error: boolean
+}
+export function timelineSpans(rows: readonly Row[]): Span[]
+
+// overview.tsx
+export function Overview(props: {
+  spans: readonly Span[]
+  actualDuration: boolean          // false 时等宽排列
+  selectedID: string | undefined
+  hitIDs: ReadonlySet<string> | undefined   // 搜索时的命中；undefined 表示没在搜
+  onSelect: (rowID: string) => void
+}): JSX.Element
+```
+
+### 检查器
+
+选中分两种：记录（行）和请求（圆点）。`tab.tsx` 的 `view.selected` 存 `{ key, id }`，请求用 `id: "request/<seq>"`。
+
+页签内容：
+
+- 概述：清单（状态；消息类有 Token：输出、推理、内容），下面的小节按种类给预览／参数／结果／Schema／请求计时。
+- 预览：Markdown 渲染（`@opt-harness/session-ui/markdown`）；思考内容也在这里，用紧凑样式。
+- 原始内容：消息的内容片段逐块列出（文字、思考、工具调用、附件），字符串原样、其余 JSON。
+- 来源：上下文行的来源信息（路径、后台任务、子智能体、变了的提示词来源）和原始消息 JSON，加「在「上下文」中查看」按钮。
+- 参数／结果：工具的输入、输出（`JsonBlock`）。Schema：从请求头部的 `tools` 里按工具名取（`useHead`），没有就写「Schema 不可用」。
+- 计时：助手用上面五个数；工具列创建、开始、结束三个时刻和时长。
+- 请求：概述（状态、模型、错误、重试、结果链接）、选项（请求头部的 `options`）、用量（本次请求、会话累计；会话累计下面附「每步用量表」）、计时。
+- 系统提示词行：按来源折叠列出全文（沿用现有的 `SystemDetails`）。
+- 压缩行：概述、原始输出。
+
+## 四、任务拆分
+
+按顺序做，每一步结束都要 `bun run typecheck:tsc` 和 `bun test src/trajectory` 通过（在 `apps/gui-plugins` 下）。
+
+1. **T1 行模型**（`rows.ts`、`machine.ts`、两个测试；`tab.tsx`、`inspector.tsx` 只做让它编译的最小改动）：按「数据模型变更」和「纯逻辑」改，先写测试。
+2. **T2 文案**（`i18n/en.ts`、`zh.ts`、`zht.ts`）：把第四节末尾列的键一次加齐，和 T1 并行。
+3. **T3 账本**（`ledger.tsx`、`ledger.css`、`renderer.tsx`、`tab.tsx` 的列表部分）：按「账本」一节。
+4. **T4 工具栏**（`toolbar.tsx`）：按「工具栏」一节。
+5. **T5 时间概览条**（`timeline.ts`、`timeline.test.ts`、`overview.tsx`）：按「时间概览条」一节。
+6. **T6 检查器**（`inspector.tsx`）：按「检查器」一节。
+7. **T7 组装**（`tab.tsx`）：把 T3–T6 接起来，去掉旧行渲染、旧的折叠按钮栏和行内指标列；更新功能手册 `.agents/skills/opt-harness-manual/features/trajectory.md`，跑 `bun .agents/skills/opt-harness-manual/scripts/check.ts`。
+
+T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本文的接口。
+
+### 文案键（T2 一次加齐）
+
+已有的键不动（`turn.title`、`row.gutter.between`、`row.request`、`search.*`、`inspector.*`、`usage.*` 等）。下面是新增的键和中文值；英文和繁体各照同一个意思写，取自 DSH 的条目英文也照 DSH 的 `en`。键名沿用 DSH 的命名，方便以后对照。
+
+| 键 | 中文 |
+| --- | --- |
+| `toolbar.aria` | 轨迹工具栏 |
+| `toolbar.duration` | 时长 |
+| `toolbar.useActualDuration` | 使用实际时长 |
+| `toolbar.useEqualWidth` | 使用等宽操作 |
+| `toolbar.turns` | 轮次 |
+| `toolbar.expandTurns` | 展开所有轮次 |
+| `toolbar.collapseTurns` | 收起所有轮次 |
+| `toolbar.calls` | 调用 |
+| `toolbar.expandCalls` | 展开所有调用 |
+| `toolbar.collapseCalls` | 收起所有调用 |
+| `toolbar.search` | 搜索轨迹 |
+| `toolbar.searchPlaceholder` | 搜索 |
+| `kind.system` | 系统 |
+| `kind.user` | 用户 |
+| `kind.context` | 上下文 |
+| `kind.compacted` | 已压缩 |
+| `kind.message` | 消息 |
+| `kind.tool` | 工具 |
+| `kind.event` | 事件 |
+| `group.step` | 第 {step} 步 |
+| `request.label` | 请求 #{request} |
+| `request.retryProgress` | {retry}/{maximum} |
+| `tab.summary` | 概述 |
+| `tab.preview` | 预览 |
+| `tab.raw` | 原始内容 |
+| `tab.source` | 来源 |
+| `tab.payload` | 参数 |
+| `tab.result` | 结果 |
+| `tab.schema` | Schema |
+| `tab.timing` | 计时 |
+| `tab.options` | 选项 |
+| `tab.usage` | 用量 |
+| `tab.rawOutput` | 原始输出 |
+| `timing.started` | 开始时间 |
+| `timing.totalDuration` | 总时长 |
+| `timing.ttft` | 首 token 延迟 |
+| `timing.generation` | 生成 |
+| `timing.throughput` | 吞吐量 |
+| `timing.duration` | 时长 |
+| `timing.notAvailable` | 不可用 |
+| `timing.notRecorded` | 未记录 |
+| `timing.durationTooShort` | 时长过短 |
+| `timing.showLocalTime` | 显示本地时间 |
+| `timing.showUnixTimestamp` | 显示 Unix 时间戳 |
+| `timing.created` | 创建时间 |
+| `timing.ran` | 开始执行 |
+| `timing.completed` | 结束时间 |
+| `unit.milliseconds` | {value} 毫秒 |
+| `unit.seconds` | {value} 秒 |
+| `unit.tokens` | {value} tok |
+| `unit.tokensPerSecond` | {value} tok/s |
+| `usage.input` | 输入 |
+| `usage.cached` | 缓存读取 |
+| `usage.cacheCreated` | 缓存写入 |
+| `usage.other` | 其他 |
+| `usage.output` | 输出 |
+| `usage.reasoning` | 推理 |
+| `usage.content` | 内容 |
+| `usage.thisRequest` | 本次请求 |
+| `usage.sessionCumulative` | 会话累计 |
+| `usage.notReported` | 未报告用量 |
+| `usage.cacheHit` | 缓存命中率 |
+| `details.event` | 事件详情 |
+| `details.resize` | 调整事件详情宽度 |
+| `details.status` | 状态 |
+| `details.provider` | 提供方 |
+| `details.model` | 模型 |
+| `details.toolCalls` | 工具调用 |
+| `details.error` | 错误 |
+| `details.retry` | 重试 |
+| `details.result` | 结果 |
+| `details.source` | 来源 |
+| `details.assistantMessage` | 助手消息 |
+| `record.toolCallOnly` | （仅工具调用） |
+| `record.noContent` | 无内容 |
+| `record.noOutput` | 无输出 |
+| `record.schemaUnavailable` | Schema 不可用 |
+| `record.thinking` | 思考 |
+| `record.block` | 块 #{index} {type} |
+| `status.failed` | 失败 |
+| `status.pending` | 等待中 |
+| `status.running` | 运行中 |
+| `status.completed` | 已完成 |
+| `summary.steps` | {count} 个步骤 |
+| `summary.toolCalls` | {count} 个工具调用 |
+| `timeline.aria` | 轨迹时间线 |
+| `timeline.noTimingData` | 无计时数据 |
+| `timeline.total` | 总计 {duration} |
+| `timeline.started` | 开始于 {time} |
+| `timeline.ttftDecoding` | 首 token {ttft} · 解码 {decoding} |
+| `column.input` | 输入 |
+| `column.model` | 模型 |
+| `column.tools` | 工具 |
+
+## 五、验收
+
+- 打开一个长会话的轨迹页：从上到下是工具栏、概览条、账本；没选中时账本占满，选中后右边出现检查器。
+- 账本里没有「请求 · 时间」行；每步左上有请求圆点，悬停能看到「请求 #N」。
+- 标签有颜色：用户蓝、上下文绿、消息紫、工具琥珀、系统和已压缩灰。
+- 每轮第一行左上有「第 N 轮」小标签；选中行左边有强调色竖条。
+- 一轮折叠后留「… N 个步骤」；调用折叠后留「… N 个工具调用」。
+- 概览条三条泳道和账本对得上；点一条选中对应行。
+- 检查器有页签，内容和「检查器」一节一致。
+- 类型检查和测试通过；功能手册条目和索引是最新的。

@@ -26,7 +26,7 @@
 | 功能 | 条目 | 主要入口 | 主要代码 |
 | --- | --- | --- | --- |
 | 插件体系（宿主、SDK、内置与自定义插件） | [plugins](features/plugins.md) | 会话侧栏、设置 › 扩展 | `apps/app/src/runtime/plugin`、`apps/plugin`、`apps/gui-plugins`、`plugins` |
-| 轨迹页签 | [trajectory](features/trajectory.md) | 会话侧栏 › Trajectory | `apps/gui-plugins/src/trajectory` |
+| 轨迹页签 | [trajectory](features/trajectory.md) | 会话顶部页面条 › 轨迹（对话旁） | `apps/gui-plugins/src/trajectory` |
 | 上下文页签与上下文占用 | [context-panel](features/context-panel.md) | 会话侧栏 › Context | `apps/gui-plugins/src/context` |
 
 ## 跨区能力
