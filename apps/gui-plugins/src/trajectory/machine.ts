@@ -1,4 +1,4 @@
-import type { RequestRecord } from "./rows"
+import type { RequestRecord, Row } from "./rows"
 
 // --- 请求记录 ---
 
@@ -106,6 +106,67 @@ export type FollowEvent =
 export type FollowEffect = "scroll-to-end"
 
 export type FollowTransition = { readonly state: FollowState; readonly effects: readonly FollowEffect[] }
+
+// --- 折叠 ---
+
+/** 一类行的整体状态。 */
+export type FoldSide = "open" | "folded"
+
+/**
+ * 表的折叠状态：轮次和工具调用各有一个整体开关，个别轮次或步骤可以和整体相反。
+ * 默认轮次正文打开、工具调用收起，一步只占两行（分隔行和助手消息行），好看清全貌。
+ */
+export type Fold = {
+  readonly turns: FoldSide
+  readonly calls: FoldSide
+  /** 正文和整体相反的轮次。 */
+  readonly turnExceptions: readonly string[]
+  /** 工具调用和整体相反的步骤。 */
+  readonly callExceptions: readonly string[]
+}
+
+export const DEFAULT_FOLD: Fold = { turns: "open", calls: "folded", turnExceptions: [], callExceptions: [] }
+
+export type FoldTarget =
+  | { readonly kind: "turns" }
+  | { readonly kind: "calls" }
+  | { readonly kind: "turn"; readonly id: string }
+  | { readonly kind: "step"; readonly id: string }
+
+const flip = (list: readonly string[], id: string) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id])
+
+/** 翻一个整体开关或一个轮次、步骤。翻整体开关时清掉这一面的个别例外，免得越点越乱。 */
+export function toggleFold(fold: Fold, target: FoldTarget): Fold {
+  switch (target.kind) {
+    case "turns":
+      return { ...fold, turns: fold.turns === "open" ? "folded" : "open", turnExceptions: [] }
+    case "calls":
+      return { ...fold, calls: fold.calls === "open" ? "folded" : "open", callExceptions: [] }
+    case "turn":
+      return { ...fold, turnExceptions: flip(fold.turnExceptions, target.id) }
+    case "step":
+      return { ...fold, callExceptions: flip(fold.callExceptions, target.id) }
+  }
+}
+
+/** 表里实际显示的行：收起的轮次只剩轮次行，收起调用的步骤后面不列工具调用行。 */
+export function visibleRows(rows: readonly Row[], fold: Fold): Row[] {
+  const result: Row[] = []
+  let hidden = false
+  let step = ""
+  for (const row of rows) {
+    if (row.kind === "turn") {
+      hidden = (fold.turns === "open") === fold.turnExceptions.includes(row.id)
+      result.push(row)
+      continue
+    }
+    if (hidden) continue
+    if (row.kind === "tool" && (fold.calls === "open") === fold.callExceptions.includes(step)) continue
+    if (row.kind === "step") step = row.id
+    result.push(row)
+  }
+  return result
+}
 
 /** 离底部多少像素以内算"在底部"。 */
 export const FOLLOW_THRESHOLD = 48

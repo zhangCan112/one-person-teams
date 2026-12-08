@@ -37,6 +37,18 @@ export type Row =
       readonly messageID: string
     }
   | {
+      /** 请求分隔行：一步从这里开始，下面是助手消息行和工具调用行。点它等于点那一步。 */
+      readonly kind: "boundary"
+      readonly id: string
+      readonly messageID: string
+      /** 它属于哪一步（`step` 行的 id）。 */
+      readonly stepID: string
+      /** 请求发出的时间；插件没记时是助手消息创建的时间。 */
+      readonly created: number
+      /** 这次请求带了几条消息；插件没记就是 undefined。 */
+      readonly messages: number | undefined
+    }
+  | {
       readonly kind: "step"
       readonly id: string
       readonly messageID: string
@@ -118,7 +130,8 @@ function stepText(content: readonly { type: string; text?: string }[]): string {
  * 会话消息加请求记录 → 轨迹表的行，按时间先后排。
  *
  * - 一条用户消息开一个轮次，前面插一行 `turn`。
- * - 一条助手消息是一个步骤；它里面的每个工具片段单独成一行，跟在步骤后面。
+ * - 一条助手消息是一个步骤：先一行 `boundary`（请求分隔），再一行 `step`（助手消息），
+ *   然后它里面的每个工具片段单独成一行。
  * - 请求记录对到步骤：每条记录归给创建时间不晚于它的下一条还没认领的助手消息。
  *   对不上的（压缩、起标题的请求，或者助手消息还没出来）变成一行 `request`。
  */
@@ -203,6 +216,15 @@ export function buildRows(messages: readonly SessionMessageInfo[], records: read
         message.time.completed !== undefined || message.time.streamed !== undefined
           ? (message.time.completed ?? message.time.streamed!) - created
           : undefined
+
+      rows.push({
+        kind: "boundary",
+        id: `boundary/${message.id}`,
+        messageID: message.id,
+        stepID: `step/${message.id}`,
+        created: request?.created ?? created,
+        messages: request?.messages.count,
+      })
 
       rows.push({
         kind: "step",

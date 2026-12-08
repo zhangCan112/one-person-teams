@@ -70,11 +70,14 @@ describe("buildRows", () => {
     )
     expect(kinds(rows)).toEqual([
       "turn:turn/msg_1",
+      "boundary:boundary/msg_2",
       "step:step/msg_2",
       "tool:tool/msg_2/tool_1",
       "tool:tool/msg_2/tool_2",
     ])
     expect(rows[0]).toMatchObject({ kind: "turn", index: 1, text: "hello" })
+    // 请求分隔行：有记录时用记录的时间和消息数，没有时用助手消息的时间。
+    expect(rows[1]).toMatchObject({ kind: "boundary", stepID: "step/msg_2", created: 1_100, messages: undefined })
     expect(step(rows, "msg_2")).toMatchObject({
       firstToken: 400,
       duration: 2_000,
@@ -84,8 +87,8 @@ describe("buildRows", () => {
       toolCount: 2,
       request: undefined,
     })
-    expect(rows[2]).toMatchObject({ kind: "tool", name: "read", status: "completed", duration: 490, text: "src/a.ts" })
-    expect(rows[3]).toMatchObject({ kind: "tool", name: "bash", status: "error", text: "ls", error: "boom" })
+    expect(rows[3]).toMatchObject({ kind: "tool", name: "read", status: "completed", duration: 490, text: "src/a.ts" })
+    expect(rows[4]).toMatchObject({ kind: "tool", name: "bash", status: "error", text: "ls", error: "boom" })
   })
 
   test("还在跑的步骤和工具没有时长，流式中的工具没有参数", () => {
@@ -102,7 +105,7 @@ describe("buildRows", () => {
       [],
     )
     expect(step(rows, "msg_2")).toMatchObject({ duration: undefined, tokens: undefined, text: "", toolCount: 1 })
-    expect(rows[2]).toMatchObject({ status: "streaming", duration: undefined, text: "" })
+    expect(rows[3]).toMatchObject({ status: "streaming", duration: undefined, text: "" })
   })
 
   test("请求记录归给创建时间不晚于它的下一条助手消息，认领过的不重复用", () => {
@@ -112,6 +115,10 @@ describe("buildRows", () => {
     )
     expect(step(rows, "msg_2").request?.seq).toBe(1)
     expect(step(rows, "msg_2").request?.messages.count).toBe(12)
+    expect(rows.find((row) => row.kind === "boundary" && row.stepID === "step/msg_2")).toMatchObject({
+      created: 950,
+      messages: 12,
+    })
     expect(step(rows, "msg_4").request?.seq).toBe(2)
   })
 
@@ -120,6 +127,7 @@ describe("buildRows", () => {
     expect(kinds(rows)).toEqual([
       "event:request/1",
       "turn:turn/msg_1",
+      "boundary:boundary/msg_2",
       "step:step/msg_2",
       "event:request/3",
     ])
@@ -141,7 +149,7 @@ describe("buildRows", () => {
 
   test("比最早一条已加载消息还早的请求，两条以上合成一行并写明个数", () => {
     const rows = buildRows([user("msg_1", "hi", 1_000), assistant("msg_2", 1_100)], [record(1, 10), record(2, 20), record(3, 30)])
-    expect(kinds(rows)).toEqual(["event:request/earlier", "turn:turn/msg_1", "step:step/msg_2"])
+    expect(kinds(rows)).toEqual(["event:request/earlier", "turn:turn/msg_1", "boundary:boundary/msg_2", "step:step/msg_2"])
     expect(rows[0]).toMatchObject({ kind: "event", label: "request", text: "3" })
   })
 })

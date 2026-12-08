@@ -253,7 +253,7 @@ export default function Inspector(props: {
     <div class="flex h-full min-w-0 flex-col border-l border-border-base bg-background-base">
       <div class="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border-base px-3">
         <div class="min-w-0 truncate text-12-medium text-text-strong">
-          {props.row ? props.row.text || props.row.id : ctx.t("inspector.empty")}
+          {props.row ? ("text" in props.row ? props.row.text || props.row.id : props.row.id) : ctx.t("inspector.empty")}
         </div>
         <Show when={props.row}>
           <button

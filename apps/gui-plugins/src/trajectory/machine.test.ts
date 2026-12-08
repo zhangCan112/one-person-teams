@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import {
   createRecordsState,
+  DEFAULT_FOLD,
   FOLLOW_THRESHOLD,
+  toggleFold,
+  visibleRows,
   selectRecords,
   transitionFollow,
   transitionRecords,
@@ -9,6 +12,7 @@ import {
   type RecordsEvent,
 } from "./machine"
 import { decodeHead, decodeRecords, isTrackerMissing } from "./tracker"
+import type { Row } from "./rows"
 
 const records = [{ seq: 1 }] as never
 
@@ -79,6 +83,42 @@ describe("transitionFollow", () => {
   test("行数变化时只有跟随才滚到底", () => {
     expect(transitionFollow(following, { type: "rows.changed" }).effects).toEqual(["scroll-to-end"])
     expect(transitionFollow(paused, { type: "rows.changed" }).effects).toEqual([])
+  })
+})
+
+describe("fold", () => {
+  const rows: Row[] = [
+    { kind: "turn", id: "turn/a" },
+    { kind: "step", id: "step/a1" },
+    { kind: "tool", id: "tool/a1/x" },
+    { kind: "turn", id: "turn/b" },
+    { kind: "step", id: "step/b1" },
+    { kind: "tool", id: "tool/b1/x" },
+    // SAFETY: `visibleRows` and `toggleFold` read only `kind` and `id`.
+  ] as unknown as Row[]
+  const ids = (shown: readonly { id: string }[]) => shown.map((row) => row.id)
+
+  test("默认：轮次正文打开，工具调用收起", () => {
+    expect(DEFAULT_FOLD).toMatchObject({ turns: "open", calls: "folded" })
+    expect(ids(visibleRows(rows, DEFAULT_FOLD))).toEqual(["turn/a", "step/a1", "turn/b", "step/b1"])
+  })
+
+  test("整体开关翻一面，并清掉这一面的个别例外", () => {
+    const one = toggleFold(DEFAULT_FOLD, { kind: "step", id: "step/a1" })
+    expect(ids(visibleRows(rows, one))).toEqual(["turn/a", "step/a1", "tool/a1/x", "turn/b", "step/b1"])
+    const all = toggleFold(one, { kind: "calls" })
+    expect(all).toMatchObject({ calls: "open", callExceptions: [] })
+    expect(visibleRows(rows, all)).toHaveLength(rows.length)
+    const folded = toggleFold(all, { kind: "step", id: "step/b1" })
+    expect(ids(visibleRows(rows, folded))).not.toContain("tool/b1/x")
+    expect(ids(visibleRows(rows, folded))).toContain("tool/a1/x")
+  })
+
+  test("收起的轮次只剩轮次行；单独翻一个轮次和整体相反", () => {
+    const all = toggleFold(DEFAULT_FOLD, { kind: "turns" })
+    expect(ids(visibleRows(rows, all))).toEqual(["turn/a", "turn/b"])
+    const one = toggleFold(all, { kind: "turn", id: "turn/b" })
+    expect(ids(visibleRows(rows, one))).toEqual(["turn/a", "turn/b", "step/b1"])
   })
 })
 

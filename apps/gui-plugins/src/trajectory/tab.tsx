@@ -7,7 +7,17 @@ import { createKeyed, usePlugin, type MountedSession } from "@opencode/plugin/gu
 import type definition from "./index"
 import { createTrajectoryFormatter } from "./format"
 import Inspector from "./inspector"
-import { selectRecords, transitionFollow, type FollowState, type RecordsState } from "./machine"
+import {
+  DEFAULT_FOLD,
+  selectRecords,
+  toggleFold,
+  transitionFollow,
+  visibleRows,
+  type Fold,
+  type FoldTarget,
+  type FollowState,
+  type RecordsState,
+} from "./machine"
 import { loadedMessages } from "./tracker"
 import { buildRows, type Row } from "./rows"
 import { syncRecords } from "./records"
@@ -34,6 +44,8 @@ function kindIcon(row: Row): string {
   switch (row.kind) {
     case "turn":
       return "sessions-stack"
+    case "boundary":
+      return "path"
     case "step":
       return "brain"
     case "tool":
@@ -54,38 +66,19 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
   const recordsMissing = () => records.state().status === "missing"
   const rows = createMemo(() => buildRows(messages(), selectRecords(records.state())))
 
-  // 折叠的轮次、展开了调用的步骤和选中的行都跟着会话走：存下会话的 key，换了会话就不算数。
-  const [view, setView] = createStore<{
-    collapsed: string[]
-    expanded: string[]
-    selected: { key: string; id: string } | undefined
-  }>({
-    collapsed: [],
-    expanded: [],
+  // 折叠状态和选中的行都跟着会话走：存下会话的 key，换了会话就不算数。
+  const [view, setView] = createStore<{ fold: Fold; selected: { key: string; id: string } | undefined }>({
+    fold: DEFAULT_FOLD,
     selected: undefined,
   })
   const selected = () => (view.selected?.key === props.session.key ? view.selected.id : undefined)
   const selectedRow = createMemo(() => rows().find((row) => row.id === selected()))
 
-  // 一步一行看全貌：工具调用默认收在它的步骤下面，步骤展开后才列出来。
-  const visible = createMemo(() => {
-    const result: Row[] = []
-    let hidden = false
-    let step = ""
-    for (const row of rows()) {
-      if (row.kind === "turn") {
-        hidden = view.collapsed.includes(row.id)
-        step = ""
-        result.push(row)
-        continue
-      }
-      if (hidden) continue
-      if (row.kind === "tool" && !view.expanded.includes(step)) continue
-      if (row.kind === "step") step = row.id
-      result.push(row)
-    }
-    return result
-  })
+  const fold = (target: FoldTarget) => setView("fold", (current: Fold) => toggleFold(current, target))
+  /** 一步的工具调用现在列不列出来：跟着整体开关，被单独翻过的步骤相反。 */
+  const callsShown = (step: string) =>
+    (view.fold.calls === "open") !== view.fold.callExceptions.includes(step)
+  const visible = createMemo(() => visibleRows(rows(), view.fold))
 
   const [scroller, setScroller] = createSignal<HTMLDivElement>()
   const [follow, setFollow] = createSignal<FollowState>({ status: "following" })
@@ -104,17 +97,20 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
     }
   }
 
-  const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id])
-
   const onRowClick = (row: Row) => {
     if (row.kind === "turn") {
-      setView("collapsed", (list: string[]) => toggle(list, row.id))
+      fold({ kind: "turn", id: row.id })
       return
     }
-    // 点一步：选中它，同时把它的调用展开；别的步骤不动。
-    if (row.kind === "step" && row.toolCount > 0 && !view.expanded.includes(row.id)) {
+    // 请求分隔行就是那一步的入口：选中那一步。
+    if (row.kind === "boundary") {
+      setView("selected", { key: props.session.key, id: row.stepID })
+      return
+    }
+    // 点一步：选中它；它的调用还收着就同时放开。别的步骤不动。
+    if (row.kind === "step" && row.toolCount > 0 && !callsShown(row.id)) {
       batch(() => {
-        setView("expanded", (list: string[]) => toggle(list, row.id))
+        fold({ kind: "step", id: row.id })
         setView("selected", { key: props.session.key, id: row.id })
       })
       return
@@ -124,7 +120,7 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
 
   /** 步骤行上的箭头：只收放这一步的调用，不改变选中的行。 */
   const onStepToggle = (row: Row) => {
-    if (row.kind === "step") setView("expanded", (list: string[]) => toggle(list, row.id))
+    if (row.kind === "step") fold({ kind: "step", id: row.id })
   }
 
   const openContext = () => ctx.layout.open(CONTEXT_PANEL, props.session)
@@ -134,13 +130,14 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
       <div class="flex min-w-0 flex-1 flex-col">
         <TrackerNotice state={records.state()} />
         <Show
-          when={visible().length > 0}
+          when={rows().length > 0}
           fallback={
             <div role="status" class="px-3 py-6 text-center text-12-regular text-text-weak">
               {ctx.t("row.empty")}
             </div>
           }
         >
+          <FoldBar state={view.fold} onToggle={fold} />
           <div ref={setScroller} class="min-h-0 flex-1 overflow-y-auto" data-scrollable onScroll={onScroll} tabIndex={-1}>
             <Show when={scroller()} keyed>
               {(element) => (
@@ -149,8 +146,7 @@ export default function TrajectoryTab(props: { session: MountedSession }) {
                   rows={visible}
                   follow={follow}
                   selected={selected}
-                  collapsed={(id) => view.collapsed.includes(id)}
-                  expanded={(id) => view.expanded.includes(id)}
+                  callsShown={callsShown}
                   onStepToggle={onStepToggle}
                   onRowClick={onRowClick}
                 />
@@ -181,8 +177,7 @@ function VirtualList(props: {
   rows: () => Row[]
   follow: () => FollowState
   selected: () => string | undefined
-  collapsed: (id: string) => boolean
-  expanded: (id: string) => boolean
+  callsShown: (step: string) => boolean
   onStepToggle: (row: Row) => void
   onRowClick: (row: Row) => void
 }) {
@@ -241,14 +236,38 @@ function VirtualList(props: {
             <TrajectoryRow
               row={entry.row!}
               selected={entry.row!.id === props.selected()}
-              collapsed={entry.row!.kind === "turn" && props.collapsed(entry.row!.id)}
-              expanded={entry.row!.kind === "step" && props.expanded(entry.row!.id)}
+              callsShown={entry.row!.kind === "step" && props.callsShown(entry.row!.id)}
               onToggle={props.onStepToggle}
               onClick={props.onRowClick}
             />
           </div>
         )}
       </For>
+    </div>
+  )
+}
+
+/** 整体折叠开关：轮次的正文、工具调用各开或收。按下的样子表示现在是收起的。 */
+function FoldBar(props: { state: Fold; onToggle: (target: FoldTarget) => void }) {
+  const ctx = usePlugin<typeof definition>()
+  const entry = (target: FoldTarget, label: string, folded: boolean) => (
+    <button
+      type="button"
+      aria-pressed={folded}
+      data-component="trajectory-fold"
+      data-fold={target.kind}
+      class="flex h-6 items-center gap-1 rounded-md border border-border-base px-2 text-11-medium hover:bg-background-weak"
+      classList={{ "bg-background-strong": folded }}
+      onClick={() => props.onToggle(target)}
+    >
+      <Icon name={folded ? "chevron-right" : "chevron-down"} class="text-text-weak" />
+      {label}
+    </button>
+  )
+  return (
+    <div class="flex items-center gap-2 border-b border-border-base px-3 py-1.5 text-text-base">
+      {entry({ kind: "turns" }, ctx.t("fold.turns"), props.state.turns === "folded")}
+      {entry({ kind: "calls" }, ctx.t("fold.calls"), props.state.calls === "folded")}
     </div>
   )
 }
@@ -269,8 +288,8 @@ function TrackerNotice(props: { state: RecordsState }) {
 function TrajectoryRow(props: {
   row: Row
   selected: boolean
-  collapsed: boolean
-  expanded: boolean
+  /** 步骤行的工具调用现在是否列出来。 */
+  callsShown: boolean
   onToggle: (row: Row) => void
   onClick: (row: Row) => void
 }) {
@@ -279,10 +298,10 @@ function TrajectoryRow(props: {
   const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
   const [root, setRoot] = createSignal<HTMLButtonElement>()
   const step = createMemo(() => (props.row.kind === "step" ? props.row : undefined))
-  /** 写了文字又调了工具的步骤，在文字后面标上调用的个数。 */
-  const toolNote = createMemo(() => {
+  /** 步骤行尾的调用计数：有工具就一直显示，收起时它是唯一的线索。 */
+  const toolCount = createMemo(() => {
     const value = step()
-    return value?.text && value.toolCount > 0 ? value.toolCount : 0
+    return value && value.toolCount > 0 ? value.toolCount : 0
   })
 
   // 这一行带着焦点滚出已挂载的范围时，先把焦点交回滚动容器，不让浏览器去滚别的地方。
@@ -296,6 +315,7 @@ function TrajectoryRow(props: {
   const label = (): string => {
     const row = props.row
     if (row.kind === "turn") return ctx.t("turn.title", { index: row.index })
+    if (row.kind === "boundary") return ctx.t("row.request")
     if (row.kind === "step") return row.text || ctx.plural("row.tools", row.toolCount)
     if (row.kind === "tool") return row.text ? `${row.name} · ${row.text}` : row.name
     return KIND_LABEL[row.label] ? `${ctx.t(KIND_LABEL[row.label])}${row.text ? ` · ${row.text}` : ""}` : row.text
@@ -303,6 +323,16 @@ function TrajectoryRow(props: {
 
   const metrics = (): JSX.Element => {
     const row = props.row
+    if (row.kind === "boundary") {
+      return (
+        <span class="w-[120px] text-right">
+          {fmt().time(row.created)}
+          <Show when={row.messages} keyed>
+            {(count) => <> · {ctx.t("row.boundary.messages", { count })}</>}
+          </Show>
+        </span>
+      )
+    }
     if (row.kind === "step") {
       return (
         <>
@@ -342,13 +372,14 @@ function TrajectoryRow(props: {
       class={`flex w-full items-center gap-2 border-b border-border-base px-3 text-left text-12-regular ${
         props.selected ? "bg-background-strong" : "hover:bg-background-weak"
       } ${props.row.kind === "turn" ? "text-12-medium text-text-strong" : "text-text-base"}`}
+      classList={{ "text-text-weak": props.row.kind === "boundary" }}
       style={{ height: `${ROW_HEIGHT}px`, "padding-inline-start": props.row.kind === "tool" ? "28px" : undefined }}
       aria-selected={props.selected}
       onClick={() => props.onClick(props.row)}
     >
       <Icon name={kindIcon(props.row)} class="shrink-0 text-text-weak" />
       <Show
-        when={props.row.kind === "turn" || props.row.kind === "step"}
+        when={props.row.kind === "turn" || (props.row.kind === "step" && props.row.toolCount > 0)}
         fallback={<span class="w-4 shrink-0" />}
       >
         <span
@@ -360,13 +391,13 @@ function TrajectoryRow(props: {
             props.onToggle(props.row)
           }}
         >
-          <Icon name={(props.row.kind === "step" ? props.expanded : props.collapsed) ? "chevron-down" : "chevron-right"} />
+          <Icon name={props.row.kind === "step" ? (props.callsShown ? "chevron-down" : "chevron-right") : "chevron-down"} />
         </span>
       </Show>
       <span class="min-w-0 flex-1 truncate">
         {label()}
-        <Show when={toolNote() > 0}>
-          <span class="text-text-weak"> · {ctx.plural("row.tools", toolNote())}</span>
+        <Show when={toolCount() > 0}>
+          <span class="text-text-weak"> · {ctx.plural("row.tools", toolCount())}</span>
         </Show>
       </span>
       <span class="flex shrink-0 items-center gap-2 text-text-weak">{metrics()}</span>
