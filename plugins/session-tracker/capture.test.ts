@@ -32,6 +32,11 @@ describe("toJson", () => {
   test("bigint 转成字符串", () => {
     expect(toJson({ n: 10n })).toEqual({ n: "10" })
   })
+
+  test("同一个对象在两处各出现一次不算循环，照常输出", () => {
+    const shared = { role: "user", content: "hi" }
+    expect(toJson([shared, { inner: shared }])).toEqual([shared, { inner: shared }])
+  })
 })
 
 describe("fromContext", () => {

@@ -38,8 +38,6 @@ export interface Deps {
 export class Recorder {
   readonly #deps: Deps
   #queue: Promise<void> = Promise.resolve()
-  /** 每个会话最新一份快照的键；undefined 表示还没从存储里找过。 */
-  readonly #latest = new Map<string, string | undefined>()
 
   constructor(deps: Deps) {
     this.#deps = deps
@@ -88,23 +86,31 @@ export class Recorder {
     await this.#prune(capture.request.sessionID)
   }
 
-  /** 消息是上一份快照的延续就覆盖它，否则（压缩后第一次）另存一份。返回这份快照的序号。 */
+  /**
+   * 消息接着这个会话某一份快照就覆盖那一份；都不是（压缩后第一次，或起标题这类小请求第一次来）就另存一份，
+   * 但条数和已有的一份相同时覆盖那一份，小请求不会一次一份地攒。返回这份快照的序号。
+   */
   async #writeSnapshot(capture: Capture, seq: number): Promise<number> {
     const { storage } = this.#deps
     const sessionID = capture.request.sessionID
-    const latestKey = await this.#latestSnapshotKey(sessionID)
-    if (latestKey !== undefined) {
-      // SAFETY: `#latestSnapshotKey` only returns keys under the session's snapshot prefix.
-      const latest = (await storage.get(latestKey)) as MessageSnapshot | undefined
-      if (latest !== undefined && isExtension(latest, capture.messages)) {
-        await storage.set(latestKey, this.#snapshotOf(capture))
-        return snapshotSeqOf(latestKey, sessionID) ?? seq
+    const snapshot = this.#snapshotOf(capture)
+    const { entries } = await storage.scan({ prefix: snapshotPrefix(sessionID) })
+    // 新的在前：主请求的消息接着最近的那份，插在中间的小请求各自一份。
+    const keys = entries.map((entry) => entry.key).sort().reverse()
+    let sameCount: string | undefined
+    for (const key of keys) {
+      // SAFETY: every value under a snapshot key was written here from a `MessageSnapshot`.
+      const existing = (await storage.get(key)) as MessageSnapshot | undefined
+      if (existing === undefined) continue
+      if (isExtension(existing, capture.messages)) {
+        await storage.set(key, snapshot)
+        return snapshotSeqOf(key, sessionID) ?? seq
       }
+      if (existing.count === snapshot.count) sameCount ??= key
     }
-    const key = snapshotKey(sessionID, seq)
-    await storage.set(key, this.#snapshotOf(capture))
-    this.#latest.set(sessionID, key)
-    return seq
+    const key = sameCount ?? snapshotKey(sessionID, seq)
+    await storage.set(key, snapshot)
+    return snapshotSeqOf(key, sessionID) ?? seq
   }
 
   #snapshotOf(capture: Capture): MessageSnapshot {
@@ -113,15 +119,6 @@ export class Recorder {
       hash: capture.request.messages.hash,
       messages: capture.messages,
     }
-  }
-
-  /** 这个会话最新一份快照的键。第一次问时从存储里找（键排好序，最后一个最新），之后记在内存里。 */
-  async #latestSnapshotKey(sessionID: string): Promise<string | undefined> {
-    if (this.#latest.has(sessionID)) return this.#latest.get(sessionID)
-    const { entries } = await this.#deps.storage.scan({ prefix: snapshotPrefix(sessionID) })
-    const key = entries.at(-1)?.key
-    this.#latest.set(sessionID, key)
-    return key
   }
 
   /** 头部已经有一样的就引用加一，没有就存一份、引用记 1。 */
@@ -154,7 +151,6 @@ export class Recorder {
     for (const entry of snapshots) {
       if (referenced.has(entry.key)) continue
       await storage.remove(entry.key)
-      if (this.#latest.get(sessionID) === entry.key) this.#latest.delete(sessionID)
     }
   }
 

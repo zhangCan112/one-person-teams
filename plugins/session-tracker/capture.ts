@@ -75,21 +75,28 @@ export interface ContextEvent {
 
 /**
  * 把任意值转成可存储的 JSON：二进制、循环引用、bigint 这些 JSON 放不下的东西换成占位，而不是让整条记录失败。
+ * 只有真正的环才算循环：同一个对象在两处各出现一次是正常的，照常输出。
  */
 export function toJson(value: unknown): Json {
-  const seen = new WeakSet<object>()
-  // SAFETY: the replacer removed every value JSON cannot hold, so the round trip yields JSON.
-  return JSON.parse(
-    JSON.stringify(value, (_key, item: unknown) => {
-      if (item instanceof Uint8Array) return "[binary]"
-      if (typeof item === "bigint") return item.toString()
-      if (typeof item === "object" && item !== null) {
-        if (seen.has(item)) return "[circular]"
-        seen.add(item)
-      }
-      return item
-    }) ?? "null",
-  ) as Json
+  // SAFETY: `convert` removed every value JSON cannot hold, so the round trip yields JSON.
+  return JSON.parse(JSON.stringify(convert(value, new Set(), new WeakMap())) ?? "null") as Json
+}
+
+/** 递归转换。`path` 是当前祖先链，`done` 记下已经转过的对象，同一个对象第二次遇到直接复用。 */
+function convert(value: unknown, path: Set<object>, done: WeakMap<object, unknown>): unknown {
+  if (value instanceof Uint8Array) return "[binary]"
+  if (typeof value === "bigint") return value.toString()
+  if (typeof value !== "object" || value === null) return value
+  const cached = done.get(value)
+  if (cached !== undefined) return cached
+  if (path.has(value)) return "[circular]"
+  path.add(value)
+  const out: unknown = Array.isArray(value)
+    ? value.map((item: unknown) => convert(item, path, done))
+    : Object.fromEntries(Object.entries(value).map(([key, item]) => [key, convert(item, path, done)]))
+  path.delete(value)
+  done.set(value, out)
+  return out
 }
 
 /** 稳定序列化后的文本：对象键按字典序，同样的内容总是同样的文本。 */

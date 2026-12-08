@@ -189,10 +189,29 @@ describe("Recorder 的消息快照", () => {
 
   test("快照没有任何记录引用时删掉", async () => {
     const { map, record } = setup(2)
-    await record("ses_1", "A", 1, [a])
+    await record("ses_1", "A", 1, [a, b])
     await record("ses_1", "A", 2, [{ role: "user", content: "summary" }])
     await record("ses_1", "A", 3, [{ role: "user", content: "summary" }, b])
     expect(snapshots(map)).toEqual(["messages/ses_1/000000000002"])
+  })
+
+  test("起标题这类小请求插在中间时，主请求的消息还是接着原来那份快照", async () => {
+    const { recorder, record } = setup(10)
+    await record("ses_1", "A", 1, [a, b])
+    await record("ses_1", "A", 2, [{ role: "user", content: "title this" }])
+    await record("ses_1", "A", 3, [a, b, a])
+    expect((await recorder.list("ses_1")).map((item) => item.snapshot)).toEqual([1, 2, 1])
+    expect(await recorder.messages("ses_1", 1)).toMatchObject({ count: 3, messages: [a, b, a] })
+    expect(await recorder.messages("ses_1", 2)).toMatchObject({ count: 1 })
+  })
+
+  test("条数相同的小请求反复来，覆盖同一份，不一份一份攒", async () => {
+    const { map, recorder, record } = setup(10)
+    await record("ses_1", "A", 1, [{ role: "user", content: "title one" }])
+    await record("ses_1", "A", 2, [{ role: "user", content: "title two" }])
+    await record("ses_1", "A", 3, [{ role: "user", content: "title three" }])
+    expect(snapshots(map)).toHaveLength(1)
+    expect(await recorder.messages("ses_1", 1)).toMatchObject({ messages: [{ role: "user", content: "title three" }] })
   })
 
   test("别的会话的快照互不可见；序号不是整数或没有这份时返回 undefined", async () => {
