@@ -1156,8 +1156,16 @@
   cursor: default;
 }
 
-.group:hover .settings-provider-env-hint {
+.group:hover .settings-provider-env-hint,
+.group:focus-within .settings-provider-env-hint {
   opacity: 1;
+}
+
+/* A phone has no hover, so the explanation stays visible instead of never showing. */
+@media (hover: none) {
+  .settings-provider-env-hint {
+    opacity: 1;
+  }
 }
 
 .settings-provider-account-actions {

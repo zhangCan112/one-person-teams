@@ -384,19 +384,33 @@ function SessionScreenContent(props: {
       <Show when={!isDesktop() && !!session.identity.params.id && mobileView() === "session"}>
         <div
           data-slot="session-location-bar"
-          class="flex h-9 shrink-0 items-center border-b border-v2-border-border-base px-2"
+          class="flex h-9 shrink-0 items-center gap-1 border-b border-v2-border-border-base px-2"
         >
-          <SessionLocation
-            project={location.project()}
-            directory={location.directory()}
-            compact={!!session.data.info()?.parentID}
-            context={{
-              get session() {
-                return props.view()
-              },
-              screen: props.screen,
-            }}
-          />
+          <Show
+            when={!timelineSearch.visible()}
+            fallback={<TimelineSearchBar controller={timelineSearch} class="!w-full !max-w-full" />}
+          >
+            <SessionLocation
+              project={location.project()}
+              directory={location.directory()}
+              compact={!!session.data.info()?.parentID}
+              context={{
+                get session() {
+                  return props.view()
+                },
+                screen: props.screen,
+              }}
+            />
+            <IconButton
+              type="button"
+              variant="ghost-muted"
+              size="large"
+              class="ms-auto !size-9 shrink-0"
+              icon={<Icon name="magnifying-glass" />}
+              aria-label={language.t("session.search.placeholder")}
+              onClick={() => timelineSearch.query.open()}
+            />
+          </Show>
         </div>
       </Show>
       {/* Surface query errors without suspending session metadata while messages load. */}
@@ -405,12 +419,14 @@ function SessionScreenContent(props: {
           throw error()
         }}
       </Show>
-      <div class="relative isolate flex-1 min-h-0 overflow-hidden">
+      {/* A plugin's render root is `flex-1`, as in the desktop tabs' content, so the narrow view needs a flex parent to
+          bound its height; otherwise its scroll containers grow to the full content and nothing can scroll. */}
+      <div class="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden">
         <Show when={!isDesktop() && session.identity.params.id}>
           <For each={cachedViews()}>
             {(entry) => (
               <div
-                class="absolute inset-0"
+                class="absolute inset-0 flex flex-col"
                 classList={{ invisible: mobileView() !== entry.key }}
                 inert={mobileView() !== entry.key || undefined}
               >

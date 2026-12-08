@@ -936,7 +936,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                   <button
                                     type="button"
                                     data-action="mobile-tabs-new-session"
-                                    class="flex h-7 w-full shrink-0 items-center gap-2 rounded-[6px] px-2 text-[13px] leading-4 text-v2-text-text-base hover:bg-v2-background-bg-layer-02 focus-visible:-outline-offset-2"
+                                    class="flex h-11 w-full shrink-0 items-center gap-2 rounded-[6px] px-2 text-[13px] leading-4 text-v2-text-text-base hover:bg-v2-background-bg-layer-02 focus-visible:-outline-offset-2"
                                     onClick={() => {
                                       openNewTab()
                                       closeMobileTabs()
@@ -951,7 +951,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                       data-action="mobile-tabs-home"
                                       data-state={layout.route().type === "home" ? "pressed" : undefined}
                                       aria-current={layout.route().type === "home" ? "page" : undefined}
-                                      class="flex h-7 w-full items-center gap-2 rounded-[6px] px-2 text-[13px] leading-4 text-v2-text-text-faint data-[state=pressed]:text-v2-text-text-base focus-visible:-outline-offset-2"
+                                      class="flex h-11 w-full items-center gap-2 rounded-[6px] px-2 text-[13px] leading-4 text-v2-text-text-faint hover:bg-v2-background-bg-layer-02 data-[state=pressed]:text-v2-text-text-base focus-visible:-outline-offset-2"
                                       onClick={() => {
                                         if (layout.route().type !== "home") toggleHome()
                                         closeMobileTabs()
@@ -960,17 +960,29 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                       <Icon name="sessions-stack" />
                                       {language.t("home.title")}
                                     </button>
-                                    <div class="flex items-center gap-1">
-                                      <button
-                                        type="button"
-                                        data-action="mobile-tabs-settings"
-                                        class="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[6px] px-2 text-[13px] leading-4 text-v2-text-text-faint hover:bg-v2-background-bg-layer-02 focus-visible:-outline-offset-2"
-                                        onClick={() => dispatchMobileTabs({ type: "settings.requested" })}
-                                      >
-                                        <Icon name="settings-gear" />
-                                        {language.t("sidebar.settings")}
-                                      </button>
-                                    </div>
+                                    <button
+                                      type="button"
+                                      data-action="mobile-tabs-automations"
+                                      data-state={layout.route().type === "automations" ? "pressed" : undefined}
+                                      aria-current={layout.route().type === "automations" ? "page" : undefined}
+                                      class="flex h-11 w-full items-center gap-2 rounded-[6px] px-2 text-[13px] leading-4 text-v2-text-text-faint hover:bg-v2-background-bg-layer-02 data-[state=pressed]:text-v2-text-text-base focus-visible:-outline-offset-2"
+                                      onClick={() => {
+                                        if (layout.route().type !== "automations") toggleAutomations()
+                                        closeMobileTabs()
+                                      }}
+                                    >
+                                      <Icon name="clock" />
+                                      {language.t("automations.title")}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-action="mobile-tabs-settings"
+                                      class="flex h-11 w-full items-center gap-2 rounded-[6px] px-2 text-[13px] leading-4 text-v2-text-text-faint hover:bg-v2-background-bg-layer-02 focus-visible:-outline-offset-2"
+                                      onClick={() => dispatchMobileTabs({ type: "settings.requested" })}
+                                    >
+                                      <Icon name="settings-gear" />
+                                      {language.t("sidebar.settings")}
+                                    </button>
                                   </div>
                                 </div>
                               </MobileDrawerContent>

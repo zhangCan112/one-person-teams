@@ -8,12 +8,17 @@
 }
 
 [data-component="dialog-v2"] {
+  /* The small viewport height follows a phone's browser chrome and on-screen keyboard, and the insets keep the
+     dialog clear of a notch in both orientations. */
+  --dialog-safe-block: calc(env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px));
   position: fixed;
   inset: 0;
   z-index: 50;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
+    env(safe-area-inset-left, 0px);
   pointer-events: none;
 
   [data-slot="dialog-container"] {
@@ -21,9 +26,9 @@
     flex-direction: column;
     align-items: flex-start;
     width: min(calc(100vw - 32px), 480px);
-    --dialog-height: min(calc(100vh - 32px), 368px);
+    --dialog-height: min(calc(100dvh - 32px - var(--dialog-safe-block)), 368px);
     height: var(--dialog-height);
-    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px - var(--dialog-safe-block));
     background: var(--v2-background-bg-layer-01);
     box-shadow: var(--v2-elevation-overlay);
     border-radius: 12px;
@@ -165,12 +170,12 @@
 
     [data-slot="dialog-container"] {
       max-height: var(--dialog-height);
-      margin-top: calc((100vh - var(--dialog-height)) / 2);
+      margin-top: calc((100dvh - var(--dialog-safe-block) - var(--dialog-height)) / 2);
     }
   }
 
   &:is([data-size="tall"], [data-size="large"], [data-size="x-large"]) [data-slot="dialog-container"] {
-    --dialog-height: min(calc(100vh - 96px), 600px);
+    --dialog-height: min(calc(100dvh - 96px - var(--dialog-safe-block)), 600px);
     width: min(calc(100vw - 32px), 680px);
     background: var(--v2-background-bg-base);
   }
@@ -180,7 +185,7 @@
   }
 
   &[data-size="x-large"] [data-slot="dialog-container"] {
-    --dialog-height: min(calc(100vh - 96px), 680px);
+    --dialog-height: min(calc(100dvh - 96px - var(--dialog-safe-block)), 680px);
     width: min(calc(100vw - 32px), 880px);
   }
 

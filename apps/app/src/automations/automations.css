@@ -31,6 +31,21 @@
   padding: 24px 20px 48px;
 }
 
+/* A phone moves the Actions row under the title so the title keeps its full line instead of truncating to a few
+   characters beside three buttons. */
+@container automations-screen (max-width: 799px) {
+  [data-slot="automation-inspector-header"] {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 16px;
+  }
+
+  [data-slot="automation-inspector-actions"] {
+    flex-wrap: wrap;
+  }
+}
+
 /* Match Settings & Home's exact 1056px two-column geometry (packages/app/src/settings/settings.css)
    so switching between Home, Settings, and Automations has zero layout shift. */
 @container automations-screen (min-width: 800px) {

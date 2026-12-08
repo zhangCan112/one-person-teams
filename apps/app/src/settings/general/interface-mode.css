@@ -221,6 +221,13 @@
   color: var(--v2-text-text-muted);
   transition: color 120ms ease;
 
+  /* A phone shrinks the cards: tighten the name's padding so it fits, and let a longer translation wrap instead of
+     ending in an ellipsis. */
+  @media (max-width: 767px) {
+    padding-inline: 4px;
+    white-space: normal;
+  }
+
   :is([data-slot="interface-mode-option"], [data-slot="navigation-mode-option"]):hover &,
   [data-checked] & {
     color: var(--v2-text-text-base);

@@ -4,12 +4,12 @@ import { For, Show } from "solid-js"
 import type { TimelineSearchController } from "./search-controller"
 import "./search-bar.css"
 
-export function TimelineSearchBar(props: { controller: TimelineSearchController }) {
+export function TimelineSearchBar(props: { controller: TimelineSearchController; class?: string }) {
   const c = props.controller
 
   return (
     <Show when={c.visible()}>
-      <div data-component="timeline-search-bar" class="h-7 w-[240px] max-w-[50vw] shrink-0">
+      <div data-component="timeline-search-bar" class={`h-7 w-[240px] max-w-[50vw] shrink-0 ${props.class ?? ""}`}>
         <div data-component="text-input-v2" data-appearance="base" data-leading-icon class="!h-7 !w-full max-w-full">
           <div data-slot="text-input-v2-value">
             <span data-slot="text-input-v2-leading-icon">

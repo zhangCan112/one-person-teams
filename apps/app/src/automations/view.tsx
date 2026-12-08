@@ -224,7 +224,10 @@ export function AutomationInspector(props: {
   return (
     <article class="flex w-full flex-col gap-7">
       {/* Header: 15px title + 13px status & inline schedule/trigger with divider */}
-      <header class="flex items-start justify-between gap-6 border-b-[0.5px] border-v2-border-border-base pb-6">
+      <header
+        data-slot="automation-inspector-header"
+        class="flex items-start justify-between gap-6 border-b-[0.5px] border-v2-border-border-base pb-6"
+      >
         <div class="min-w-0 flex-1">
           <h2
             dir="auto"
@@ -285,7 +288,7 @@ export function AutomationInspector(props: {
           </p>
         </div>
 
-        <div class="flex shrink-0 items-center gap-2">
+        <div data-slot="automation-inspector-actions" class="flex shrink-0 items-center gap-2">
           <Show when={row().status === "active" && !event()}>
             <Show
               when={props.running}

@@ -310,6 +310,9 @@ function MainShell(props: ParentProps) {
         "--shell-bottom-inset": bottomTitlebar()
           ? "8px"
           : "max(0px, calc(8px - var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))))",
+        // A notched phone in landscape keeps the titlebar, panels and composer clear of the cutout columns.
+        "padding-left": "env(safe-area-inset-left, 0px)",
+        "padding-right": "env(safe-area-inset-right, 0px)",
       }}
     >
       <Titlebar verticalTabs={verticalTabs() ? { mount: state.tabsMount } : undefined} />
