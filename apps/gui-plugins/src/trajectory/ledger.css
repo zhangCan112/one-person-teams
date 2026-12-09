@@ -77,6 +77,11 @@
   background: var(--background-strong);
 }
 
+/* 概览条框选了区间，区间之外的行淡下去（选中的行不淡）。 */
+.trj-row[data-outside]:not([data-selected]) {
+  opacity: 0.24;
+}
+
 /* 一轮（或「轮次之间」）的第一行：上沿一条 2px 的分隔线。
    表的第一行的线在滚动容器顶端之外（top:-1px），被裁掉，看不见。 */
 .trj-row[data-section-start]::before {

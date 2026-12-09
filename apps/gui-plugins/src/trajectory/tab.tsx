@@ -29,6 +29,7 @@ import {
   type StoredSelection,
 } from "./machine"
 import { promptLoad, promptRevision } from "./prompt"
+import type { FocusRange, Viewport } from "./viewport"
 import { buildRows, type Row } from "./rows"
 import {
   createSearchState,
@@ -69,6 +70,10 @@ export type ScrollMemory = {
 }
 
 export type ScrollPositions = Map<string, ScrollMemory>
+
+/** 概览条的视口和框选跟着会话走：存下会话的 key，换了会话就不算数。 */
+export type StoredViewport = { readonly key: string; readonly value: Viewport }
+export type StoredFocus = { readonly key: string; readonly value: FocusRange }
 
 /** 检查器宽度的存放处：插件自己的 store。 */
 export type InspectorStore = Persisted<{ readonly width: number }, { width: number }>
@@ -128,10 +133,16 @@ export default function TrajectoryTab(props: {
     actualDuration: boolean
     /** 选中的行或请求，记着会话的 key；没选中是 undefined。 */
     selected: StoredSelection | undefined
+    /** 概览条放大时看的那一段，记着会话的 key；没放大是 undefined。 */
+    viewport: StoredViewport | undefined
+    /** 概览条框选的区间，记着会话的 key；没框选是 undefined。 */
+    focus: StoredFocus | undefined
   }>({
     fold: remembered ? copyFold(remembered.fold) : createFold(),
     actualDuration: true,
     selected: undefined,
+    viewport: undefined,
+    focus: undefined,
   })
   /** 现在有效的选中项：换了会话、或者选中的行（请求选中时是那个步骤行）已经不在表里，就不算数。 */
   const selection = createMemo<Selection | undefined>(() => {
@@ -145,6 +156,11 @@ export default function TrajectoryTab(props: {
     return current ? rows().find((row) => row.id === current.id) : undefined
   })
   const selectedRowID = createMemo(() => selectedRow()?.id)
+  /** 现在有效的视口和框选：换了会话就不算数。 */
+  const viewport = createMemo(() => (view.viewport?.key === props.session.key ? view.viewport.value : undefined))
+  const focus = createMemo<FocusRange | undefined>(() => (view.focus?.key === props.session.key ? view.focus.value : undefined))
+  const setViewport = (value: Viewport | undefined) => setView("viewport", value ? { key: props.session.key, value } : undefined)
+  const setFocus = (value: FocusRange | undefined) => setView("focus", value ? { key: props.session.key, value } : undefined)
 
   const fold = (target: FoldTarget) => {
     setView("fold", (current: Fold) => toggleFold(current, target))
@@ -281,7 +297,12 @@ export default function TrajectoryTab(props: {
   }
 
   /** 点了一行或一个请求：和当前选中的一样就取消选中（再点一下回到什么都没选）。 */
-  const select = (selection: Selection) => setView("selected", toggleSelection(view.selected, props.session.key, selection))
+  const select = (selection: Selection) =>
+    batch(() => {
+      // 点了行或请求：概览条回到整个会话（或选中的那一轮），框选取消。
+      setView("selected", toggleSelection(view.selected, props.session.key, selection))
+      setView("focus", undefined)
+    })
   /** 单击只选中：调用展开交给双击和工具栏。 */
   const selectRow = (row: Row) => select({ kind: "row", id: row.id })
   /** 点了一个请求圆点：选中的是那一步的请求（`id` 是步骤行的 id）。 */
@@ -315,6 +336,16 @@ export default function TrajectoryTab(props: {
     return turn === undefined ? rows() : turnRows(rows(), turn)
   })
   const spans = createMemo(() => timelineSpans(overviewRows()))
+  /** 框选之外的行（有泳道条、却整根都在区间外）；没框选是空集。 */
+  const outsideFocus = createMemo(() => {
+    const range = focus()
+    if (!range) return EMPTY_IDS
+    const inside = new Set<string>()
+    for (const span of spans()) if (span.end >= range.start && span.start <= range.end) inside.add(span.rowID)
+    return spans()
+      .map((span) => span.rowID)
+      .filter((rowID) => !inside.has(rowID))
+  })
 
   /**
    * 一轮里的记录数：轮次行自己加上这一轮的其余行。摘要行不算；
@@ -401,7 +432,14 @@ export default function TrajectoryTab(props: {
       >
         <Toolbar
           actualDuration={view.actualDuration}
-          onActualDurationChange={(value) => setView("actualDuration", value)}
+          onActualDurationChange={(value) =>
+            batch(() => {
+              // 等宽排列没有缩放和框选。
+              setView("actualDuration", value)
+              setView("viewport", undefined)
+              setView("focus", undefined)
+            })
+          }
           turnsFolded={allTurnsFolded(view.fold, turnIDs())}
           callsFolded={view.fold.calls === "folded"}
           onToggleTurns={() => fold({ kind: "all", turns: turnIDs() })}
@@ -419,6 +457,11 @@ export default function TrajectoryTab(props: {
           selectedID={selectedRowID()}
           hitIDs={hitIDs()}
           onSelect={selectAndReveal}
+          onReveal={revealRow}
+          viewport={viewport()}
+          focus={focus()}
+          onViewportChange={setViewport}
+          onFocusChange={setFocus}
         />
         {/* 账本和检查器的分栏；盖住账本时检查器以这里定位。 */}
         <div class="relative flex min-h-0 flex-1">
@@ -447,7 +490,8 @@ export default function TrajectoryTab(props: {
                     reveal={reveal}
                     searchActive={searchActive}
                     searchHits={searchHits}
-                  />
+                     outside={outsideFocus}
+                   />
                 )}
               </Show>
             </div>
@@ -528,6 +572,8 @@ function VirtualList(props: {
   searchActive: () => string | undefined
   /** 搜索命中的全部行。 */
   searchHits: () => readonly string[]
+  /** 框选之外的行的 id；没框选是空数组。 */
+  outside: () => readonly string[]
 }) {
   // 只把已经进文档、有了所属窗口的容器交给虚拟列表：`ref` 执行时元素还没插入，`ownerDocument.defaultView` 是 null，
   // 虚拟列表会因此拿不到 `targetWindow`，静默跳过滚动监听和尺寸观察，之后也不补挂（容器换了才重挂）。
@@ -614,6 +660,7 @@ function VirtualList(props: {
   )
 
   const hitSet = createMemo(() => new Set(props.searchHits()))
+  const outsideSet = createMemo(() => new Set(props.outside()))
 
   /**
    * 一行的轮次分区。摘要行的 id 不在 `turnSections` 的表里（它不是 `rows()` 的一员），
@@ -640,6 +687,7 @@ function VirtualList(props: {
               selected={entry.row!.id === props.selected()}
               searchActive={entry.row!.id === props.searchActive()}
               searchHit={hitSet().has(entry.row!.id)}
+               outside={outsideSet().has(entry.row!.id)}
               onSelect={props.onSelect}
               onRequest={props.onRequest}
               onToggleTurn={props.onToggleTurn}

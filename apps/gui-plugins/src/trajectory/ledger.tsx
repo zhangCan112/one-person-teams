@@ -65,6 +65,8 @@ export function LedgerRow(props: {
   selected: boolean
   searchHit: boolean
   searchActive: boolean
+  /** 概览条框选了区间，这一行在区间之外：淡下去。 */
+  outside: boolean
   onSelect: (row: Row) => void
   /** 点了这一行上的请求圆点；传整行（一个步骤就是一次请求）。 */
   onRequest: (row: Row) => void
@@ -238,6 +240,7 @@ export function LedgerRow(props: {
       data-selected={props.selected ? "" : undefined}
       data-search-active={props.searchActive ? "" : undefined}
       data-search-hit={props.searchHit ? "" : undefined}
+      data-outside={props.outside ? "" : undefined}
       data-section-start={props.section.start ? "" : undefined}
       class="trj-row"
       classList={{
