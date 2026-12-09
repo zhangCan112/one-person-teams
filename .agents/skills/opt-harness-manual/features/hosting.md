@@ -6,7 +6,8 @@
 
 - 托管进程：`scripts/host.ts`（`bun run host`、`bun start`）
 - 开发服务器：`scripts/dev.ts`（`bun dev`、`bun dev:lan`）
-- 构建：`scripts/build.ts`（`bun run build`）
+- 构建与启动：`scripts/build.ts`（`bun run build`）
+- 自带的服务端插件的同步：`scripts/bundled-plugins.ts`（`bun run plugins:sync` 手动重新同步；两个启动脚本启动时自动调用）
 - 地址解析：`scripts/service-url.ts`
 - 监听地址与局域网：`scripts/listen-address.ts`
 - 终端二维码：`scripts/qr.ts`
@@ -16,6 +17,7 @@
 - `scripts/host.ts` — 静态文件、SPA 回落、`/api` 与 `/auth` 转发、事件流/终端 WebSocket 转发、启动提示与二维码
 - `scripts/dev.ts` — Vite 开发服务器，同样把 `/api` 代理给托管服务
 - `scripts/build.ts` — 先解析托管服务地址，再直接运行 Vite 的 `vite.js`（绕过 `bun run` 启动垫片导致的 PWA 临时目录问题）
+- `scripts/bundled-plugins.ts` — 自带的服务端插件（`BUNDLED_PLUGINS`）：算源码指纹，和全局副本的 `.source-hash` 比对，变了才拷贝、把 `catalog:` 和 `workspace:` 版本换成固定版本、在副本里 `bun install`；见 [modes](modes.md)
 - `scripts/service-url.ts` — `OPENCODE_SERVER_URL` 优先，否则重试 `opencode service status`；把 `0.0.0.0` 换成 `127.0.0.1`
 - `scripts/listen-address.ts` — `--lan`、`UI_HOST`、局域网地址与安全警告
 - `apps/app/vite.config.ts`、`apps/app/vite.pwa.ts`、`apps/app/vite.icons.ts` — 构建、PWA、图标与代理；`OPENCODE_SERVER_URL` 在构建时注入
@@ -23,6 +25,7 @@
 ## 数据
 
 - 不持久化任何数据；托管进程是静态服务器 + 反向代理
+- 唯一写磁盘的地方是自带的服务端插件的副本：`~/.config/opencode/plugins/<插件名>`，带一个记录源码指纹的 `.source-hash`
 - 请求分流：`/api`、`/auth` 前缀转给托管服务；无扩展名且不在 `/_assets`、`/icons` 下的路径回落 `index.html`，带扩展名但文件不存在就 404
 - 托管服务地址来自环境变量或官方 CLI；不读官方内部状态文件
 - 启动时探测 `/api/info`：带密码时返回 401 也算服务在跑，连不上才提示用户先启动
@@ -35,6 +38,7 @@
 - 转发要保持 WebSocket 与事件流的语义；不要把事件流改成轮询。
 - 局域网监听必须保留“无密码、只在可信网络使用”的提示；不要在代码里悄悄加默认密码或默认对外开放。
 - 端口、监听地址和自动打开浏览器的行为由 README 记载；改环境变量时同步 README。
+- 自带的服务端插件装不上时只告警，不挡界面启动；不要让它变成启动的硬前提。
 
 ## 官方对应
 

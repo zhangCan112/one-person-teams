@@ -10,7 +10,8 @@ import type { ModelBadge } from "@/usage/limits"
 
 export type ComposerControls = {
   agents: {
-    available: { name: string; hidden?: boolean; mode: string }[]
+    /** `description` is the mode's own summary; the empty editor shows it as the placeholder. */
+    available: { name: string; hidden?: boolean; mode: string; description?: string }[]
     options: string[]
     current: string
     visible: boolean

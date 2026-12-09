@@ -237,6 +237,18 @@
         "@typescript/native": "catalog:",
       },
     },
+    "plugins/harness-modes": {
+      "name": "@opt-harness/plugin-harness-modes",
+      "version": "0.1.0",
+      "dependencies": {
+        "@opencode/plugin": "workspace:*",
+      },
+      "devDependencies": {
+        "@tsconfig/bun": "catalog:",
+        "@types/bun": "catalog:",
+        "@typescript/native": "catalog:",
+      },
+    },
   },
   "patchedDependencies": {
     "@pierre/trees@1.0.0-beta.6": "patches/@pierre%2Ftrees@1.0.0-beta.6.patch",
@@ -754,6 +766,8 @@
     "@opt-harness/patchmark": ["@opt-harness/patchmark@workspace:apps/patchmark"],
 
     "@opt-harness/plugin-glm-quota-wakeup": ["@opt-harness/plugin-glm-quota-wakeup@workspace:plugins/glm-quota-wakeup"],
+
+    "@opt-harness/plugin-harness-modes": ["@opt-harness/plugin-harness-modes@workspace:plugins/harness-modes"],
 
     "@opt-harness/session-ui": ["@opt-harness/session-ui@workspace:apps/session-ui"],
 

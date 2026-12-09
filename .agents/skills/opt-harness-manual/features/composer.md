@@ -19,6 +19,7 @@
 - `apps/app/src/composer/prompt.ts`、`prompt-parts.ts`、`schema.ts` — 提示词与附件引用结构、序列化
 - `apps/app/src/composer/request.ts`、`submit.ts` — 组装请求、发送、重试
 - `apps/app/src/composer/adapter.ts` — 会话与草稿两种宿主的适配层
+- `apps/app/src/composer/placeholder.ts` — 输入框空着时的占位文字：带说明的非官方模式用它的说明（见 [modes](modes.md)）
 
 附件、引用与历史：
 
@@ -44,6 +45,7 @@
 ## 数据
 
 - 发送消息调用公开 HTTP API（`@opencode/client`），请求结构在 `composer/request.ts` 组装；不要绕过它直接 fetch
+- 占位文字的优先级（`composer/model.ts` 的 `placeholder`）：shell 模式 → 运行中或排队时的追问提示 → 当前模式的说明（仅带描述的非官方模式）→ 默认提示
 - 附件上传与引用：本地草稿里存引用，发送时上传或带上 media ref；见 `composer/attachments/` 与 `composer/prompt-parts.ts`
 - 草稿持久化在 `runtime/persistence/drafts.ts`；模型选择、最近使用等偏好走 `persisted(...)`
 - 模型、代理、变体列表来自 [providers-models](providers-models.md)

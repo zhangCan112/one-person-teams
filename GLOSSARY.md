@@ -58,6 +58,12 @@ _Avoid_: OpenCode（指本应用时）、OPT-harness（界面里）、one-person
 自有 Web UI 的第一个可用版本，外观与功能与初始快照来源的那个官方版本保持一致，不含任何自定义功能。
 _Avoid_: MVP、v0、beta
 
+### 扩展
+
+**模式**:
+Agent 选择器里的一种工作方式，约定 Agent 能用哪些工具、带什么提示词。「极简模式」和「创造模式」是 OPT Harness 自带的模式，由自定义插件 `plugins/harness-modes` 向托管服务注册；官方自带的 `build`、`plan` 也是模式。
+_Avoid_: Agent 预设、preset、内置 Agent、agent mode
+
 ### 使用
 
 **托管服务**:

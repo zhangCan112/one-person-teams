@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# 起点模板的编译产物要进仓库：它就是宿主加载的文件，克隆下来就能用
+!plugins/harness-modes/templates/page-plugin/dist/
 .env
 .env.*
 !.env.example

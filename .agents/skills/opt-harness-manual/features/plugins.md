@@ -54,6 +54,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 
 自定义插件（`plugins/`）：
 
+- `plugins/harness-modes/` — OPT Harness 自带的两个模式（极简模式、创造模式），启动时自动同步到全局插件目录；见 [modes](modes.md)
 - `plugins/glm-quota-wakeup/` — 智谱额度耗尽后按重置时间创建自动化任务唤醒会话；判定逻辑在 `failure.ts`、`plan.ts`
 
 ## 数据
@@ -61,7 +62,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - 第三方 GUI 插件清单与代码包来自托管服务公开接口：`GET /api/plugin`、`GET /api/plugin/gui?id=…`；`plugin.updated` 事件触发重新拉取和求值
 - 内置插件用 `ctx` 注册贡献，数据通过 `ctx.sessions`、`ctx.layout`、`ctx.storage`、各 contract 读取；没有模块级状态
 - 插件存储键有命名空间：窗口 `plugin.<id>.<key>`，主进程 `plugin.<id>`；迁移用 `from` / `legacy`，不丢用户数据
-- 自定义插件跑在托管服务侧，存储和会话接口由官方 SDK 提供，都装在全局插件目录才生效：`plugins/glm-quota-wakeup` 要手动跑 `plugins/glm-quota-wakeup/scripts/sync-global.ts`
+- 自定义插件跑在托管服务侧，存储和会话接口由官方 SDK 提供，都装在全局插件目录才生效。`plugins/harness-modes` 由启动脚本自动同步；`plugins/glm-quota-wakeup` 要手动跑 `plugins/glm-quota-wakeup/scripts/sync-global.ts`
 
 ## 状态机
 

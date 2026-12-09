@@ -56,6 +56,11 @@ scripts/host.ts   UI 托管进程：静态文件 + 转发 /api、事件流与终
 docs/             ADR 与计划
 ```
 
-`plugins/` 下每个目录是一个插件的源码，都是跑在官方托管服务里的服务端插件，装在全局插件目录才生效。目前只有 `plugins/glm-quota-wakeup`（智谱额度耗尽后按重置时间自动唤醒会话），要手动装：`bun run --cwd plugins/<插件名> scripts/sync-global.ts`，改了代码重新拷一次。每个插件目录里有说明和选项。「轨迹」页签不需要插件：它读官方公开接口 `experimental.session.contextUsage`，任何项目的会话都有请求圆点和系统提示词。
+`plugins/` 下每个目录是一个插件的源码，都是跑在官方托管服务里的服务端插件，装在全局插件目录才生效。
+
+- `plugins/harness-modes`：OPT Harness 自带的两个模式，在 Agent 选择器里和官方的 `build`、`plan` 并列。**「极简模式」**只有终端和读文件两种工具，配固定的系统提示词，用来测试和对比模型的基础表现。**「创造模式」**帮用户扩展 OPT Harness，它知道有哪些扩展手段、放在哪、怎样验证。不用手动装：`bun dev` 和 `bun run host` 启动时会自动把它同步到全局插件目录并保持最新（见 `docs/adr/0004-bundled-modes-via-global-plugin.md`）。设计和调研结论在 `docs/harness-modes.md`。
+- `plugins/glm-quota-wakeup`：智谱额度耗尽后按重置时间自动唤醒会话。要手动装：`bun run --cwd plugins/<插件名> scripts/sync-global.ts`，改了代码重新拷一次。
+
+每个插件目录里有说明和选项。「轨迹」页签不需要插件：它读官方公开接口 `experimental.session.contextUsage`，任何项目的会话都有请求圆点和系统提示词。
 
 官方 API 客户端等 `@opencode/*` 包的版本只写在根 `package.json` 的 `catalog` 里（`@opencode/client` 等均为 2.4.6）。升级：先升级全局 OpenCode，再把这些版本改到同一版本，然后 `bun install && bun test`。

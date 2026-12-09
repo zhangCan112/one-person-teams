@@ -27,6 +27,7 @@
 | --- | --- | --- | --- |
 | 插件体系（宿主、SDK、内置与自定义插件） | [plugins](features/plugins.md) | 会话侧栏、设置 › 扩展 | `apps/app/src/runtime/plugin`、`apps/plugin`、`apps/gui-plugins`、`plugins` |
 | 轨迹页签 | [trajectory](features/trajectory.md) | 会话顶部页面条 › 轨迹（对话旁） | `apps/gui-plugins/src/trajectory` |
+| 模式：极简模式、创造模式 | [modes](features/modes.md) | Agent 选择器 | `plugins/harness-modes`、`scripts/bundled-plugins.ts` |
 | 上下文页签与上下文占用 | [context-panel](features/context-panel.md) | 会话侧栏 › Context | `apps/gui-plugins/src/context` |
 
 ## 跨区能力
@@ -48,7 +49,7 @@
 | 新建会话、草稿、draft、New session、worktree 选择 | [new-session](features/new-session.md) |
 | 会话、session、会话头部、分叉、fork、回退、revert、handoff、复制会话 | [session](features/session.md) |
 | 时间线、timeline、消息渲染、工具调用、分组、折叠、消息搜索、图片预览、压缩摘要 | [timeline](features/timeline.md) |
-| 输入框、composer、提示词、编辑器、附件、上传、@提及、mention、斜杠命令、队列、todo、活动胶囊 | [composer](features/composer.md) |
+| 输入框、composer、提示词、编辑器、附件、上传、@提及、mention、斜杠命令、队列、todo、活动胶囊、占位文字、placeholder | [composer](features/composer.md) |
 | 提问、问题卡片、权限、permission、审批、plan、自动批准、elicitation、websearch 授权 | [requests](features/requests.md) |
 | 设置、Settings、偏好、外观、主题设置、快捷键、keybind、通知、扩展、实验性、关于 | [settings](features/settings.md) |
 | 供应商、provider、模型、model、模型选择器、登录、API key、OAuth、模型变体、effort | [providers-models](features/providers-models.md) |
@@ -60,6 +61,7 @@
 | 标签页、tab、侧栏、sidebar、命令面板、Command palette、快捷键提示、通知、toast、移动端抽屉、深链 | [shell](features/shell.md) |
 | 插件、plugin、GUI 插件、内置插件、插件开关、插件桥接、terminal、文件面板、会话详情、/btw、goal、sources、debug、Office、updater | [plugins](features/plugins.md) |
 | 轨迹、trajectory、请求、请求圆点、系统提示词、工具定义、step | [trajectory](features/trajectory.md) |
+| 模式、极简模式、创造模式、内置模式、Agent preset、对照基线、harness-modes | [modes](features/modes.md) |
 | 上下文、Context、上下文占用、token 统计、context usage、导出会话 | [context-panel](features/context-panel.md) |
 | 数据层、API 客户端、事件流、event stream、同步、缓存、持久化、localStorage、schema | [runtime](features/runtime.md) |
 | 多语言、i18n、翻译、语言、locale、文案 | [localization](features/localization.md) |
