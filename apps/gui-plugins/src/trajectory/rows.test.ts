@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { SessionMessageInfo } from "@opencode/client/promise"
-import { buildRows, preview, stepKind, stepTitle } from "./rows"
+import { buildRows, buildSubcalls, preview, stepKind, stepTitle, type Row } from "./rows"
 
 type Message = Record<string, unknown>
 
@@ -24,12 +24,12 @@ const assistant = (id: string, created: number, extra: Message = {}) =>
     ...extra,
   })
 
-const tool = (id: string, name: string, state: Message, created: number) => ({
+const tool = (id: string, name: string, state: Message, created: number, time: Message = {}) => ({
   type: "tool",
   id,
   name,
   state,
-  time: { created, ran: created + 10, completed: created + 500 },
+  time: { created, ran: created + 10, completed: created + 500, ...time },
 })
 
 const kinds = (rows: ReturnType<typeof buildRows>) => rows.map((row) => `${row.kind}:${row.id}`)
@@ -65,6 +65,37 @@ describe("stepKind", () => {
     expect(titleOf([{ type: "reasoning", text: "先读一下" }, tool("t", "read", { status: "pending" }, 1)])).toBe("thinking")
     expect(titleOf([tool("t", "read", { status: "pending" }, 1)])).toBe("tools")
     expect(titleOf([])).toBe("none")
+  })
+})
+
+describe("buildSubcalls", () => {
+  const subagent = (id: string, created: number, end: number) => tool(id, "subagent", { status: "completed", input: { agent: "explore", description: "look" } }, created, { ran: end - 5, completed: end })
+  const child = (id: string, created: number, parentID = "ses_p") => ({ id, parentID, time: { created } })
+  const messages = (childID: string, tools: Message[]) => [
+    message({ id: `${childID}_u`, type: "user", text: "go", time: { created: 1 } }),
+    message({ id: `${childID}_a`, type: "assistant", content: tools, time: { created: 2 } }),
+  ]
+  const calls = (rows: Row[]) => rows.filter((row) => row.kind === "subtool").map((row) => row.kind === "subtool" && [row.id, row.call])
+
+  test("子会话归给结束时刻在它创建之前、最接近的那次 subagent 调用；子会话里的工具片段各成一行挂在它下面", () => {
+    const parent = buildRows([
+      assistant("msg_1", 1_000, { content: [subagent("c1", 1_100, 1_200), subagent("c2", 1_100, 5_000)] }),
+    ])
+    const rows = buildSubcalls(parent, "ses_p", [child("ses_a", 1_204), child("ses_b", 5_012)], (id) =>
+      id === "ses_a" ? messages("ses_a", [tool("t1", "read", { status: "completed", input: { path: "a" }, content: [] }, 1_300)]) : messages("ses_b", [tool("t2", "grep", { status: "running", input: { pattern: "x" } }, 5_100, { completed: undefined })]),
+    )
+    expect(calls(rows)).toEqual([
+      ["subtool/ses_a/ses_a_a/t1", "tool/msg_1/c1"],
+      ["subtool/ses_b/ses_b_a/t2", "tool/msg_1/c2"],
+    ])
+    expect(rows[0]).toMatchObject({ kind: "subtool", sessionID: "ses_a", name: "read", text: "a", duration: 490, ran: 1_310, completed: 1_800 })
+    expect(rows[1]).toMatchObject({ name: "grep", status: "running", text: "x", duration: undefined, result: "" })
+  })
+
+  test("创建时刻离哪次调用都太远、或者父会话不是这个会话的子会话不出行；没结束的调用不参与", () => {
+    const parent = buildRows([assistant("msg_1", 1_000, { content: [subagent("c1", 1_100, 1_200), tool("c2", "subagent", { status: "running" }, 1_100)] })])
+    const rows = buildSubcalls(parent, "ses_p", [child("ses_far", 9_000), child("ses_other", 1_204, "ses_q")], (id) => messages(id, [tool("t1", "read", { status: "completed", input: {} }, 1_300)]))
+    expect(rows).toEqual([])
   })
 })
 

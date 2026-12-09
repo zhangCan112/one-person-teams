@@ -86,6 +86,32 @@ export type Row =
       readonly error: string | undefined
     }
   | {
+      /**
+       * 子调用行：子会话里的一次工具调用，缩进挂在父会话对应的那次 subagent 调用下面。
+       * 行 id 带子会话的 id，在父会话的表里唯一。
+       */
+      readonly kind: "subtool"
+      readonly id: string
+      /** 挂在下面的是哪一次调用（父会话里那条调用行的 id）。 */
+      readonly call: string
+      /** 子会话的 id。 */
+      readonly sessionID: string
+      readonly toolID: string
+      readonly name: string
+      readonly status: "streaming" | "running" | "completed" | "error"
+      readonly created: number
+      /** 工具实际执行的时长；还没跑完就是 undefined。 */
+      readonly duration: number | undefined
+      /** 工具开始执行的时刻（毫秒时间戳）；没开始执行就是 undefined。 */
+      readonly ran: number | undefined
+      /** 工具执行结束的时刻（毫秒时间戳）；还没跑完就是 undefined。 */
+      readonly completed: number | undefined
+      readonly text: string
+      /** 结果的预览；没跑完就是空。 */
+      readonly result: string
+      readonly error: string | undefined
+    }
+  | {
       /** 其他消息：压缩、切换模型、系统提示等，各占一行。 */
       readonly kind: "event"
       readonly id: string
@@ -300,25 +326,7 @@ export function buildRows(messages: readonly SessionMessageInfo[]): Row[] {
       })
 
       for (const tool of tools) {
-        const state = tool.state
-        const input = state.status === "streaming" ? undefined : state.input
-        const output = state.status === "completed" || state.status === "error" ? state.content : undefined
-        rows.push({
-          kind: "tool",
-          id: `tool/${message.id}/${tool.id}`,
-          messageID: message.id,
-          toolID: tool.id,
-          name: tool.name,
-          status: state.status,
-          created: tool.time.created,
-          duration:
-            tool.time.completed !== undefined ? tool.time.completed - (tool.time.ran ?? tool.time.created) : undefined,
-          ran: tool.time.ran,
-          completed: tool.time.completed,
-          text: preview(toolText(input)),
-          result: preview(messageText({ content: output })),
-          error: state.status === "error" ? errorText(state.error) : undefined,
-        })
+        rows.push({ kind: "tool", id: `tool/${message.id}/${tool.id}`, messageID: message.id, toolID: tool.id, ...toolFields(tool) })
       }
       continue
     }
@@ -352,6 +360,82 @@ export function buildRows(messages: readonly SessionMessageInfo[]): Row[] {
   if (requests > 0) rows.unshift({ kind: "system", id: "system/prompt" })
 
   return rows
+}
+
+/** 一个工具片段在表里要显示的数：调用行和子调用行共用。 */
+function toolFields(tool: ToolPart) {
+  const state = tool.state
+  const input = state.status === "streaming" ? undefined : state.input
+  const output = state.status === "completed" || state.status === "error" ? state.content : undefined
+  return {
+    name: tool.name,
+    status: state.status,
+    created: tool.time.created,
+    /** 工具实际执行的时长；还没跑完就是 undefined。 */
+    duration: tool.time.completed !== undefined ? tool.time.completed - (tool.time.ran ?? tool.time.created) : undefined,
+    /** 工具开始执行的时刻（毫秒时间戳）；没开始执行就是 undefined。 */
+    ran: tool.time.ran,
+    /** 工具执行结束的时刻（毫秒时间戳）；还没跑完就是 undefined。 */
+    completed: tool.time.completed,
+    text: preview(toolText(input)),
+    /** 结果的预览；没跑完就是空。 */
+    result: preview(messageText({ content: output })),
+    error: state.status === "error" ? errorText(state.error) : undefined,
+  }
+}
+
+type ToolPart = Extract<SessionMessageInfo, { type: "assistant" }>["content"][number] & { type: "tool" }
+
+/** 配对子会话时要看的一个会话：它的 id、父会话和创建时刻。 */
+export type SubSession = {
+  readonly id: string
+  readonly parentID: string | undefined
+  readonly time: { readonly created: number }
+}
+
+/** 后台子会话在调用「结束」（其实是把孩子启动起来）之后多久之内创建，就算这次调用的。 */
+const SUBCALL_WINDOW = 2_000
+
+/**
+ * 子会话里的工具调用，缩进挂在父会话里对应的那次 subagent 调用下面（DSH 的 `subtool` 行）。
+ * 官方接口给的工具片段不带子会话的 id，所以按时间配对：一个子会话归给结束时刻在它创建之前、
+ * 最接近的那次调用（实测孩子在调用结束后十几毫秒创建）；离哪次调用都太远的不出行。
+ * `messagesOf` 给出一个子会话已加载的消息；还没加载到就当空的。
+ */
+export function buildSubcalls(
+  rows: readonly Row[],
+  sessionID: string,
+  children: readonly SubSession[],
+  messagesOf: (childID: string) => readonly SessionMessageInfo[],
+): Row[] {
+  const calls = rows.flatMap((row) => (row.kind === "tool" && row.name === "subagent" && row.completed !== undefined ? [row] : []))
+  const result: Row[] = []
+  for (const child of children) {
+    if (child.parentID !== sessionID) continue
+    let call: Extract<Row, { kind: "tool" }> | undefined
+    for (const candidate of calls) {
+      const gap = child.time.created - candidate.completed!
+      if (gap < -50 || gap > SUBCALL_WINDOW) continue
+      if (call === undefined || gap < child.time.created - call.completed!) call = candidate
+    }
+    if (call === undefined) continue
+    for (const message of messagesOf(child.id)) {
+      if (message.type !== "assistant") continue
+      for (const tool of message.content) {
+        if (tool.type !== "tool") continue
+        result.push({
+          kind: "subtool",
+          id: `subtool/${child.id}/${message.id}/${tool.id}`,
+          /** 挂在下面的是哪一次调用（父会话里那条调用行的 id）。 */
+          call: call.id,
+          sessionID: child.id,
+          toolID: tool.id,
+          ...toolFields(tool),
+        })
+      }
+    }
+  }
+  return result
 }
 
 /** 其他消息的单行摘要。 */
