@@ -3,10 +3,11 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { TokenStore, type TokenStoreIO } from "./store.ts"
 
-/** 内存 IO：get/set/remove 即时读写；probe 记数。 */
+/** 内存 IO：get/set/remove 即时读写；probe 记数；时钟递增（ts 互不相同，贴近生产）。 */
 function memoryIO(): TokenStoreIO & { data: Map<string, unknown>; writes: number[] } {
   const data = new Map<string, unknown>()
   const writes: number[] = []
+  let tick = 1000
 
   return {
     data,
@@ -22,7 +23,7 @@ function memoryIO(): TokenStoreIO & { data: Map<string, unknown>; writes: number
       data.delete(key)
     },
     probe() {},
-    now: () => 1000,
+    now: () => ++tick,
   }
 }
 
@@ -171,4 +172,77 @@ test("init 恢复累计层：重启不丢账", async () => {
   assert.equal(summary.reasoning, 100)
   assert.equal(summary.steps, 3)
   assert.equal(summary.firstAt, 42)
+})
+
+test("init 恢复按会话明细窗：重启/热装载后 sessions[] 不再为空", async () => {
+  const io = memoryIO()
+  const first = new TokenStore(io)
+
+  await first.init()
+  first.holdMeasure("s1", { system: 300, user: 100, tool: 600 }, "glm-5")
+  first.commitStep("s1", "m1", USAGE)
+  first.holdMeasure("s2", { user: 50 }, "glm-5")
+  first.commitStep("s2", "m2", { input: 50, output: 5, reasoning: 0 })
+  await settle()
+
+  // 索引随明细落盘（LRU 序）
+  assert.deepEqual(io.data.get("meter:index"), ["s1", "s2"])
+
+  // 新实例（重启/热装载）：只靠持久层恢复
+  const second = new TokenStore(io)
+
+  await second.init()
+
+  const summary = second.summary()
+
+  assert.equal(summary.steps, 2)
+  assert.equal(summary.sessions.length, 2)
+  assert.equal(summary.sessions[0]?.sessionID, "s1")
+  assert.equal(summary.sessions[1]?.sessionID, "s2")
+
+  // 恢复后的实例继续正常记账
+  second.holdMeasure("s2", { user: 70 }, "glm-5")
+  assert.equal(second.commitStep("s2", "m3", { input: 70, output: 7, reasoning: 0 }), true)
+  await settle()
+
+  const again = second.summary()
+
+  assert.equal(again.steps, 3)
+  assert.equal(again.sessions.length, 2)
+})
+
+test("畸形的索引与明细行丢弃，不抛错（宁缺毋错）", async () => {
+  const io = memoryIO()
+
+  io.data.set("meter:index", ["bad", 5, null, "ok"])
+  io.data.set("meter:bad", [{ broken: true }])
+  io.data.set("meter:ok", "not-an-array")
+
+  const store = new TokenStore(io)
+
+  await store.init()
+
+  assert.deepEqual(store.summary().sessions, [])
+})
+
+test("prune 逐出旧会话后索引同步收敛", async () => {
+  const io = memoryIO()
+  const store = new TokenStore(io, { sessionsInStorage: 1 })
+
+  await store.init()
+  store.holdMeasure("s1", { user: 10 }, "glm-5")
+  store.commitStep("s1", "m1", { input: 10, output: 1, reasoning: 0 })
+  store.holdMeasure("s2", { user: 20 }, "glm-5")
+  store.commitStep("s2", "m2", { input: 20, output: 2, reasoning: 0 })
+  await settle()
+  await store.prune()
+
+  const fresh = new TokenStore(io)
+
+  await fresh.init()
+
+  const sessions = fresh.summary().sessions
+
+  assert.equal(sessions.length, 1)
+  assert.equal(sessions[0]?.sessionID, "s2")
 })

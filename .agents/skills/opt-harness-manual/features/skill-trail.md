@@ -28,7 +28,7 @@ harness 自带的服务端自定义插件：把每个技能（skill）的激活�
 
 ## 规则
 
-- 全局插件目录的 `skill-trail/` 目录归捆绑同步管：改动以仓库副本为准，同步落盘即热装载（见 [plugins](plugins.md)），无需重启。上游仓库的 robocopy 同步会与本同步竞争同一目录，以最后同步的一份为准。
+- 全局插件目录的 `skill-trail/` 目录归捆绑同步管：改动以仓库副本为准，同步后要**重启托管服务**（热装载只让插件回到 active，钩子会静默失效——见 [plugins](plugins.md)）。上游仓库的 robocopy 同步会与本同步竞争同一目录，以重启后生效的为准。
 - 副本里的依赖被 `scripts/bundled-plugins.ts` 的 `pinned()` 钉死版本：`package.json` 写 `workspace:*` / `catalog:`，同步脚本换成仓库 catalog 的固定版本再 `bun install`。
 - 上一轮实测：插件装载不影响官方托管服务的既有行为；官方统计接口照常工作，本插件只做旁路记录。
 
@@ -40,4 +40,4 @@ harness 自带的服务端自定义插件：把每个技能（skill）的激活�
 
 - `plugins/skill-trail/trail.test.ts`、`store.test.ts` — 纯函数与 TrailStore 状态机（70 例，`bun test` 直跑）。
 - `apps/app/src/insights/data.test.ts` — RPC 载荷收窄（畸形丢弃、缺字段补默认值）。
-- RPC 通路与排行交互无单测，在真实页面人工验收（同步后即热装载）。
+- RPC 通路与排行交互无单测，在真实页面人工验收（需重启托管服务装载插件）。

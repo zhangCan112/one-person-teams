@@ -4,13 +4,13 @@
 //   事件重放/钩子重入按 messageID 幂等，不双计。IO 注入（storage/now），bun test 直测。
 // 计量配对：context 钩子把一次请求的字符计量按会话挂起（覆盖式），step 结束事件的真值
 //   tokens 到达后配对缩放入账——一步一请求，串行会话天然对齐。
-// storage 边界：set 的 value 只出现明细记录数组与累计计数两种形状，type alias 过 Json
-//   （skill-trail 的 SkillRecord 同款纪律，见 meter.ts）。
+// storage 边界：set 的 value 只出现明细记录数组、累计计数与会话单索引三种形状，type
+//   alias 过 Json（skill-trail 的 SkillRecord 同款纪律，见 meter.ts）。
 import { applyTotals, diffTotals, scaleMeasure, PURPOSES, type MeterRecord, type MeterSummary, type PurposeTokens, obj, summarizeTotals } from "./meter.ts"
 
 export interface TokenStoreIO {
   get(key: string): Promise<unknown>
-  set(key: string, value: MeterRecord[] | Record<string, number>): Promise<void>
+  set(key: string, value: MeterRecord[] | Record<string, number> | string[]): Promise<void>
   remove(key: string): Promise<void>
   probe(entry: Record<string, unknown>): void
   now(): number
@@ -30,9 +30,61 @@ const DEFAULT_LIMITS: TokenStoreLimits = {
 
 const RECORDS_PREFIX = "meter:"
 const TOTALS_KEY = "meter:totals"
+const INDEX_KEY = "meter:index"
 
 function storageKey(sid: string): string {
   return `${RECORDS_PREFIX}${sid}`
+}
+
+/** 持久层里的明细读回：逐行校验，畸形行丢弃；整体不是数组返回 undefined（宁缺毋错）。 */
+function reviveRecords(v: unknown): MeterRecord[] | undefined {
+  if (!Array.isArray(v)) return undefined
+
+  const out: MeterRecord[] = []
+
+  for (const raw of v) {
+    const r = obj(raw)
+    const messageID = typeof r.messageID === "string" ? r.messageID : ""
+    const ts = typeof r.ts === "number" && Number.isFinite(r.ts) ? r.ts : undefined
+    const promptTotal = typeof r.promptTotal === "number" && Number.isFinite(r.promptTotal) ? r.promptTotal : undefined
+
+    if (!messageID || ts === undefined || promptTotal === undefined) continue
+
+    const source = obj(r.prompt)
+    const prompt = {} as PurposeTokens
+    let promptOk = true
+
+    for (const p of PURPOSES) {
+      const n = source[p]
+
+      if (typeof n !== "number" || !Number.isFinite(n)) {
+        promptOk = false
+        break
+      }
+
+      prompt[p] = n
+    }
+
+    const reasoning = r.reasoning
+    const output = r.output
+
+    if (
+      !promptOk ||
+      typeof reasoning !== "number" ||
+      !Number.isFinite(reasoning) ||
+      typeof output !== "number" ||
+      !Number.isFinite(output)
+    )
+      continue
+
+    const record: MeterRecord = { messageID, ts, prompt, promptTotal, reasoning, output }
+
+    if (typeof r.model === "string") record.model = r.model
+
+    out.push(record)
+  }
+
+  return out
 }
 
 /** 待缩放的计量（context 钩子记下，step 结束事件来真值时消费）。 */
@@ -51,6 +103,8 @@ export class TokenStore {
   #firstAt?: number
   #persistChain = new Map<string, Promise<void>>()
   #flushing = false
+  #flushPending = false
+  #persistedIndex = ""
   #ledger = createLedger()
 
   constructor(io: TokenStoreIO, limits?: Partial<TokenStoreLimits>) {
@@ -58,7 +112,10 @@ export class TokenStore {
     this.#limits = { ...DEFAULT_LIMITS, ...limits }
   }
 
-  /** 累计层恢复（失败从零开始，明细层照常工作）。 */
+  /** 恢复：累计层 + 按会话明细窗（索引键给出窗口会话单，逐个读回明细）。
+   *  此前只恢复累计层——重启/热装载后 sessions[] 一直为空、会话环全部消失
+   *  （2026-12-09 线上实证），明细在持久层里却不读回。任一段失败静默跳过
+   *  （明细层只少不少，后续 commit 会重建），不挡插件装载。 */
   async init(): Promise<void> {
     try {
       const raw = obj(await this.#io.get(TOTALS_KEY))
@@ -74,6 +131,22 @@ export class TokenStore {
 
       this.#totals = restored
       this.#firstAt = typeof raw.firstAt === "number" && raw.firstAt > 0 ? raw.firstAt : undefined
+    } catch {
+      // 恢复失败静默
+    }
+
+    try {
+      const index = await this.#io.get(INDEX_KEY)
+
+      if (!Array.isArray(index)) return
+
+      for (const raw of index) {
+        if (typeof raw !== "string" || !raw || this.#bySession.has(raw)) continue
+
+        const records = reviveRecords(await this.#io.get(storageKey(raw)))
+
+        if (records && records.length > 0) this.#bySession.set(raw, records)
+      }
     } catch {
       // 恢复失败静默
     }
@@ -174,12 +247,13 @@ export class TokenStore {
     }
   }
 
-  /** 串行化落盘；成功即释放落账闸。 */
+  /** 串行化落盘；成功即释放落账闸。索引随明细一起收敛（失败不挡落账）。 */
   #queuePersist(sid: string, settle: () => Record<string, number> | undefined): void {
     const prev = this.#persistChain.get(sid) ?? Promise.resolve()
     const next = prev.then(async () => {
       try {
         await this.#io.set(storageKey(sid), this.#bySession.get(sid) ?? [])
+        await this.#persistIndex()
         this.#release(settle())
       } catch {
         // 存储失败静默：扣留的增量随内存消失，事件重放会重新入账
@@ -192,6 +266,21 @@ export class TokenStore {
     })
   }
 
+  /** 会话单（LRU 序）落盘：内容没变就不写；失败静默，下次 commit 重写。 */
+  async #persistIndex(): Promise<void> {
+    const ids = [...this.#bySession.keys()]
+    const json = JSON.stringify(ids)
+
+    if (json === this.#persistedIndex) return
+
+    try {
+      await this.#io.set(INDEX_KEY, ids)
+      this.#persistedIndex = json
+    } catch {
+      // 索引写失败静默：明细键仍在，下次 commit 重写
+    }
+  }
+
   #release(delta: Record<string, number> | undefined): void {
     if (!delta) return
 
@@ -201,18 +290,27 @@ export class TokenStore {
     void this.#flushTotals()
   }
 
-  /** 累计层写回（失败留内存态，下次事件触发重写）。 */
+  /** 累计层写回：写进行中再触发只做标记，当前写完补一轮，磁盘最终收敛到内存
+   *  （否则最后一次增量会一直留在内存里，重启恢复就丢账）；失败留内存态。 */
   async #flushTotals(): Promise<void> {
-    if (this.#flushing) return
+    if (this.#flushing) {
+      this.#flushPending = true
+      return
+    }
 
     this.#flushing = true
 
     try {
-      const payload: Record<string, number> = { ...this.#totals }
+      while (true) {
+        this.#flushPending = false
+        const payload: Record<string, number> = { ...this.#totals }
 
-      if (this.#firstAt !== undefined) payload.firstAt = this.#firstAt
+        if (this.#firstAt !== undefined) payload.firstAt = this.#firstAt
 
-      await this.#io.set(TOTALS_KEY, payload)
+        await this.#io.set(TOTALS_KEY, payload)
+
+        if (!this.#flushPending) break
+      }
     } catch {
       // 写失败静默
     } finally {
@@ -237,6 +335,8 @@ export class TokenStore {
           // 删除失败跳过
         }
       }
+
+      await this.#persistIndex()
     } catch {
       // 清理失败静默
     }
