@@ -20,6 +20,7 @@ harness 自带的服务端自定义插件：把每个技能（skill）的激活�
 - 双层存储在 `ctx.storage`（server 插件 durable storage）：明细层 `trail:<sessionID>`（滚动窗口，最近 64 会话 × 64 条）+ 累计层 `stats:totals`（终身计数，永不清算）。RPC `summary` 返回两层聚合，`skills[].lifetimeTotal` 是排行依据，`sessionIDs` 供洞察页点选筛会话。
 - 只有插件装载**之后**的技能调用才有记录；更早的历史只有官方统计接口的总数。洞察页因此把统计起点（`lifetimeCoverage.from`）标注在卡片上，并与统计总数并列显示。
 - 聚合读时做 `healTotals` 单向对账（终身 ≥ 窗口）；探针 `SKILL_TRAIL_PROBE=1` 写 tmpdir JSONL。
+- 多 location 实例并存（见 [plugins](plugins.md)）：`summary` 与报告每次扫 storage 取明细窗（`scanTrail`），累计层取 storage 最新态再叠本实例未落账的增量；`stats:totals` 仍是各实例读-改-写的同一个键，同一瞬间并发落账有毫秒级的互覆窗口（已在 `plugins/skill-trail/store.ts` 注明并接受）。
 
 ## 状态机
 
@@ -28,7 +29,7 @@ harness 自带的服务端自定义插件：把每个技能（skill）的激活�
 
 ## 规则
 
-- 全局插件目录的 `skill-trail/` 目录归捆绑同步管：改动以仓库副本为准，同步后要**重启托管服务**（热装载只让插件回到 active，钩子会静默失效——见 [plugins](plugins.md)）。上游仓库的 robocopy 同步会与本同步竞争同一目录，以重启后生效的为准。
+- 全局插件目录的 `skill-trail/` 目录归捆绑同步管：改动以仓库副本为准，同步后不用重启托管服务（落盘即热装载，新实例接着记账；机制见 [plugins](plugins.md)）。上游仓库的 robocopy 同步会与本同步竞争同一目录，以仓库为准。
 - 副本里的依赖被 `scripts/bundled-plugins.ts` 的 `pinned()` 钉死版本：`package.json` 写 `workspace:*` / `catalog:`，同步脚本换成仓库 catalog 的固定版本再 `bun install`。
 - 上一轮实测：插件装载不影响官方托管服务的既有行为；官方统计接口照常工作，本插件只做旁路记录。
 
@@ -40,4 +41,4 @@ harness 自带的服务端自定义插件：把每个技能（skill）的激活�
 
 - `plugins/skill-trail/trail.test.ts`、`store.test.ts` — 纯函数与 TrailStore 状态机（70 例，`bun test` 直跑）。
 - `apps/app/src/insights/data.test.ts` — RPC 载荷收窄（畸形丢弃、缺字段补默认值）。
-- RPC 通路与排行交互无单测，在真实页面人工验收（需重启托管服务装载插件）。
+- RPC 通路与排行交互无单测，在真实页面人工验收（同步后刷新洞察页）。

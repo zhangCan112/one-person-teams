@@ -10,6 +10,9 @@
 //   界面文案要标注（见 GLOSSARY「计量模型」）。
 // 配对：context 钩子把计量按会话挂起（覆盖式），step 事件到达即配对入账；插件重载
 //   丢失挂起计量的步骤不入账（宁缺毋错）。
+// 实例：官方托管服务按工作目录（location）各建一套插件实例、共用同一份 storage——会话只由
+//   所在目录的实例计量，RPC 却可能落在任意一个实例上。取数必须走 storage，读写纪律见
+//   store.ts 头注「多实例」。
 // 纪律：全链 try/catch 降级，采集失败绝不影响会话；探针 SKILL_TRAIL_PROBE 同款——
 //   TOKEN_METER_PROBE=1 写 tmpdir JSONL。
 import { Plugin } from "@opencode/plugin"
@@ -40,12 +43,15 @@ export default Plugin.define({
       get: (key) => ctx.storage?.get?.(key) ?? Promise.resolve(undefined),
       set: (key, value) => ctx.storage?.set?.(key, value) ?? Promise.resolve(),
       remove: (key) => ctx.storage?.remove?.(key) ?? Promise.resolve(),
+      scan: (query) => ctx.storage?.scan?.(query) ?? Promise.resolve(undefined),
       probe,
       now: () => Date.now(),
     }
-    const store = new TokenStore(io)
-    await store.init()
-    void store.prune()
+    // 累计层按 location 分桶（见 store.ts 头注「多实例」）：桶键取本实例所在的目录，带 workspace 时再接上
+    const location = ctx?.location
+    const scope = [str(location?.directory), str(location?.workspaceID)].filter(Boolean).join("#")
+    const store = new TokenStore(io, scope)
+    void store.prune() // 启动清理（fire-and-forget）；窗口按需从 storage 水合，装载前无需整份恢复
     let registration: { readonly dispose: () => Promise<void> } | undefined
 
     // ① 主采集：每次请求发出前量一次分部字符（防御式 ?. ——钩子缺席只少采集面）
@@ -106,11 +112,14 @@ export default Plugin.define({
     }
 
     // ③ RPC 出口：summary 暴露按用途的终身归因（契约见 rpc.ts，两端共用）。
+    //    官方托管服务按工作目录各建一套插件实例、共用 storage，这次调用落在哪个实例上不一定——
+    //    所以取数走 storage（store.summary），不能读本实例内存（2026-12-09 线上实证：读内存的
+    //    实例报不出别的目录的新会话，洞察页会话环时有时无）。
     //    JSON 过一遍再返回：optional 字段在 wire 上本就不存在，免校验面歧义。
     try {
       registration = await ctx?.rpc?.register?.(TokenMeter, {
         summary: async () => {
-          const summary = store.summary()
+          const summary = await store.summary()
           const wire: unknown = JSON.parse(JSON.stringify(summary))
 
           return wire

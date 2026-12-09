@@ -1,17 +1,40 @@
 // token-meter 持久层 —— 会话记录滚动窗 + 累计层落账（skill-trail 的 TrailStore 同款语义的简化版）：
-//   明细层 meter:<sessionID>（滚动窗，按 assistantMessageID 幂等）+ 累计层 meter:totals
-//   （终身计数，永不清算）。增量落账闸：明细持久化成功才释放进累计层，防「明细丢、累计双计」；
-//   事件重放/钩子重入按 messageID 幂等，不双计。IO 注入（storage/now），bun test 直测。
-// 计量配对：context 钩子把一次请求的字符计量按会话挂起（覆盖式），step 结束事件的真值
-//   tokens 到达后配对缩放入账——一步一请求，串行会话天然对齐。
-// storage 边界：set 的 value 只出现明细记录数组、累计计数与会话单索引三种形状，type
-//   alias 过 Json（skill-trail 的 SkillRecord 同款纪律，见 meter.ts）。
-import { applyTotals, diffTotals, scaleMeasure, PURPOSES, type MeterRecord, type MeterSummary, type PurposeTokens, obj, summarizeTotals } from "./meter.ts"
+//   明细层 meter:<sessionID>（滚动窗，按 assistantMessageID 幂等）+ 累计层（终身计数，永不清算）。
+//   增量落账闸：明细持久化成功才释放进累计层，防「明细丢、累计双计」；事件重放/钩子重入按
+//   messageID 幂等，不双计。IO 注入（storage/now），bun test 直测。
+// 多实例（2026-12-09 线上实证，洞察页会话环「消失」的根因）：官方托管服务按工作目录（location）
+//   各建一套插件实例，所有实例共用同一份 storage。会话只由它所在 location 的实例计量，RPC 却可能
+//   由任意一个实例应答。于是：
+//   · 读（summary）一律走 storage：一次前缀扫描取回全部会话窗与全部累计桶，再叠本实例未落盘的。
+//     读内存的旧实现里，应答的实例报不出别的 location 的新会话，会话环时有时无。
+//   · 写按写者分区：每个键只有一个实例写，没有跨实例的竞态。会话窗只有会话所属 location 的实例
+//     写；累计层每个 location 一个桶 meter:scope:<目录>，各写各的，汇总时相加。
+//   · 冷会话（重载/逐出后第一次写）先取回 storage 里的旧窗口再续写，滚动窗不丢历史。
+// storage 边界：set 的 value 只出现明细记录数组与累计计数两种形状，type alias 过 Json
+//   （skill-trail 的 SkillRecord 同款纪律，见 meter.ts）。
+import {
+  applyTotals,
+  diffTotals,
+  PURPOSES,
+  scaleMeasure,
+  type MeterRecord,
+  type MeterSummary,
+  type PurposeTotal,
+  type PurposeTokens,
+  type SessionMeter,
+  obj,
+  str,
+  summarizeTotals,
+  type TotalsMap,
+} from "./meter.ts"
 
+/** 宿主 storage 面：get/set/remove 按键读写，scan 按前缀枚举（{ entries, next? } 分页）。
+ *  scan 的返回值按不可信载荷收窄（动态形状曾偏离 .d.ts，skill-trail 实证）。 */
 export interface TokenStoreIO {
   get(key: string): Promise<unknown>
-  set(key: string, value: MeterRecord[] | Record<string, number> | string[]): Promise<void>
+  set(key: string, value: MeterRecord[] | TotalsMap): Promise<void>
   remove(key: string): Promise<void>
+  scan(query: { prefix: string; limit: number; after?: string }): Promise<unknown>
   probe(entry: Record<string, unknown>): void
   now(): number
 }
@@ -29,8 +52,13 @@ const DEFAULT_LIMITS: TokenStoreLimits = {
 }
 
 const RECORDS_PREFIX = "meter:"
-const TOTALS_KEY = "meter:totals"
-const INDEX_KEY = "meter:index"
+/** 累计层按 location 分桶：桶键 = 前缀 + 实例的 location（目录，带 workspace 时再接 workspace）。 */
+const SCOPE_PREFIX = "meter:scope:"
+/** 旧版的全局累计：按实例内存态整份覆盖，多个实例互覆（实证：一个实例的落盘抹掉另一个记的步数）。只读，不再写。 */
+const LEGACY_TOTALS_KEY = "meter:totals"
+/** 旧版的会话单：按实例内存维护，同样互覆（实证：一个实例的会话单抹掉另一个的）。读已改扫前缀，启动清理时删。 */
+const LEGACY_INDEX_KEY = "meter:index"
+const SCAN_PAGE = 100
 
 function storageKey(sid: string): string {
   return `${RECORDS_PREFIX}${sid}`
@@ -87,6 +115,65 @@ function reviveRecords(v: unknown): MeterRecord[] | undefined {
   return out
 }
 
+/** 累计层读回：数值字段收窄，非正数与畸形值不记（firstAt 是终身计数起点，同样 >0 才算）。 */
+function reviveTotals(v: unknown): TotalsMap {
+  const out: TotalsMap = {}
+
+  for (const [key, n] of Object.entries(obj(v))) {
+    if (typeof n === "number" && Number.isFinite(n) && n > 0) out[key] = n
+  }
+
+  return out
+}
+
+/** 累计桶相加：计数逐键相加，终身起点取最早的。 */
+function addBucket(acc: TotalsMap, bucket: TotalsMap): TotalsMap {
+  const out = applyTotals(acc, bucket)
+
+  if (acc.firstAt !== undefined && bucket.firstAt !== undefined) out.firstAt = Math.min(acc.firstAt, bucket.firstAt)
+
+  return out
+}
+
+/** 两个窗口按 messageID 合并（先出现的留下），接续即时间序，截到窗口上限。 */
+function mergeRecords(first: MeterRecord[], second: MeterRecord[], cap: number): MeterRecord[] {
+  const seen = new Set<string>()
+  const out: MeterRecord[] = []
+
+  for (const r of [...first, ...second]) {
+    if (seen.has(r.messageID)) continue
+
+    seen.add(r.messageID)
+    out.push(r)
+  }
+
+  return out.slice(-cap)
+}
+
+/** 一个窗口的用途构成（零值不列，tokens 降序）。 */
+function purposeTotals(records: MeterRecord[]): PurposeTotal[] {
+  const totals: Record<string, number> = {}
+
+  for (const r of records) {
+    for (const p of PURPOSES) totals[p] = (totals[p] ?? 0) + (r.prompt[p] ?? 0)
+    totals.reasoning = (totals.reasoning ?? 0) + r.reasoning
+    totals.output = (totals.output ?? 0) + r.output
+  }
+
+  return Object.entries(totals)
+    .filter(([, tokens]) => tokens > 0)
+    .map(([key, tokens]) => ({ key, tokens }))
+    .sort((a, b) => b.tokens - a.tokens)
+}
+
+function latest(records: MeterRecord[]): number {
+  let out = 0
+
+  for (const r of records) if (r.ts > out) out = r.ts
+
+  return out
+}
+
 /** 待缩放的计量（context 钩子记下，step 结束事件来真值时消费）。 */
 interface Pending {
   chars: Record<string, number>
@@ -94,62 +181,31 @@ interface Pending {
   model?: string
 }
 
+/** storage 里的一个会话窗口。 */
+export interface TokenWindow {
+  sid: string
+  records: MeterRecord[]
+  latest: number
+}
+
 export class TokenStore {
   readonly #io: TokenStoreIO
+  readonly #scopeKey: string
   readonly #limits: TokenStoreLimits
   #pending = new Map<string, Pending>() // sessionID → 最新一次请求的计量（覆盖式）
-  #bySession = new Map<string, MeterRecord[]>() // 插入序即 LRU 序
-  #totals: Record<string, number> = {}
-  #firstAt?: number
+  #bySession = new Map<string, MeterRecord[]>() // 本实例在写的会话窗口（storage 的写穿缓存；插入序即 LRU 序）
+  #cold = new Set<string>() // 窗口还没并上 storage 旧记录的会话（冷会话第一次写之后、水合之前）
   #persistChain = new Map<string, Promise<void>>()
-  #flushing = false
-  #flushPending = false
-  #persistedIndex = ""
-  #ledger = createLedger()
+  #held = new Map<string, TotalsMap>() // 落账闸：扣住等明细持久化成功的会话增量
+  #unflushed: TotalsMap[] = [] // 明细已 durable、还没叠进本 location 累计桶的增量
+  #flushChain: Promise<void> = Promise.resolve()
+  #firstAt?: number // 本实例记到的最早一步（累计桶还没有起点时补上）
 
-  constructor(io: TokenStoreIO, limits?: Partial<TokenStoreLimits>) {
+  /** scope 是本实例的 location（目录）：决定它写哪个累计桶。 */
+  constructor(io: TokenStoreIO, scope: string, limits?: Partial<TokenStoreLimits>) {
     this.#io = io
+    this.#scopeKey = SCOPE_PREFIX + scope
     this.#limits = { ...DEFAULT_LIMITS, ...limits }
-  }
-
-  /** 恢复：累计层 + 按会话明细窗（索引键给出窗口会话单，逐个读回明细）。
-   *  此前只恢复累计层——重启/热装载后 sessions[] 一直为空、会话环全部消失
-   *  （2026-12-09 线上实证），明细在持久层里却不读回。任一段失败静默跳过
-   *  （明细层只少不少，后续 commit 会重建），不挡插件装载。 */
-  async init(): Promise<void> {
-    try {
-      const raw = obj(await this.#io.get(TOTALS_KEY))
-      const restored: Record<string, number> = {}
-
-      for (const [key, v] of Object.entries(raw)) {
-        if (key === "firstAt") continue
-
-        const n = typeof v === "number" && Number.isFinite(v) ? v : 0
-
-        if (n !== 0) restored[key] = n
-      }
-
-      this.#totals = restored
-      this.#firstAt = typeof raw.firstAt === "number" && raw.firstAt > 0 ? raw.firstAt : undefined
-    } catch {
-      // 恢复失败静默
-    }
-
-    try {
-      const index = await this.#io.get(INDEX_KEY)
-
-      if (!Array.isArray(index)) return
-
-      for (const raw of index) {
-        if (typeof raw !== "string" || !raw || this.#bySession.has(raw)) continue
-
-        const records = reviveRecords(await this.#io.get(storageKey(raw)))
-
-        if (records && records.length > 0) this.#bySession.set(raw, records)
-      }
-    } catch {
-      // 恢复失败静默
-    }
   }
 
   /** 记下这次请求的计量（覆盖式：同会话的新请求顶掉旧的）。 */
@@ -185,58 +241,127 @@ export class TokenStore {
     return this.#pending.size
   }
 
-  /** 累计层聚合（RPC summary）：终身用途 + 各会话构成（会话环按 sessionID 取用）。 */
-  summary(): MeterSummary {
-    const steps = Math.round(this.#totals.steps ?? 0)
+  /** 聚合（RPC summary）：storage 里全部 location 的会话窗与累计桶，叠本实例未落盘的部分。
+   *  任何一个实例应答都报得出全部会话——读内存的旧实现在这里报不出别的 location 的新会话，
+   *  会话环时有时无（2026-12-09 线上实证）。扫描不可用/失败时只剩本实例内存里的部分。 */
+  async summary(): Promise<MeterSummary> {
+    const { totals: stored, windows } = await this.scan()
+    const totals = this.#unflushed.reduce((acc, delta) => applyTotals(acc, delta), stored)
+    const sessions: SessionMeter[] = windows.map(({ sid, records }) => ({ sessionID: sid, purposes: purposeTotals(records) }))
 
-    return summarizeTotals(this.#totals, steps, this.#firstAt, this.#io.now(), this.sessionMeters())
+    if (totals.firstAt === undefined && this.#firstAt !== undefined) totals.firstAt = this.#firstAt
+
+    return summarizeTotals(totals, Math.round(totals.steps ?? 0), totals.firstAt, this.#io.now(), sessions)
   }
 
-  /** 明细层 → 单会话用途构成（零值不列，tokens 降序）。 */
-  sessionMeters(): Array<{ sessionID: string; purposes: Array<{ key: string; tokens: number }> }> {
-    const out: Array<{ sessionID: string; purposes: Array<{ key: string; tokens: number }> }> = []
+  /** 扫 storage：一次前缀扫描取回累计层（各 location 的累计桶 + 旧版全局桶）与全部会话窗口。
+   *  窗口最近活动在前，并叠上本实例内存里的：热会话的内存是 storage 的超集（还没落盘的新记录
+   *  也在），冷会话取两边的并集。 */
+  async scan(): Promise<{ totals: TotalsMap; windows: TokenWindow[] }> {
+    const stored = new Map<string, MeterRecord[]>()
+    const cap = this.#limits.recordsPerSession
+    let totals: TotalsMap = {}
 
-    for (const [sid, records] of this.#bySession) {
-      const totals: Record<string, number> = {}
+    try {
+      let after: string | undefined
 
-      for (const r of records) {
-        for (const p of PURPOSES) totals[p] = (totals[p] ?? 0) + (r.prompt[p] ?? 0)
-        totals.reasoning = (totals.reasoning ?? 0) + r.reasoning
-        totals.output = (totals.output ?? 0) + r.output
+      while (true) {
+        const page = obj(await this.#io.scan({ prefix: RECORDS_PREFIX, limit: SCAN_PAGE, after }))
+        const entries = page.entries
+
+        if (!Array.isArray(entries) || entries.length === 0) break
+
+        for (const raw of entries) {
+          const entry = obj(raw)
+          const key = str(entry.key)
+
+          // 累计桶：旧版的全局桶 + 各 location 的桶
+          if (key === LEGACY_TOTALS_KEY || key.startsWith(SCOPE_PREFIX)) {
+            totals = addBucket(totals, reviveTotals(entry.value))
+            continue
+          }
+
+          const sid = key.slice(RECORDS_PREFIX.length)
+
+          // 旧版会话单不是会话键
+          if (!key.startsWith(RECORDS_PREFIX) || !sid || key === LEGACY_INDEX_KEY) continue
+
+          const records = reviveRecords(entry.value)
+
+          if (records && records.length > 0) stored.set(sid, records)
+        }
+
+        const next = str(page.next)
+
+        // 没有下一页，或游标不动（宿主形状漂移）就停：绝不当成还有下一页
+        if (!next || next === after) break
+        after = next
       }
-
-      const purposes = Object.entries(totals)
-        .filter(([, tokens]) => tokens > 0)
-        .map(([key, tokens]) => ({ key, tokens }))
-        .sort((a, b) => b.tokens - a.tokens)
-
-      if (purposes.length > 0) out.push({ sessionID: sid, purposes })
+    } catch {
+      // 扫描失败静默：已扫到的照用，其余只剩内存里的
     }
 
-    return out
+    const windows = new Map<string, MeterRecord[]>()
+
+    for (const [sid, records] of stored) windows.set(sid, records)
+    for (const [sid, records] of this.#bySession) windows.set(sid, mergeRecords(windows.get(sid) ?? [], records, cap))
+
+    return {
+      totals,
+      windows: [...windows]
+        .map(([sid, records]) => ({ sid, records, latest: latest(records) }))
+        .sort((a, b) => b.latest - a.latest),
+    }
   }
 
   /** 入账：messageID 幂等 → 明细截尾 + LRU → 差分扣留 → 串行落盘，成功才落账。 */
   commit(sessionID: string, record: MeterRecord): void {
-    const records = this.#bySession.get(sessionID) ?? []
+    const records = this.#bySession.get(sessionID)
 
-    if (records.some((r) => r.messageID === record.messageID)) return // 幂等：事件重放不双计
+    if (records?.some((r) => r.messageID === record.messageID)) return // 幂等：事件重放不双计
 
     // 明细层是滚动窗口，累计层是终身计数——窗口截尾不减累计（明细丢、累计不丢）。
     // 落账闸：delta 先扣留，明细持久化成功才释放——明细写失败时计数随内存消失，
-    // 事件重放重新入账，两侧不分叉（skill-trail 的 createDeltaLedger 语义）。
-    const delta = diffTotals(record)
-    const settle = this.#ledger.hold(sessionID, delta)
+    // 同会话下一次落盘成功时一并释放，两侧不分叉（skill-trail 的 createDeltaLedger 语义）。
+    const settle = this.#hold(sessionID, diffTotals(record))
 
-    this.#touch(sessionID, [...records, record].slice(-this.#limits.recordsPerSession))
+    // 冷会话（本实例第一次写它）：窗口先只放新记录，落盘前由落盘任务并上 storage 里的旧记录
+    if (!records) this.#cold.add(sessionID)
+    this.#touch(sessionID, [...(records ?? []), record])
     this.#firstAt = this.#firstAt ?? record.ts
-    this.#queuePersist(sessionID, settle)
+    this.#queuePersist(sessionID, record, settle)
     void this.#probeFirst(sessionID)
+  }
+
+  /** 启动清理：删旧版留下的会话单；明细层会话数超限时整删最旧（storage 与内存同删）。
+   *  多个实例启动时各跑一遍，删的是同一批键，重复删无害。 */
+  async prune(): Promise<void> {
+    try {
+      await this.#io.remove(LEGACY_INDEX_KEY)
+    } catch {
+      // 删除失败跳过（下次启动再试）
+    }
+
+    try {
+      const { windows } = await this.scan()
+
+      for (const { sid } of windows.slice(this.#limits.sessionsInStorage)) {
+        try {
+          await this.#io.remove(storageKey(sid))
+          this.#bySession.delete(sid)
+          this.#cold.delete(sid)
+        } catch {
+          // 删除失败跳过
+        }
+      }
+    } catch {
+      // 清理失败静默
+    }
   }
 
   #touch(sid: string, records: MeterRecord[]): void {
     this.#bySession.delete(sid)
-    this.#bySession.set(sid, records)
+    this.#bySession.set(sid, records.slice(-this.#limits.recordsPerSession))
 
     while (this.#bySession.size > this.#limits.sessionsInMemory) {
       const oldest = this.#bySession.keys().next().value
@@ -244,19 +369,59 @@ export class TokenStore {
       if (oldest === undefined || oldest === sid) break
 
       this.#bySession.delete(oldest)
+      this.#cold.delete(oldest)
     }
   }
 
-  /** 串行化落盘；成功即释放落账闸。索引随明细一起收敛（失败不挡落账）。 */
-  #queuePersist(sid: string, settle: () => Record<string, number> | undefined): void {
+  /** 落账闸：扣住这条记录的增量，返回「明细持久化成功后取出」的凭证。同会话的增量累在一起，
+   *  而每次落盘写的都是内存里的最新窗口（已含它们全部），所以一次成功就全部释放。 */
+  #hold(sid: string, delta: TotalsMap): () => TotalsMap | undefined {
+    this.#held.set(sid, applyTotals(this.#held.get(sid) ?? {}, delta))
+
+    return () => {
+      const held = this.#held.get(sid)
+      this.#held.delete(sid)
+
+      return held
+    }
+  }
+
+  /** 从闸里扣掉一条增量（这条记录其实已经在窗口里，不该再计数）；扣空的会话整条出闸。 */
+  #drop(sid: string, delta: TotalsMap): void {
+    const held = this.#held.get(sid)
+
+    if (!held) return
+
+    for (const [key, v] of Object.entries(delta)) {
+      const left = (held[key] ?? 0) - v
+
+      if (left > 0) held[key] = left
+      else delete held[key]
+    }
+
+    if (Object.keys(held).length === 0) this.#held.delete(sid)
+  }
+
+  /** 按会话串行落盘；成功即释放落账闸。 */
+  #queuePersist(sid: string, record: MeterRecord, settle: () => TotalsMap | undefined): void {
     const prev = this.#persistChain.get(sid) ?? Promise.resolve()
     const next = prev.then(async () => {
       try {
+        // 冷会话先取回 storage 里的窗口再续写：重载/逐出后窗口接着旧记录，不从头截断
+        if (!this.#bySession.has(sid) || this.#cold.has(sid)) {
+          const stored = reviveRecords(await this.#io.get(storageKey(sid))) ?? []
+
+          this.#touch(sid, mergeRecords(stored, this.#bySession.get(sid) ?? [], this.#limits.recordsPerSession))
+          this.#cold.delete(sid)
+
+          // 已经在窗口里（重载前的旧实例记过同一步）：窗口只留一份，增量也扣掉
+          if (stored.some((r) => r.messageID === record.messageID)) this.#drop(sid, diffTotals(record))
+        }
+
         await this.#io.set(storageKey(sid), this.#bySession.get(sid) ?? [])
-        await this.#persistIndex()
         this.#release(settle())
       } catch {
-        // 存储失败静默：扣留的增量随内存消失，事件重放会重新入账
+        // 存储失败静默：扣留的增量留在闸里，同会话下一次落盘成功时一并释放
       }
     })
     this.#persistChain.set(sid, next)
@@ -266,80 +431,34 @@ export class TokenStore {
     })
   }
 
-  /** 会话单（LRU 序）落盘：内容没变就不写；失败静默，下次 commit 重写。 */
-  async #persistIndex(): Promise<void> {
-    const ids = [...this.#bySession.keys()]
-    const json = JSON.stringify(ids)
-
-    if (json === this.#persistedIndex) return
-
-    try {
-      await this.#io.set(INDEX_KEY, ids)
-      this.#persistedIndex = json
-    } catch {
-      // 索引写失败静默：明细键仍在，下次 commit 重写
-    }
-  }
-
-  #release(delta: Record<string, number> | undefined): void {
+  /** 明细已 durable：增量转入待落账队列，叠进本 location 的累计桶。 */
+  #release(delta: TotalsMap | undefined): void {
     if (!delta) return
 
-    this.#totals = applyTotals(this.#totals, delta)
-    this.#firstAt = this.#firstAt ?? this.#io.now()
-
-    void this.#flushTotals()
+    this.#unflushed.push(delta)
+    this.#queueTotalsFlush()
   }
 
-  /** 累计层写回：写进行中再触发只做标记，当前写完补一轮，磁盘最终收敛到内存
-   *  （否则最后一次增量会一直留在内存里，重启恢复就丢账）；失败留内存态。 */
-  async #flushTotals(): Promise<void> {
-    if (this.#flushing) {
-      this.#flushPending = true
-      return
-    }
+  /** 累计桶落账（串行）：读自己这个桶的最新态 → 只叠本实例的增量 → 写回 → 成功才出队。
+   *  桶按 location 分，别的实例写别的桶，这里没有跨实例的竞态；仍读-改-写而不拿内存态整份
+   *  覆盖，是防同一 location 并存两个实例（重载交接）时互相抹掉。读失败整批留队、下次落账
+   *  再试，不盲写覆盖。 */
+  #queueTotalsFlush(): void {
+    this.#flushChain = this.#flushChain.catch(() => {}).then(async () => {
+      try {
+        while (this.#unflushed.length > 0) {
+          const len = this.#unflushed.length
+          const folded = this.#unflushed.slice(0, len).reduce((acc, delta) => applyTotals(acc, delta), {} as TotalsMap)
+          const next = applyTotals(reviveTotals(await this.#io.get(this.#scopeKey)), folded)
 
-    this.#flushing = true
-
-    try {
-      while (true) {
-        this.#flushPending = false
-        const payload: Record<string, number> = { ...this.#totals }
-
-        if (this.#firstAt !== undefined) payload.firstAt = this.#firstAt
-
-        await this.#io.set(TOTALS_KEY, payload)
-
-        if (!this.#flushPending) break
-      }
-    } catch {
-      // 写失败静默
-    } finally {
-      this.#flushing = false
-    }
-  }
-
-  /** 启动清理：内存会话数超限时整删最旧（明细与 storage 同键）。 */
-  async prune(): Promise<void> {
-    try {
-      const entries = [...this.#bySession.entries()]
-
-      if (entries.length <= this.#limits.sessionsInStorage) return
-
-      entries.sort((a, b) => latest(b[1]) - latest(a[1]))
-
-      for (const [sid] of entries.slice(this.#limits.sessionsInStorage)) {
-        try {
-          await this.#io.remove(storageKey(sid))
-          this.#bySession.delete(sid)
-        } catch {
-          // 删除失败跳过
+          if (this.#firstAt !== undefined && !(next.firstAt! > 0)) next.firstAt = this.#firstAt
+          await this.#io.set(this.#scopeKey, next)
+          this.#unflushed.splice(0, len) // 成功才出队；写期间新入队的下一轮再叠
         }
+      } catch {
+        this.#safeProbe({ hook: "totals.flush.failed", pending: this.#unflushed.length })
       }
-
-      await this.#persistIndex()
-    } catch {
-      // 清理失败静默
-    }
+    })
   }
 
   async #probeFirst(sid: string): Promise<void> {
@@ -349,40 +468,13 @@ export class TokenStore {
       // 探针失败静默
     }
   }
-}
 
-function latest(records: MeterRecord[]): number {
-  let out = 0
-
-  for (const r of records) if (r.ts > out) out = r.ts
-
-  return out
-}
-
-/** 落账闸：扣留会话增量，明细持久化成功后全量释放（skill-trail 的 createDeltaLedger 语义）。 */
-function createLedger(): {
-  hold(sid: string, delta: Record<string, number>): () => Record<string, number> | undefined
-  held(): number
-} {
-  const bySid = new Map<string, Record<string, number>>()
-
-  return {
-    hold(sid, delta) {
-      const prev = bySid.get(sid) ?? {}
-      const merged: Record<string, number> = { ...prev }
-
-      for (const [key, v] of Object.entries(delta)) merged[key] = (merged[key] ?? 0) + (v ?? 0)
-
-      bySid.set(sid, merged)
-
-      return () => {
-        const d = bySid.get(sid)
-        bySid.delete(sid)
-
-        return d
-      }
-    },
-    held: () => bySid.size,
+  #safeProbe(entry: Record<string, unknown>): void {
+    try {
+      this.#io.probe(entry)
+    } catch {
+      // 探针失败静默
+    }
   }
 }
 
