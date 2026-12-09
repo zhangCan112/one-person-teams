@@ -1,5 +1,6 @@
 import { createSignal, onCleanup, Show, type JSX } from "solid-js"
-import { usePlugin } from "@opencode/plugin/gui"
+import { Icon } from "@opt-harness/ui/icon"
+import { usePlugin, type IconName } from "@opencode/plugin/gui"
 import type definition from "./index"
 import type { RowSection } from "./machine"
 import { stepKind, stepTitle, type Row } from "./rows"
@@ -29,24 +30,26 @@ const EVENT_PREFIX: Record<EventLabel, string> = {
   idle: "row.kind.idle",
 }
 
-/** 一行的种类标签：文案键加配色类；摘要行没有标签。 */
-function kindTagOf(row: Row): { key: string; kind: string } | undefined {
+/** 一行的种类标签：文案键、配色类和窄表里代替文字的图标名；摘要行没有标签。 */
+function kindTagOf(row: Row): { key: string; kind: string; icon: IconName } | undefined {
   switch (row.kind) {
     case "turn":
-      return { key: "kind.user", kind: "trj-kind-user" }
+      return { key: "kind.user", kind: "trj-kind-user", icon: "comment" }
     // 写了字、思考过的是「助手」，只调了工具的是「工具」（`stepKind`），一眼分得开思考步和调用步。
     case "step":
-      return stepKind(row) === "tool" ? { key: "kind.tool", kind: "trj-kind-tool" } : { key: "kind.assistant", kind: "trj-kind-assistant" }
+      return stepKind(row) === "tool"
+        ? { key: "kind.tool", kind: "trj-kind-tool", icon: "terminal" }
+        : { key: "kind.assistant", kind: "trj-kind-assistant", icon: "brain" }
     case "tool":
-      return { key: "kind.tool", kind: "trj-kind-tool" }
+      return { key: "kind.tool", kind: "trj-kind-tool", icon: "terminal" }
     case "context":
-      return { key: "kind.context", kind: "trj-kind-context" }
+      return { key: "kind.context", kind: "trj-kind-context", icon: "info" }
     case "system":
-      return { key: "kind.system", kind: "trj-kind-neutral" }
+      return { key: "kind.system", kind: "trj-kind-neutral", icon: "settings-gear" }
     case "event":
       return row.label === "compaction"
-        ? { key: "kind.compacted", kind: "trj-kind-neutral" }
-        : { key: "kind.event", kind: "trj-kind-neutral" }
+        ? { key: "kind.compacted", kind: "trj-kind-neutral", icon: "archive" }
+        : { key: "kind.event", kind: "trj-kind-neutral", icon: "clock" }
     case "summary":
       return undefined
   }
@@ -281,7 +284,14 @@ export function LedgerRow(props: {
           </span>
         </Show>
         <Show when={tag()} keyed>
-          {(tag) => <span class={`trj-kind ${tag.kind}`}>{ctx.t(tag.key)}</span>}
+          {(tag) => (
+            <span class={`trj-kind ${tag.kind}`}>
+              <span class="trj-kind-icon" aria-hidden="true">
+                <Icon name={tag.icon} />
+              </span>
+              <span class="trj-kind-label">{ctx.t(tag.key)}</span>
+            </span>
+          )}
         </Show>
       </div>
       <div class="trj-content">{content()}</div>

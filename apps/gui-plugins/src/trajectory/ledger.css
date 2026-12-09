@@ -243,9 +243,9 @@
 /* --- 种类标签 --- */
 
 .trj-kind {
-  display: inline-flex;
+  display: inline-grid;
+  place-items: center;
   flex: none;
-  align-items: center;
   box-sizing: border-box;
   height: 19px;
   padding: 0 5px;
@@ -256,6 +256,23 @@
   letter-spacing: 0.035em;
   white-space: nowrap;
   user-select: none;
+}
+
+/* 文字和图标叠在同一格里：宽的时候写字，窄表（≤620px）只留图标。 */
+.trj-kind-label,
+.trj-kind-icon {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  opacity: 1;
+}
+
+.trj-kind-icon {
+  max-width: 0;
+  opacity: 0;
+  color: inherit;
+  font-size: 13px;
 }
 
 .trj-kind-user {
@@ -387,6 +404,21 @@
 
   .trj-turn-label-compact {
     max-width: 64px;
+    opacity: 1;
+  }
+
+  .trj-kind {
+    width: 19px;
+    padding: 0;
+  }
+
+  .trj-kind-label {
+    max-width: 0;
+    opacity: 0;
+  }
+
+  .trj-kind-icon {
+    max-width: 13px;
     opacity: 1;
   }
 }
