@@ -49,6 +49,7 @@ import { usePlatform } from "@/runtime/platform/platform"
 import { useServer } from "@/runtime/server/current"
 import { reviewGlyphFill, SessionReviewToggle } from "./header/session-header-actions"
 import { createTimelineCache } from "./timeline/cache"
+import { SessionMessageNav } from "./session-message-nav"
 import { createPanelMotion, holdLandingWidth, panelOpacity, setPanelResizing } from "@/shell/panel-motion"
 
 export function SessionScreenView(props: { session: SessionModel }) {
@@ -527,6 +528,15 @@ function SessionScreenContent(props: {
             </Show>
             <Show when={windowDragEnabled(platform)}>
               <SessionHeaderDrag pane={chat} gap={headerGap()} />
+            </Show>
+
+            {/* The turn rail: one tick per prompt beside the transcript, jumping to the turn on click. */}
+            <Show when={isDesktop() && messagesReady() && !!session.identity.params.id}>
+              <SessionMessageNav
+                messages={session.history.visibleUserMessages}
+                scroller={timeline.scroller}
+                onSelect={(message) => timeline.actions.revealMessage(message.id)}
+              />
             </Show>
 
             {/* Hidden rather than unmounted: removing it makes the transcript frame the last child, and structural

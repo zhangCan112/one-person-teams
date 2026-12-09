@@ -13,6 +13,9 @@
 
   &[data-size="compact"] {
     width: 24px;
+    max-height: 100%;
+    overflow-y: auto;
+    scrollbar-width: none;
   }
 }
 

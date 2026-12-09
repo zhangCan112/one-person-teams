@@ -61,7 +61,9 @@ export function MessageNav(
                 </Match>
                 <Match when={local.size === "normal"}>
                   <button data-slot="message-nav-message-button" onClick={handleClick} onKeyDown={handleKeyPress}>
-                    <MessageDiffBars changes={local.getChanges?.(message) ?? []} />
+                    <Show when={local.getChanges}>
+                      <MessageDiffBars changes={local.getChanges?.(message) ?? []} />
+                    </Show>
                     <div
                       data-slot="message-nav-title-preview"
                       data-active={message.id === local.current?.id || undefined}
