@@ -15,7 +15,8 @@ import { MIN_GENERATION_MS, summarizeUsage, usageRows, type StepUsage } from "./
 import type { RowSection } from "./machine"
 
 type StepRow = Extract<Row, { kind: "step" }>
-type ToolRow = Extract<Row, { kind: "tool" }>
+/** 工具行和子调用行：字段相同，子调用行多带它所在的子会话。 */
+type ToolRow = Extract<Row, { kind: "tool" | "subtool" }>
 type TurnRow = Extract<Row, { kind: "turn" }>
 type ContextRow = Extract<Row, { kind: "context" }>
 type SystemRow = Extract<Row, { kind: "system" }>
@@ -62,7 +63,7 @@ function selectionOf(row: Row | undefined, view: InspectorProps["view"]): Select
   if (view === "request") return row.kind === "step" ? { kind: "request", row } : undefined
   if (row.kind === "turn" || row.kind === "step" || row.kind === "context") return { kind: "message", row }
   if (row.kind === "system") return { kind: "system", row }
-  if (row.kind === "tool") return { kind: "tool", row }
+  if (row.kind === "tool" || row.kind === "subtool") return { kind: "tool", row }
   return row.kind === "event" ? (row.label === "compaction" ? { kind: "compaction", row } : { kind: "event", row }) : undefined
 }
 
@@ -91,6 +92,11 @@ const KIND_CONTEXT = {
   color: "color-mix(in srgb, var(--icon-success-active) 68%, var(--text-base))",
   background: "color-mix(in srgb, var(--icon-success-active) 14%, transparent)",
 } as const
+/** 子调用：同一种警示色往弱文字色里掺，和账本里更淡的琥珀一致。 */
+const KIND_SUBCALL = {
+  color: "color-mix(in srgb, var(--icon-warning-active) 62%, var(--text-weak))",
+  background: "color-mix(in srgb, var(--icon-warning-active) 9%, transparent)",
+} as const
 const KIND_NEUTRAL = { color: "var(--text-base)", background: "var(--background-weak)" } as const
 
 /** 行的种类标签：文案和颜色都按行的种类来，和账本里的完全一样。 */
@@ -103,6 +109,8 @@ function kindOf(row: Row): { labelKey: string; color: string; background: string
       return stepKind(row) === "tool" ? { labelKey: "kind.tool", ...KIND_TOOL } : { labelKey: "kind.assistant", ...KIND_ASSISTANT }
     case "tool":
       return { labelKey: "kind.tool", ...KIND_TOOL }
+    case "subtool":
+      return { labelKey: "kind.subtool", ...KIND_SUBCALL }
     case "context":
       return { labelKey: "kind.context", ...KIND_CONTEXT }
     case "system":
@@ -263,7 +271,7 @@ function stepRowOf(row: Row | undefined): StepRow | undefined {
   return row?.kind === "step" ? row : undefined
 }
 function toolRowOf(row: Row | undefined): ToolRow | undefined {
-  return row?.kind === "tool" ? row : undefined
+  return row?.kind === "tool" || row?.kind === "subtool" ? row : undefined
 }
 function contextRowOf(row: Row | undefined): ContextRow | undefined {
   return row?.kind === "context" ? row : undefined
@@ -1374,10 +1382,11 @@ function SelectedInspector(props: InspectorProps & { readonly selectionKey: stri
     return value ? tabList(value) : []
   })
   const message = createMemo<SessionMessageInfo | undefined>(() => {
-    const id = props.session().id
     const row = props.row
-    if (!id || !row || !("messageID" in row)) return undefined
-    return data().session.message.get(id, row.messageID)
+    if (!row || !("messageID" in row)) return undefined
+    // 子调用行的消息在它的子会话里，不在当前会话里。
+    const sessionID = "sessionID" in row ? row.sessionID : props.session().id
+    return sessionID ? data().session.message.get(sessionID, row.messageID) : undefined
   })
   const openTab = (id: TabID) => setActive(id)
 

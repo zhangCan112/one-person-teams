@@ -290,6 +290,12 @@
   background: var(--trj-orange-bg);
 }
 
+/* 子调用：同一种琥珀，往次要文字色里掺六成（DSH 的 `subtoolAmber`），一眼看得出是下一层。 */
+.trj-kind-subtool {
+  color: color-mix(in srgb, var(--trj-orange) 62%, var(--text-weak));
+  background: color-mix(in srgb, var(--trj-orange-bg) 58%, var(--background-base));
+}
+
 .trj-kind-context {
   color: var(--trj-green);
   background: var(--trj-green-bg);
@@ -312,6 +318,11 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 子调用行缩进挂在它的调用下面（DSH 是 26px）。 */
+.trj-row-subtool .trj-content {
+  padding-left: 26px;
 }
 
 /* 正文后面的弱文字标注（轮次的技能和附件、上下文的内容）。 */

@@ -42,6 +42,9 @@ function kindTagOf(row: Row): { key: string; kind: string; icon: IconName } | un
         : { key: "kind.assistant", kind: "trj-kind-assistant", icon: "brain" }
     case "tool":
       return { key: "kind.tool", kind: "trj-kind-tool", icon: "terminal" }
+    // 子会话的工具调用：同一把扳手，更淡的琥珀（DSH 的 `subtoolAmber`）。
+    case "subtool":
+      return { key: "kind.subtool", kind: "trj-kind-subtool", icon: "terminal" }
     case "context":
       return { key: "kind.context", kind: "trj-kind-context", icon: "info" }
     case "system":
@@ -75,6 +78,8 @@ export function LedgerRow(props: {
   onRequest: (row: Row) => void
   onToggleTurn: (turnID: string) => void
   onToggleCalls: (stepID: string) => void
+  /** 翻一次调用的子调用（`callID` 是那次调用行的 id）。 */
+  onToggleSubcalls: (callID: string) => void
   /** 一轮里的记录数：双击折一轮之前，先看这一轮是不是不止一条。 */
   recordsInTurn: (turnID: string) => number
 }): JSX.Element {
@@ -112,7 +117,7 @@ export function LedgerRow(props: {
   /** 行里的正文。工具行是两栏「名字 参数 → 结果」，其余单行省略。 */
   const content = (): JSX.Element => {
     const row = props.row
-    if (row.kind === "tool") {
+    if (row.kind === "tool" || row.kind === "subtool") {
       const result = row.error ?? row.result
       return (
         <span class="trj-tool">
@@ -173,7 +178,11 @@ export function LedgerRow(props: {
     }
     if (row.kind === "summary") {
       const label =
-        row.of === "turn" ? ctx.plural("summary.steps", row.steps) : ctx.plural("summary.toolCalls", row.toolNames.length)
+        row.of === "turn"
+          ? ctx.plural("summary.steps", row.steps)
+          : row.of === "subcalls"
+            ? ctx.plural("summary.subcalls", row.toolNames.length)
+            : ctx.plural("summary.toolCalls", row.toolNames.length)
       const names = row.of === "calls" ? row.toolNames.slice(0, 4).join(", ") : ""
       return (
         <span class="trj-summary">
@@ -200,7 +209,9 @@ export function LedgerRow(props: {
   const onClick = () => {
     const row = props.row
     if (row.kind === "summary") {
+      // 子调用的摘要行展开那次调用下面的子调用；其余展开折掉的内容。
       if (row.of === "turn") props.onToggleTurn(row.target)
+      else if (row.of === "subcalls") props.onToggleSubcalls(row.target)
       else props.onToggleCalls(row.target)
       return
     }
@@ -248,6 +259,7 @@ export function LedgerRow(props: {
       class="trj-row"
       classList={{
         "trj-row-summary": props.row.kind === "summary",
+        "trj-row-subtool": props.row.kind === "subtool",
       }}
       aria-selected={props.selected}
       onClick={onClick}

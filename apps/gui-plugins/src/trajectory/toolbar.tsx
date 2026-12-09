@@ -36,6 +36,10 @@ export function Toolbar(props: {
   onToggleTurns: () => void
   /** 折起或展开所有调用。 */
   onToggleCalls: () => void
+  /** 子调用是不是都折着。 */
+  subcallsFolded: boolean
+  /** 折起或展开所有子调用。 */
+  onToggleSubcalls: () => void
   /** 现在的搜索状态；收起时输入框显示空。 */
   search: SearchState
   /** 把输入框的键盘和输入事件交给搜索状态机。 */
@@ -105,6 +109,19 @@ export function Toolbar(props: {
               {props.callsFolded ? "⊞" : "⊟"}
             </span>
             {ctx.t("toolbar.calls")}
+          </button>
+          <button
+            type="button"
+            class={`inline-flex h-[20px] flex-none items-center gap-1 rounded-[2px] border-0 bg-transparent px-[5px] text-12-regular text-[var(--text-weak)] cursor-pointer ${CONTROL_STATES}`}
+            aria-label={props.subcallsFolded ? ctx.t("toolbar.expandSubcalls") : ctx.t("toolbar.collapseSubcalls")}
+            aria-pressed={props.subcallsFolded}
+            title={props.subcallsFolded ? ctx.t("toolbar.expandSubcalls") : ctx.t("toolbar.collapseSubcalls")}
+            onClick={() => props.onToggleSubcalls()}
+          >
+            <span aria-hidden="true" class={FOLD_ICON_CLASS}>
+              {props.subcallsFolded ? "⊞" : "⊟"}
+            </span>
+            {ctx.t("toolbar.subcalls")}
           </button>
         </div>
         <div

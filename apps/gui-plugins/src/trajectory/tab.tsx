@@ -30,7 +30,7 @@ import {
 } from "./machine"
 import { promptLoad, promptRevision } from "./prompt"
 import type { FocusRange, Viewport } from "./viewport"
-import { buildRows, type Row } from "./rows"
+import { buildRows, buildSubcalls, subcallTargets, withSubcalls, type Row } from "./rows"
 import {
   createSearchState,
   findMatches,
@@ -87,6 +87,7 @@ export default function TrajectoryTab(props: {
   const session = () => props.session
   const data = () => props.session.server.data
   const sessionID = () => props.session.id
+  const key = () => props.session.key
 
   // 这块面板自己有多宽，决定表和检查器能不能并排。
   const [root, setRoot] = createSignal<HTMLDivElement>()
@@ -97,7 +98,39 @@ export default function TrajectoryTab(props: {
   const inspectorWidth = () => clampInspectorWidth(dragging() ?? props.inspector.value.width, containerWidth())
 
   // 会话消息是一个原地追加的数组：先存进 memo 再读，memo 一直是同一个引用，下游不会跟着变。
-  const rows = createMemo(() => buildRows(loadedMessages(props.session)))
+  const base = createMemo(() => buildRows(loadedMessages(props.session)))
+
+  // 子会话：先把这个会话的子会话清单读进来（`session.sync` 的 `children`），再把配上的子会话的消息各读一页。
+  // 读过之后子会话的事件照常跟进，正在跑的子会话也是实时的。读失败只记日志：表照常显示，只是没有子调用行。
+  createKeyed(
+    () => key(),
+    () => {
+      const id = sessionID()
+      if (!id) return
+      void data()
+        .session.sync(id, { children: true })
+        .catch((error: unknown) => console.error("[trajectory] session.sync", error))
+    },
+  )
+  const children = createMemo(() => {
+    const id = sessionID()
+    return id ? data().session.list().filter((session) => session.parentID === id) : []
+  })
+  /** 配上了调用行的子会话，按 id 排：清单变了才再读。 */
+  const childIDs = createMemo(() => [...subcallTargets(base(), sessionID() ?? "", children()).keys()].sort())
+  createKeyed(
+    () => childIDs().join("\n"),
+    (joined) => {
+      void Promise.all(joined.split("\n").map((id) => data().session.message.sync(id))).catch((error: unknown) =>
+        console.error("[trajectory] message.sync", error),
+      )
+    },
+  )
+  const subtools = createMemo(() =>
+    buildSubcalls(base(), sessionID() ?? "", children(), (childID) => data().session.message.list(childID)),
+  )
+  /** 表里的全部行：父会话的行，加上插在对应调用行后面的子调用行。 */
+  const rows = createMemo(() => withSubcalls(base(), subtools()))
   // 上次离开这个会话时留在哪、折叠成什么样；第一次打开为空。
   const remembered = props.scrollPositions.get(props.session.key)
 
@@ -169,6 +202,10 @@ export default function TrajectoryTab(props: {
   }
   /** 一步的工具调用现在列不列出来：跟着整体开关，被单独翻过的步骤相反。 */
   const callsShown = (step: string) => (view.fold.calls === "open") !== view.fold.callExceptions.includes(step)
+  /** 一次调用的子调用现在列不列出来：跟着整体开关，被单独翻过的调用相反。 */
+  const subcallsShown = (call: string) => (view.fold.subcalls === "open") !== view.fold.subcallExceptions.includes(call)
+  /** 一条调用行所在的步骤行：`tool/<消息>/<片段>` 属于 `step/<消息>`。 */
+  const stepOfCall = (call: string) => `step/${call.slice("tool/".length, call.lastIndexOf("/"))}`
   const visible = createMemo(() => visibleRows(rows(), view.fold))
   const turnIDs = createMemo(() => rows().filter((row) => row.kind === "turn").map((row) => row.id))
 
@@ -200,8 +237,12 @@ export default function TrajectoryTab(props: {
     }
     const current = view.fold
     if (turn && (current.turns === "open") === current.turnExceptions.includes(turn)) fold({ kind: "turn", id: turn })
-    if (rowID.startsWith("tool/") && !callsShown(`step/${rowID.slice("tool/".length, rowID.lastIndexOf("/"))}`)) {
-      fold({ kind: "step", id: `step/${rowID.slice("tool/".length, rowID.lastIndexOf("/"))}` })
+    const target = rows().find((row) => row.id === rowID)
+    const call = target?.kind === "subtool" ? target.call : rowID
+    // 工具行和它下面的子调用行都要那一步的调用开着才看得到；子调用行还要那次调用的子调用开着。
+    if (call?.startsWith("tool/")) {
+      if (!callsShown(stepOfCall(call))) fold({ kind: "step", id: stepOfCall(call) })
+      if (rowID.startsWith("subtool/") && !subcallsShown(call)) fold({ kind: "call", id: call })
     }
     setReveal({ id: rowID, n: (reveal()?.n ?? 0) + 1 })
   }
@@ -364,6 +405,7 @@ export default function TrajectoryTab(props: {
 
   const toggleTurn = (turnID: string) => fold({ kind: "turn", id: turnID })
   const toggleCalls = (stepID: string) => fold({ kind: "step", id: stepID })
+  const toggleSubcalls = (callID: string) => fold({ kind: "call", id: callID })
 
   const openContext = () => ctx.layout.open(CONTEXT_PANEL, props.session)
 
@@ -442,8 +484,10 @@ export default function TrajectoryTab(props: {
           }
           turnsFolded={allTurnsFolded(view.fold, turnIDs())}
           callsFolded={view.fold.calls === "folded"}
+          subcallsFolded={view.fold.subcalls === "folded"}
           onToggleTurns={() => fold({ kind: "all", turns: turnIDs() })}
           onToggleCalls={() => fold({ kind: "calls" })}
+          onToggleSubcalls={() => fold({ kind: "subcalls" })}
           search={search()}
           onSearch={dispatchSearch}
           matchesFor={matchesFor}
@@ -480,6 +524,7 @@ export default function TrajectoryTab(props: {
                     onRequest={selectRequest}
                     onToggleTurn={toggleTurn}
                     onToggleCalls={toggleCalls}
+                    onToggleSubcalls={toggleSubcalls}
                     recordsInTurn={recordsInTurn}
                     onScrollToEndReady={(run) => (scrollToEnd = run)}
                     canLoadOlder={canLoadOlder}
@@ -554,6 +599,8 @@ function VirtualList(props: {
   onRequest: (row: Row) => void
   onToggleTurn: (turnID: string) => void
   onToggleCalls: (stepID: string) => void
+  /** 翻一次调用的子调用（`callID` 是那次调用行的 id）。 */
+  onToggleSubcalls: (callID: string) => void
   /** 一轮里的记录数：双击折一轮之前，账本先看这一轮是不是不止一条。 */
   recordsInTurn: (turnID: string) => number
   /** 交出滚到最后一行的方法；「回到底部」在滚动处理器里调用它。 */
@@ -692,6 +739,7 @@ function VirtualList(props: {
               onRequest={props.onRequest}
               onToggleTurn={props.onToggleTurn}
               onToggleCalls={props.onToggleCalls}
+              onToggleSubcalls={props.onToggleSubcalls}
               recordsInTurn={props.recordsInTurn}
             />
           </div>
