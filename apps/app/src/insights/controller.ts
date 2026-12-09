@@ -170,6 +170,15 @@ export function createInsightsController() {
 
   // 会话全量（含归档），来自分页拉取，与统计同源。
   const sessions = createMemo(() => core()?.sessions ?? [])
+
+  // 声明序要在 archivedCount 之前：createMemo 创建时同步执行回调，核心数据有缓存时
+  // 回调首跑就走进 filter，晚声明的 const 会 TDZ（「Cannot access before initialization」）。
+  const inRange = (s: { time: { updated: number } }) => {
+    const f = from()
+
+    return f === undefined || s.time.updated >= f
+  }
+
   const archivedCount = createMemo(() => {
     const ids = core()?.archivedIds
 
@@ -177,12 +186,6 @@ export function createInsightsController() {
 
     return sessions().filter((s) => ids.has(s.id) && !s.parentID && inRange(s)).length
   })
-
-  const inRange = (s: { time: { updated: number } }) => {
-    const f = from()
-
-    return f === undefined || s.time.updated >= f
-  }
 
   const top = createMemo(() => topLevel(sessions(), from()))
   const children = createMemo(() => childCount(sessions(), from()))
