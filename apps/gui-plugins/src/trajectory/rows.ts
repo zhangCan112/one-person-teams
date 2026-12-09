@@ -429,11 +429,12 @@ export function subcallTargets(
   const targets = new Map<string, string>()
   const timed: typeof calls = []
   for (const call of calls) {
-    if (call.child !== undefined) targets.set(call.child, call.id)
-    else if (call.completed !== undefined) timed.push(call)
+    if (call.child) targets.set(call.child, call.id)
+    else if (call.child === undefined && call.completed !== undefined) timed.push(call)
   }
   for (const child of children) {
-    if (child.parentID !== sessionID || targets.has(child.id)) continue
+    // 页面刚加载时清单里可能有一条 id 为空的记录：那不是一个会话，不能拿空 id 去读消息。
+    if (!child.id || child.parentID !== sessionID || targets.has(child.id)) continue
     let call: Extract<Row, { kind: "tool" }> | undefined
     for (const candidate of timed) {
       const gap = child.time.created - candidate.completed!

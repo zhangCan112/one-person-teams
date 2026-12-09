@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { SessionMessageInfo } from "@opencode/client/promise"
-import { buildRows, buildSubcalls, preview, stepKind, stepTitle, type Row } from "./rows"
+import { buildRows, buildSubcalls, preview, stepKind, stepTitle, subcallTargets, type Row } from "./rows"
 
 type Message = Record<string, unknown>
 
@@ -116,8 +116,10 @@ describe("buildSubcalls", () => {
 
   test("创建时刻离哪次调用都太远、或者父会话不是这个会话的子会话不出行；没结束的调用不参与", () => {
     const parent = buildRows([assistant("msg_1", 1_000, { content: [subagent("c1", 1_100, 1_200), tool("c2", "subagent", { status: "running" }, 1_100)] })])
-    const rows = buildSubcalls(parent, "ses_p", [child("ses_far", 9_000), child("ses_other", 1_204, "ses_q")], (id) => messages(id, [tool("t1", "read", { status: "completed", input: {} }, 1_300)]))
+    // 页面刚加载时会话清单里可能有一条 id 为空的记录：它不是一个子会话，不能拿空 id 去读消息。
+    const rows = buildSubcalls(parent, "ses_p", [child("", 1_204), child("ses_far", 9_000), child("ses_other", 1_204, "ses_q")], (id) => messages(id, [tool("t1", "read", { status: "completed", input: {} }, 1_300)]))
     expect(rows).toEqual([])
+    expect(subcallTargets(parent, "ses_p", [{ id: "", parentID: "ses_p", time: { created: 1_204 } }]).size).toBe(0)
   })
 })
 

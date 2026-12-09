@@ -116,10 +116,13 @@ export default function TrajectoryTab(props: {
     const id = sessionID()
     return id ? data().session.list().filter((session) => session.parentID === id) : []
   })
-  /** 配上了调用行的子会话，按 id 排：清单变了才再读。 */
-  const childIDs = createMemo(() => [...subcallTargets(base(), sessionID() ?? "", children()).keys()].sort())
+  /** 配上了调用行的子会话，按 id 排；清单变了才再读。一个都没有时给 undefined：空字符串也是一个有效的键，会拿着空 id 去读消息。 */
+  const childIDs = createMemo(() => {
+    const ids = [...subcallTargets(base(), sessionID() ?? "", children()).keys()].sort()
+    return ids.length > 0 ? ids.join("\n") : undefined
+  })
   createKeyed(
-    () => childIDs().join("\n"),
+    () => childIDs(),
     (joined) => {
       void Promise.all(joined.split("\n").map((id) => data().session.message.sync(id))).catch((error: unknown) =>
         console.error("[trajectory] message.sync", error),
