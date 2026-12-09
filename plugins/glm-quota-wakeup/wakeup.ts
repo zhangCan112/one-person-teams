@@ -6,7 +6,7 @@ import { planWake, renderPrompt, type Previous } from "./plan"
 /**
  * 每个会话至多一条 Automations 任务：到点往该会话发一条唤醒消息。
  * 任务本身就是事实来源（用户可以在自动化任务页面暂停、删除），每次都先 `list` 再决定；`storage` 只补 Automations
- * 没有的两个字段：是不是每周额度、最近一次安排是第几次短重试。
+ * 没有的三个字段：是不是每周额度、最近一次安排是第几次短重试、最近一次额度失败是什么时候。
  */
 
 type Automation = Plugin.Context["experimental"]["automation"]
@@ -22,7 +22,12 @@ interface Stored {
   readonly wakeAt: number
   readonly weekly: boolean
   readonly shortRetries: number
+  /** 最近一次额度失败的时间。紧跟失败而来的收尾事件靠它识别，不算会话恢复。 */
+  readonly failedAt?: number
 }
+
+/** 会话因额度失败后的这段时长里，收尾事件（succeeded / interrupted）不算会话恢复：OpenCode 会在失败后紧接着补发收尾。 */
+export const DRAIN_GRACE_MS = 30_000
 
 export interface Deps {
   readonly automation: Automation
@@ -64,6 +69,14 @@ export class Wakeups {
     const plan = planWake({ analysis, previous, now, bufferMs: this.config.wakeBufferMs })
     const when = format(plan.action === "place" ? plan.wakeAt : previous?.wakeAt)
     if (plan.action === "keep") {
+      // 保留也要记下这次失败的时间：否则紧跟失败而来的收尾 succeeded 会把保留的任务取消掉
+      await storage.set(this.key(session.id), {
+        resetAt: previous!.resetAt,
+        wakeAt: previous!.wakeAt,
+        weekly: previous!.weekly,
+        shortRetries: previous!.shortRetries,
+        failedAt: now,
+      } satisfies Stored)
       log.info(`会话 ${session.id} 的唤醒任务保留不动（${plan.reason}）：${when}`)
       return
     }
@@ -81,6 +94,7 @@ export class Wakeups {
       wakeAt: plan.wakeAt,
       weekly: plan.weekly,
       shortRetries: plan.shortRetries,
+      failedAt: now,
     } satisfies Stored)
     if (existing !== undefined) await this.delete(existing)
     // 建完再查一遍：万一并发的实例也建了一条，existing 只留 id 最小的那条，其余（包括这条）已删掉
@@ -94,15 +108,25 @@ export class Wakeups {
     )
   }
 
-  /** 会话不再需要唤醒（正常收尾、被打断）时，删掉尚未触发的任务。用户暂停的不动。 */
+  /**
+   * 会话不再需要唤醒（正常收尾、被打断）时，删掉尚未触发的任务。用户暂停的不动。
+   * 刚因额度失败过的会话除外：OpenCode 会在失败后紧接着补发一条收尾事件，那不算恢复。
+   */
   async cancel(input: { readonly sessionID: string; readonly directory?: string }): Promise<void> {
+    const { log } = this.deps
     const existing = await this.existing({ id: input.sessionID, directory: input.directory })
     if (existing === undefined) return
     if (existing.status === "paused") {
-      this.deps.log.info(`会话 ${input.sessionID} 的唤醒任务已被用户暂停，保留`)
+      log.info(`会话 ${input.sessionID} 的唤醒任务已被用户暂停，保留`)
+      return
+    }
+    const stored = await this.stored(input.sessionID)
+    if (stored?.failedAt !== undefined && this.now() - stored.failedAt < DRAIN_GRACE_MS) {
+      log.info(`会话 ${input.sessionID} 刚在 ${format(stored.failedAt)} 因额度失败，紧跟其后的收尾事件不算恢复，唤醒任务保留`)
       return
     }
     await this.delete(existing)
+    log.info(`会话 ${input.sessionID} 已正常收尾或被打断，删掉唤醒任务 ${existing.id}`)
   }
 
   /** 该会话属于本插件的任务；多于一条时只留 id 最小的那条，其余删掉。 */
@@ -133,6 +157,7 @@ export class Wakeups {
       wakeAt: record.wakeAt as number,
       weekly: record.weekly === true,
       shortRetries: record.shortRetries as number,
+      failedAt: typeof record.failedAt === "number" ? record.failedAt : undefined,
     }
   }
 

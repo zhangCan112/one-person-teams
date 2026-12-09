@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { analyzeFailure } from "./failure"
 import { normalizeConfig } from "./config"
-import { NAME_PREFIX, Wakeups, type Deps, type SessionInfo } from "./wakeup"
+import { DRAIN_GRACE_MS, NAME_PREFIX, Wakeups, type Deps, type SessionInfo } from "./wakeup"
 
 // 固定"现在"：2026-12-02 22:40:00 北京时间
 const NOW = Date.UTC(2026, 11, 2, 14, 40, 0)
@@ -115,19 +115,42 @@ describe("Wakeups.place", () => {
 })
 
 describe("Wakeups.cancel", () => {
-  test("删掉尚未触发的任务", async () => {
+  test("紧跟失败而来的收尾事件不取消：OpenCode 会在失败后补发收尾，那不算恢复", async () => {
     const { deps, rows } = fake()
     const wakeups = new Wakeups(deps, normalizeConfig({}), () => NOW)
     await place(wakeups)
+    await wakeups.cancel({ sessionID: "ses_1", directory: DIRECTORY })
+    expect(rows.size).toBe(1)
+  })
+
+  test("保留路径也记下失败时间：第二次失败（保留）之后的收尾同样不取消", async () => {
+    const { deps, rows } = fake()
+    let clock = NOW
+    const wakeups = new Wakeups(deps, normalizeConfig({ wakeBufferSeconds: 120 }), () => clock)
+    await place(wakeups)
+    clock += 10 * 60_000
+    await place(wakeups)
+    await wakeups.cancel({ sessionID: "ses_1", directory: DIRECTORY })
+    expect(rows.size).toBe(1)
+  })
+
+  test("过了宽限期（正常收尾、被打断）：删掉尚未触发的任务", async () => {
+    const { deps, rows } = fake()
+    let clock = NOW
+    const wakeups = new Wakeups(deps, normalizeConfig({}), () => clock)
+    await place(wakeups)
+    clock += DRAIN_GRACE_MS + 1_000
     await wakeups.cancel({ sessionID: "ses_1", directory: DIRECTORY })
     expect(rows.size).toBe(0)
   })
 
   test("用户暂停的保留，没有任务时什么都不做", async () => {
     const { deps, rows } = fake()
-    const wakeups = new Wakeups(deps, normalizeConfig({}), () => NOW)
+    let clock = NOW
+    const wakeups = new Wakeups(deps, normalizeConfig({}), () => clock)
     await wakeups.cancel({ sessionID: "ses_1", directory: DIRECTORY })
     await place(wakeups)
+    clock += DRAIN_GRACE_MS + 1_000
     ;[...rows.values()][0]!.status = "paused"
     await wakeups.cancel({ sessionID: "ses_1", directory: DIRECTORY })
     expect(rows.size).toBe(1)
