@@ -16,7 +16,7 @@
 - `apps/gui-plugins/src/trajectory/tab.tsx` — 组装：工具栏、概览条、账本与检查器的分栏，虚拟列表，滚动位置记忆，选中状态，拖宽；官方上下文接口的读取（`createLatest`）也在这里
 - `apps/gui-plugins/src/trajectory/prompt.ts` — 官方上下文接口返回值的解码（系统提示词分段、工具定义、模型、窗口）、会话核对、重读依据
 - `apps/gui-plugins/src/trajectory/ledger.tsx`、`ledger.css` — 账本的一行：请求圆点、轮次标签、种类标签、选中竖条、工具行两栏、摘要行
-- `apps/gui-plugins/src/trajectory/overview.tsx`、`timeline.ts` — 时间概览条；`timeline.ts` 把行换算成泳道条。选中某一轮里的行时只画这一轮（右上角写明第几轮），没选中画整个会话
+- `apps/gui-plugins/src/trajectory/overview.tsx`、`timeline.ts` — 时间概览条；`timeline.ts` 把行换算成泳道条。选中某一轮里的行时只画这一轮（右上角写明第几轮），没选中画整个会话。按实际时长排时，没有任何条在跑的空档不按真实长度画：`fitTimeline` 把它压成一段固定宽度的斜纹「空闲」带（悬停显示真实时长），所有空闲带合计约占忙的时间的一成半
 - `apps/gui-plugins/src/trajectory/inspector.tsx` — 检查器：头、页签；记录的概述／预览／原始内容／来源／参数／结果／Schema／计时，请求的概述／选项／用量／计时，系统行的概述／系统提示词／工具
 - `apps/gui-plugins/src/trajectory/rows.ts` — 会话消息 → 行（轮次、步骤、工具、上下文、事件、摘要）；步骤带请求号和尝试次数，有步骤时最前面加一行系统提示词。`stepTitle` 决定步骤行的正文（文字、思考、仅工具调用），`stepKind` 据此决定标签是「助手」还是「工具」
 - `apps/gui-plugins/src/trajectory/machine.ts` — 折叠、可见行、轮次分区（`turnSections`、`turnRows`）、选中的落点（`toggleSelection`）、跟随底部

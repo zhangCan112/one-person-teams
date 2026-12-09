@@ -3,31 +3,35 @@ import { useI18n } from "@opt-harness/ui/context/i18n"
 import { usePlugin } from "@opencode/plugin/gui"
 import type definition from "./index"
 import { createTrajectoryFormatter } from "./format"
-import type { Span } from "./timeline"
+import { fitTimeline, type IdleSpan, type Span } from "./timeline"
 
 /** 三条泳道的标签文案键，从上到下。 */
 const LANES = ["column.input", "column.model", "column.tools"] as const
-
-/** 时间范围：概览条上第一根条的起点，到有长度的条的最晚终点（毫秒）。 */
-type OverviewDomain = { start: number; duration: number }
 
 /** 一根条画在轨道里的水平位置和宽度。 */
 type Geometry = { left: string; width: string }
 
 /**
- * 按实际时长算一根条的位置：时间按比例折成百分数，左右各留一条缝（宽度的 8%，最多 1px），
- * 最窄 2px。没有时间范围（没有条）或整个范围长度为零时画在原点。
+ * 一根条画在轨道里的水平位置和宽度。`start`/`end` 是显示坐标（`compressTimeline` 给的），`duration` 是显示坐标的总长度。
+ * 按比例折成百分数，左右各留一条缝（宽度的 8%，最多 1px），最窄 2px。总长度为零时画在原点。
  */
-function spanGeometry(span: Span, index: number, count: number, actual: boolean, domain: OverviewDomain | undefined): Geometry {
-  if (!actual) {
-    // 等宽排列：放得下时每根 8px、间隔 2px 从左排开；放不下时整体按比例压缩。
-    return { left: `min(${index * 10}px, ${(index * 100) / count}%)`, width: `min(8px, ${80 / count}%)` }
-  }
-  if (!domain || domain.duration <= 0) return { left: "0px", width: "max(2px, 0px)" }
-  const left = ((span.start - domain.start) / domain.duration) * 100
-  const width = ((span.end - span.start) / domain.duration) * 100
+function spanGeometry(start: number, end: number, duration: number): Geometry {
+  if (duration <= 0) return { left: "0px", width: "max(2px, 0px)" }
+  const left = (start / duration) * 100
+  const width = ((end - start) / duration) * 100
   const gap = `min(${width * 0.08}%, 1px)`
   return { left: `calc(${left}% + ${gap})`, width: `max(2px, calc(${width}% - ${gap} - ${gap}))` }
+}
+
+/** 等宽排列的一根条：放得下时每根 8px、间隔 2px 从左排开；放不下时整体按比例压缩。 */
+function evenGeometry(index: number, count: number): Geometry {
+  return { left: `min(${index * 10}px, ${(index * 100) / count}%)`, width: `min(8px, ${80 / count}%)` }
+}
+
+/** 一段空闲：竖着占满三条泳道的斜纹带。宽度就是它在显示坐标里分到的那一段，最窄 3px。 */
+function idleGeometry(idle: IdleSpan, duration: number): Geometry {
+  const width = ((idle.end - idle.start) / duration) * 100
+  return { left: `calc(${(idle.start / duration) * 100}% + max(${width}%, 3px) / 2 - ${width}% / 2)`, width: `max(${width}%, 3px)` }
 }
 
 /** 一根条的底色：出错全红；消息条在首 token 之后换深色（两色渐变）。 */
@@ -67,7 +71,8 @@ function spanShadow(selected: boolean): string | undefined {
  * 时间概览条：账本上方那条 50px 高的泳道图。左边是「输入／模型／工具」三条泳道的标签，
  * 右边是轨道，每个 `Span` 一根 8px 高的小条；轮次交界处画 0.5px 的竖线。点一根条选中对应行。
  *
- * `actualDuration` 为真时按真实时间比例排（零长度的条也有 2px，用户和上下文的标记靠它）；为假时等宽排列。
+ * `actualDuration` 为真时按真实时间比例排（零长度的条也有 2px，用户和上下文的标记靠它）但没有任何条在跑的空档
+ * 超过阈值后只占固定宽度，画成一条斜纹的空闲带；为假时等宽排列。
  * 一个会话加载出来的条是几百根的量级，每根一个元素，不做合并。
  *
  * `turn` 是锁定的轮次：读者选中了某一轮里的行时，条只给这一轮的，时间轴也缩到这一轮，
@@ -92,28 +97,22 @@ export function Overview(props: {
   const i18n = useI18n()
   const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
 
-  // actualDuration 模式的时间范围：所有条的起点最小值，到有长度的条里最晚的终点；
-  // 全是零长度条时取第一根到最后一根的起点。
-  const timeDomain = createMemo<OverviewDomain | undefined>(() => {
-    const spans = props.spans
-    const first = spans.at(0)?.start
-    if (first === undefined) return undefined
-    let end: number | undefined
-    for (const span of spans) {
-      if (span.end > span.start && (end === undefined || span.end > end)) end = span.end
-    }
-    const last = spans.at(-1)?.start ?? first
-    return { start: first, duration: Math.max((end ?? last) - first, 0) }
+  // 按实际时长排时的显示坐标：条与条之间超过阈值的空档压成固定宽度（`fitTimeline`），空闲的时间不再占满轨道。
+  const timeline = createMemo(() => fitTimeline(props.spans))
+  const items = createMemo(() => {
+    const placed = props.actualDuration ? timeline().items : props.spans.map((span) => ({ span, start: 0, end: 0 }))
+    return placed.map((item, index) => ({ ...item, index }))
   })
 
   // 落在时间范围内的轮次时刻 → 竖线的横坐标（百分数）。
   const boundaries = createMemo(() => {
     if (!props.actualDuration) return []
-    const domain = timeDomain()
-    if (!domain || domain.duration <= 0) return []
-    return props.turnStarts
-      .filter((time) => time >= domain.start && time <= domain.start + domain.duration)
-      .map((time) => ((time - domain.start) / domain.duration) * 100)
+    const { duration, at } = timeline()
+    if (duration <= 0) return []
+    const spans = props.spans
+    let last = spans.at(0)?.start ?? 0
+    for (const span of spans) if (span.end > last) last = span.end
+    return props.turnStarts.filter((time) => time >= spans[0].start && time <= last).map((time) => (at(time) / duration) * 100)
   })
 
   /** 悬停提示：消息条有首 token 和生成长度时写「首 token · 解码」，否则写总计和开始时间。 */
@@ -176,24 +175,45 @@ export function Overview(props: {
           </For>
         </div>
         <div style={{ position: "relative", overflow: "hidden", cursor: "crosshair", "touch-action": "none" }}>
-          <For each={props.spans}>
-            {(span, index) => (
+          <Show when={props.actualDuration}>
+            <For each={timeline().idles}>
+              {(idle) => (
+                <span
+                  aria-hidden="true"
+                  data-timeline-span="idle"
+                  title={ctx.t("timeline.idle", { duration: fmt().duration(idle.time) })}
+                  style={{
+                    position: "absolute",
+                    top: "4px",
+                    bottom: "4px",
+                    "border-radius": "1px",
+                    background: "repeating-linear-gradient(135deg, var(--border-weak-base) 0 1px, transparent 1px 4px)",
+                    ...idleGeometry(idle, timeline().duration),
+                  }}
+                />
+              )}
+            </For>
+          </Show>
+          <For each={items()}>
+            {(item) => (
               <span
                 aria-hidden="true"
-                data-timeline-span={span.kind}
-                data-row-id={span.rowID}
-                title={titleOf(span)}
-                onClick={() => props.onSelect(span.rowID)}
+                data-timeline-span={item.span.kind}
+                data-row-id={item.span.rowID}
+                title={titleOf(item.span)}
+                onClick={() => props.onSelect(item.span.rowID)}
                 style={{
                   position: "absolute",
-                  top: `${7 + span.lane * 14}px`,
+                  top: `${7 + item.span.lane * 14}px`,
                   height: "8px",
                   "border-radius": "1px",
-                  ...spanGeometry(span, index(), props.spans.length, props.actualDuration, timeDomain()),
-                  background: spanColor(span),
-                  opacity: spanOpacity(span, props.selectedID, props.hitIDs),
-                  "box-shadow": spanShadow(props.selectedID !== undefined && span.rowID === props.selectedID),
-                  "z-index": props.selectedID !== undefined && span.rowID === props.selectedID ? "1" : undefined,
+                  ...(props.actualDuration
+                    ? spanGeometry(item.start, item.end, timeline().duration)
+                    : evenGeometry(item.index, props.spans.length)),
+                  background: spanColor(item.span),
+                  opacity: spanOpacity(item.span, props.selectedID, props.hitIDs),
+                  "box-shadow": spanShadow(props.selectedID !== undefined && item.span.rowID === props.selectedID),
+                  "z-index": props.selectedID !== undefined && item.span.rowID === props.selectedID ? "1" : undefined,
                 }}
               />
             )}

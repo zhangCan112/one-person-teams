@@ -183,6 +183,7 @@ export default {
   "timeline.turn": "Timeline of turn {{index}}",
   "timeline.noTimingData": "No timing data",
   "timeline.total": "Total {{duration}}",
+  "timeline.idle": "Idle {{duration}}",
   "timeline.started": "Started {{time}}",
   "timeline.ttftDecoding": "TTFT {{ttft}} · Decoding {{decoding}}",
   "column.input": "Input",

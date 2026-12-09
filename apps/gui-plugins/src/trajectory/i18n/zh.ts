@@ -182,6 +182,7 @@ export default {
   "timeline.turn": "第 {{index}} 轮的时间线",
   "timeline.noTimingData": "无计时数据",
   "timeline.total": "总计 {{duration}}",
+  "timeline.idle": "空闲 {{duration}}",
   "timeline.started": "开始于 {{time}}",
   "timeline.ttftDecoding": "首 token {{ttft}} · 解码 {{decoding}}",
   "column.input": "输入",
