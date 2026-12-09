@@ -16,7 +16,7 @@
 - `apps/app/src/insights/charts.tsx` — 环图（图例带占比）、每日双柱（网格线）、热力格（月份/星期标尺 + 少多图例；locale 感知，不硬编码）（纯 SVG/CSS，无图表库）
 - 颜色预算（对齐 DSH 的用色分布）：强蓝只归每日柱状图与热力格；排行行彩点细条走语义色轮（info/success/warning/writer/plan，深浅色自适应），四张卡各错开起始色。词元有两套桶色，画的都是构成（桶色随构成变化），不是单指标环（单指标画出来每张卡同色，一屏蓝圈）。用途九色在 `route.tsx` 的 `METER_COLORS`：每类一色、静态 600 档，去向卡与会话迷你环跨卡一致。计费五色 `TOKEN_COLORS`：缓存读取=蓝（与词元柱同源）、输入=琥珀、输出=绿、推理=紫、缓存写入=粉——只给无插件数据时的回落「词元构成」卡。
 - `apps/app/src/insights/format.ts` — 数值、词元、时间格式
-- `apps/app/src/insights/insights.css` — 样式。配色纪律见文件头注（对齐 DSH stat dialog）：彩色只留给热力格、每日双柱与环图（单一 accent 阶梯），红黄只标失败/中断，其余灰阶层；卡片是 `bg-layer-01` 层底无描边，交互态用 `overlay-hover`，数字 `tabular-nums`；只用主题语义变量（`--v2-*`），深浅色自动跟随
+- `apps/app/src/insights/insights.css` — 样式。配色纪律见文件头注（对齐 DSH stat dialog）：彩色只留给热力格、每日双柱与环图（单一 accent 阶梯），红黄只标失败/中断，其余灰阶层；卡片是 `bg-layer-01` 层底无描边，交互态用 `overlay-hover`，数字 `tabular-nums`；只用主题语义变量（`--v2-*`），深浅色自动跟随。卡头的标题不折行，说明文字靠 `min-width: 0` 才缩得动、省略号才生效（flex 子项默认最小宽度是内容宽度，不归零会把标题挤成两行）
 
 ## 数据
 
@@ -33,8 +33,8 @@
 
 ## 状态机
 
-- 核心数据（统计 + 会话全量）：TanStack query，`staleTime` 无限（读一次），`placeholderData` 换范围时保留上一份；失败显错误条 + 重试按钮。
-- 技能细分（skill-trail RPC）：每台连接一份 query，同样读一次；失败静默为 undefined，技能卡回落到统计口径。
+- 四组数据（核心统计 + 会话全量、skill-trail RPC、token-meter RPC、插件清单）每台连接一份 TanStack query，共用 `controller.ts` 的 `readPolicy`：**每次进入洞察页都重读**（`refetchOnMount: "always"`，整页约 170ms），页面是「进来这一刻」的数据，新聊的会话和它的环回来就看得到，不用刷新整个页面；重读期间保留上一份，不闪加载态；窗口聚焦不重读（`staleTime` 无限）；`placeholderData` 让换范围时保留上一份。应用内离开再回来同样触发重读（路由重挂）。
+- 核心数据失败显错误条 + 重试按钮；两组 RPC 与插件清单失败静默为 undefined，各自回落（技能卡回统计口径、词元卡回计费桶、不显「无归因」提示）。
 - 技能行点选筛会话：`ui.skill`（controller 的 store 字段）记选中的 skillID，会话卡片按 RPC 的 `sessionIDs` 过滤；再点同行或点工具栏的 ✕ 芯片清除。
 - 会话卡片点击：`tabs.addSessionTab` + `rememberSessionRoute` + `select`，和自动化任务打开会话同一套。
 

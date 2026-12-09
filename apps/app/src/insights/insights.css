@@ -220,8 +220,12 @@ select:focus-visible {
   border-bottom: 0.5px solid var(--v2-border-border-muted);
 }
 
+/* 标题不折行；说明文字放不下时省略——flex 子项的默认最小宽度是内容宽度，不归零的话
+   nowrap 的说明缩不动，反过来把标题挤成两行（窄栅格下「词元去向」卡实测）。 */
 .ins-card-title {
   margin: 0;
+  flex: none;
+  white-space: nowrap;
   font-size: 12px;
   line-height: var(--line-height-compact);
   font-weight: 500;
@@ -229,6 +233,7 @@ select:focus-visible {
 }
 
 .ins-card-note {
+  min-width: 0;
   font-size: 11px;
   line-height: var(--line-height-compact);
   color: var(--v2-text-text-faint);

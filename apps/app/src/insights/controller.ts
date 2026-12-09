@@ -83,15 +83,22 @@ export function createInsightsController() {
 
   const from = () => rangeFrom(range())
 
+  // 四组查询同一份读取策略。每次进入洞察页都重读（refetchOnMount: "always"）：页面是「进来这一刻」
+  // 的数据，新聊的会话和它的环回来就看得到，不用刷新整个页面；整页数据一次约 170ms。重读期间
+  // 保留上一份（gcTime 无限），不闪加载态；窗口聚焦不重读（staleTime 无限）；换范围走新键。
+  const readPolicy = {
+    retry: false,
+    refetchOnMount: "always",
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY,
+  } as const
+
   // 每台已连的服务器一份核心数据（统计聚合 + 全量会话）；换范围就换键重读。
   const queries = useQueries(() => ({
     queries: connections().map((item) => ({
       queryKey: [item.ctx.sdk.scope, "insights.core", from()] as const,
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchCore(item.ctx.sdk.api, from(), signal),
-      retry: false,
-      // 统计跨全部历史会话，读一次就够；刷新走显式的重试按钮。
-      staleTime: Number.POSITIVE_INFINITY,
-      gcTime: Number.POSITIVE_INFINITY,
+      ...readPolicy,
       // 换范围的瞬间保留上一份，新数据到了再换，页面不闪空。
       placeholderData: (previous: { stats: SessionStatsInfo; sessions: unknown[]; archivedIds: Set<string> } | undefined) => previous,
     })),
@@ -108,14 +115,12 @@ export function createInsightsController() {
   const stats = () => core()?.stats
 
   // skill-trail 插件的按技能细分（每台服务器一份）。插件没装载/失败/畸形都是
-  // undefined，技能卡回落到统计口径；与核心数据一样读一次就够，失败不显错。
+  // undefined，技能卡回落到统计口径；与核心数据同一份读取策略，失败不显错。
   const trailQueries = useQueries(() => ({
     queries: connections().map((item) => ({
       queryKey: [item.ctx.sdk.scope, "insights.skillTrail"] as const,
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchSkillTrail(item.ctx.sdk.api, signal),
-      retry: false,
-      staleTime: Number.POSITIVE_INFINITY,
-      gcTime: Number.POSITIVE_INFINITY,
+      ...readPolicy,
       placeholderData: (previous: SkillTrailSummary | undefined) => previous,
     })),
   }))
@@ -124,14 +129,12 @@ export function createInsightsController() {
   const trail = createMemo(() => (trailQuery()?.isSuccess ? trailQuery()?.data : undefined))
 
   // token-meter 插件的按用途归因（每台服务器一份）。插件没装载/失败/还没记到数据都是
-  // undefined，词元卡回落到计费桶口径；失败不显错。
+  // undefined，词元卡回落到计费桶口径；与核心数据同一份读取策略，失败不显错。
   const meterQueries = useQueries(() => ({
     queries: connections().map((item) => ({
       queryKey: [item.ctx.sdk.scope, "insights.tokenMeter"] as const,
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchTokenMeter(item.ctx.sdk.api, signal),
-      retry: false,
-      staleTime: Number.POSITIVE_INFINITY,
-      gcTime: Number.POSITIVE_INFINITY,
+      ...readPolicy,
       placeholderData: (previous: TokenMeterSummary | undefined) => previous,
     })),
   }))
@@ -147,14 +150,12 @@ export function createInsightsController() {
   })
 
   // 托管服务的插件清单（每台一份）：所选服务器有没有 token-meter，会话工具栏的「无归因」
-  // 提示用它。清单取不到就是 undefined，提示不显示；与核心数据一样读一次就够。
+  // 提示用它。清单取不到就是 undefined，提示不显示；与核心数据同一份读取策略。
   const pluginQueries = useQueries(() => ({
     queries: connections().map((item) => ({
       queryKey: [item.ctx.sdk.scope, "insights.serverPlugins"] as const,
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchServerPlugins(item.ctx.sdk.api, signal),
-      retry: false,
-      staleTime: Number.POSITIVE_INFINITY,
-      gcTime: Number.POSITIVE_INFINITY,
+      ...readPolicy,
       placeholderData: (previous: Set<string> | undefined) => previous,
     })),
   }))
