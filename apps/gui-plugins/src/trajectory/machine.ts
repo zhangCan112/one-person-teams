@@ -44,29 +44,45 @@ export type FollowTransition = { readonly state: FollowState; readonly effects: 
 export type FoldSide = "open" | "folded"
 
 /**
- * 表的折叠状态：轮次和工具调用各有一个整体开关，个别轮次或步骤可以和整体相反。
- * 默认轮次正文打开、工具调用收起，一步只占两行（助手消息行和摘要行），好看清全貌。
+ * 表的折叠状态：轮次、工具调用和子调用各有一个整体开关，个别轮次、步骤或调用可以和整体相反。
+ * 默认轮次正文打开、工具调用收起、子调用展开，一步只占两行（助手消息行和摘要行），好看清全貌。
  */
 export type Fold = {
   readonly turns: FoldSide
   readonly calls: FoldSide
+  /** 子会话的工具调用（缩进挂在 subagent 调用下面）列不列出来。 */
+  readonly subcalls: FoldSide
   /** 正文和整体相反的轮次。 */
   readonly turnExceptions: readonly string[]
   /** 工具调用和整体相反的步骤。 */
   readonly callExceptions: readonly string[]
+  /** 子调用和整体相反的调用（那次调用行的 id）。 */
+  readonly subcallExceptions: readonly string[]
 }
 
 /**
- * 默认折叠状态：轮次正文打开、工具调用收起，一步只占两行。每次要放进 store 时新建一份：
+ * 默认折叠状态：轮次正文打开、工具调用收起、子调用展开。每次要放进 store 时新建一份：
  * `setStore` 把新对象并进旧对象，共享同一个常量会让一个页签的折叠状态漏到别的页签和会话。
  */
 export function createFold(): Fold {
-  return { turns: "open", calls: "folded", turnExceptions: [], callExceptions: [] }
+  return {
+    turns: "open",
+    calls: "folded",
+    subcalls: "open",
+    turnExceptions: [],
+    callExceptions: [],
+    subcallExceptions: [],
+  }
 }
 
-/** 复制一份折叠状态，两个例外清单也换成新数组：store 会改写对象本身，不能共享。 */
+/** 复制一份折叠状态，三个例外清单也换成新数组：store 会改写对象本身，不能共享。 */
 export function copyFold(fold: Fold): Fold {
-  return { ...fold, turnExceptions: [...fold.turnExceptions], callExceptions: [...fold.callExceptions] }
+  return {
+    ...fold,
+    turnExceptions: [...fold.turnExceptions],
+    callExceptions: [...fold.callExceptions],
+    subcallExceptions: [...fold.subcallExceptions],
+  }
 }
 
 export type FoldTarget =
@@ -74,8 +90,11 @@ export type FoldTarget =
   | { readonly kind: "all"; readonly turns: readonly string[] }
   | { readonly kind: "turns" }
   | { readonly kind: "calls" }
+  | { readonly kind: "subcalls" }
   | { readonly kind: "turn"; readonly id: string }
   | { readonly kind: "step"; readonly id: string }
+  /** 翻一次调用的子调用（`id` 是那次调用行的 id）。 */
+  | { readonly kind: "call"; readonly id: string }
 
 /** 这一轮现在是不是折着：整体收着时，例外清单里的那一轮反而是开的。 */
 function turnFolded(fold: Fold, id: string): boolean {
@@ -105,10 +124,14 @@ export function toggleFold(fold: Fold, target: FoldTarget): Fold {
       return { ...fold, turns: fold.turns === "open" ? "folded" : "open", turnExceptions: [] }
     case "calls":
       return { ...fold, calls: fold.calls === "open" ? "folded" : "open", callExceptions: [] }
+    case "subcalls":
+      return { ...fold, subcalls: fold.subcalls === "open" ? "folded" : "open", subcallExceptions: [] }
     case "turn":
       return { ...fold, turnExceptions: flip(fold.turnExceptions, target.id) }
     case "step":
       return { ...fold, callExceptions: flip(fold.callExceptions, target.id) }
+    case "call":
+      return { ...fold, subcallExceptions: flip(fold.subcallExceptions, target.id) }
   }
 }
 
@@ -129,8 +152,19 @@ export function leadingTurnNeedsParent(rows: readonly Row[]): boolean {
 /**
  * 表里实际显示的行：收起的轮次只剩轮次行加一条摘要行，收起调用的步骤后面不列工具调用行、
  * 也换成一条摘要行。摘要行紧跟在它的锚点行（轮次行、步骤行）后面，id 是 `summary/<of>/<target>`。
+ * `subtools` 是子会话的工具调用（`buildSubcalls` 给的）：跟着它挂的那条调用行走，调用行藏掉时一起藏掉；
+ * 子调用收起时调用行后面换一条摘要行，id 是 `summary/subcalls/<调用行 id>`。
  */
-export function visibleRows(rows: readonly Row[], fold: Fold): Row[] {
+export function visibleRows(rows: readonly Row[], fold: Fold, subtools: readonly Row[] = []): Row[] {
+  const calls = new Map<string, Extract<Row, { kind: "subtool" }>[]>()
+  for (const row of subtools) {
+    if (row.kind !== "subtool") continue
+    const list = calls.get(row.call)
+    if (list) list.push(row)
+    else calls.set(row.call, [row])
+  }
+  /** 这次调用的子调用现在列不列出来：跟着整体开关，被单独翻过的调用相反。 */
+  const subcallsShown = (call: string) => (fold.subcalls === "open") !== fold.subcallExceptions.includes(call)
   const result: Row[] = []
   let hidden = false
   let step = ""
@@ -180,8 +214,25 @@ export function visibleRows(rows: readonly Row[], fold: Fold): Row[] {
       if (row.kind === "step" && turnSummary !== undefined) turnSummary.steps++
       continue
     }
-    if (row.kind === "tool" && (fold.calls === "open") === fold.callExceptions.includes(step)) {
-      if (callsSummary !== undefined) callsSummary.names.push(row.name)
+    if (row.kind === "tool") {
+      if ((fold.calls === "open") === fold.callExceptions.includes(step)) {
+        if (callsSummary !== undefined) callsSummary.names.push(row.name)
+        continue
+      }
+      result.push(row)
+      const nested = calls.get(row.id) ?? []
+      if (nested.length === 0) continue
+      if (subcallsShown(row.id)) result.push(...nested)
+      else {
+        result.push({
+          kind: "summary",
+          id: `summary/subcalls/${row.id}`,
+          of: "subcalls",
+          target: row.id,
+          steps: 0,
+          toolNames: nested.map((subtool) => subtool.name),
+        })
+      }
       continue
     }
     if (row.kind === "step") {

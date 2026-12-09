@@ -124,13 +124,13 @@ export type Row =
       /** 摘要行：一轮或一步的调用折起来后留在原地的占位。 */
       readonly kind: "summary"
       readonly id: string
-      /** 折起来的是一轮还是一步的调用。 */
-      readonly of: "turn" | "calls"
-      /** 被折叠的那一轮或那一步的行 id。 */
+      /** 折起来的是一轮、一步的调用，还是一次调用的子调用。 */
+      readonly of: "turn" | "calls" | "subcalls"
+      /** 被折叠的那一轮、那一步或那次调用的行 id。 */
       readonly target: string
       /** 折掉的步骤数（`of: "turn"` 时有，否则为 0）。 */
       readonly steps: number
-      /** 折掉的工具调用名，按出现顺序（`of: "calls"` 时有，否则为空数组）。 */
+      /** 折掉的工具调用名，按出现顺序（`of: "calls"`、`"subcalls"` 时有，否则为空数组）。 */
       readonly toolNames: readonly string[]
     }
 
