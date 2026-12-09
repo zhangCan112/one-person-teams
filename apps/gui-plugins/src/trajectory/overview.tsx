@@ -34,23 +34,26 @@ function idleGeometry(idle: IdleSpan, duration: number): Geometry {
   return { left: `calc(${(idle.start / duration) * 100}% + max(${width}%, 3px) / 2 - ${width}% / 2)`, width: `max(${width}%, 3px)` }
 }
 
-/** 一根条的底色：出错全红；消息条在首 token 之后换深色（两色渐变）。 */
+/**
+ * 一根条的底色：出错全红；用户蓝、上下文绿、工具琥珀、消息紫，和账本的种类标签是同一组颜色
+ * （`ledger.css` 里 `.trj-root` 的 `--trj-*`）。消息条在首 token 之后换深色（两色渐变）。
+ */
 function spanColor(span: Span): string {
   if (span.error) return "var(--icon-critical-base)"
   switch (span.kind) {
     case "user":
-      return "var(--text-interactive-base)"
+      return "var(--trj-blue)"
     case "context":
-      return "color-mix(in srgb, var(--icon-success-active) 68%, var(--text-base))"
+      return "var(--trj-green-bar)"
     case "tool":
-      return "var(--icon-warning-active)"
+      return "var(--trj-orange-bar)"
     case "message": {
       const length = span.end - span.start
       const ttft = span.ttft
-      if (ttft === undefined || ttft <= 0 || length <= 0 || ttft >= length) return "var(--icon-info-active)"
+      if (ttft === undefined || ttft <= 0 || length <= 0 || ttft >= length) return "var(--trj-purple-bar)"
       const at = (ttft / length) * 100
-      const waiting = "color-mix(in srgb, var(--icon-info-active) 54%, var(--background-weak))"
-      return `linear-gradient(to right, ${waiting} 0, ${waiting} ${at}%, var(--icon-info-active) ${at}%, var(--icon-info-active) 100%)`
+      const waiting = "color-mix(in srgb, var(--trj-purple-bar) 45%, var(--background-weak))"
+      return `linear-gradient(to right, ${waiting} 0, ${waiting} ${at}%, var(--trj-purple-bar) ${at}%, var(--trj-purple-bar) 100%)`
     }
   }
 }

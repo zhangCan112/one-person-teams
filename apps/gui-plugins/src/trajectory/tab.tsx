@@ -390,7 +390,7 @@ export default function TrajectoryTab(props: {
   }
 
   return (
-    <div ref={setRoot} class="relative flex h-full min-h-0 min-w-0 flex-col">
+    <div ref={setRoot} class="trj-root relative flex h-full min-h-0 min-w-0 flex-col">
       <Show
         when={rows().length > 0}
         fallback={

@@ -3,6 +3,42 @@
  * 颜色只用「配色映射」表里的主题变量和 color-mix，不写 Tailwind 调色板类名。
  */
 
+/*
+ * 种类标签和时间概览条共用的四种颜色。主题的 `--icon-*-active` 在浅色主题里偏暗（琥珀是棕色、紫偏灰），
+ * 标签和概览条看着发闷；这里换成调色板里饱和的一级（DSH 的琥珀、紫、绿也是这样）。
+ * `--trj-*-bg` 是标签的底色：本色掺透明，行的悬停和选中底色透得上来。
+ * `--trj-*-bar` 是概览条上小条的颜色：8px 高的小条比 10px 的字经得起更亮的一级。
+ * 深色主题换成亮的一级，底色加浓。
+ */
+.trj-root {
+  --trj-blue: var(--text-interactive-base);
+  --trj-purple: var(--v2-purple-700);
+  --trj-orange: var(--v2-orange-800);
+  --trj-green: var(--v2-green-800);
+  --trj-purple-bar: var(--v2-purple-600);
+  --trj-orange-bar: var(--v2-orange-600);
+  --trj-green-bar: var(--v2-green-600);
+  --trj-blue-bg: color-mix(in srgb, var(--trj-blue) 10%, transparent);
+  --trj-purple-bg: color-mix(in srgb, var(--trj-purple) 12%, transparent);
+  --trj-orange-bg: color-mix(in srgb, var(--trj-orange-bar) 13%, transparent);
+  --trj-green-bg: color-mix(in srgb, var(--trj-green-bar) 14%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  .trj-root {
+    --trj-purple: var(--v2-purple-400);
+    --trj-orange: var(--v2-orange-500);
+    --trj-green: var(--v2-green-500);
+    --trj-purple-bar: var(--v2-purple-300);
+    --trj-orange-bar: var(--v2-orange-400);
+    --trj-green-bar: var(--v2-green-400);
+    --trj-blue-bg: color-mix(in srgb, var(--trj-blue) 22%, transparent);
+    --trj-purple-bg: color-mix(in srgb, var(--trj-purple) 22%, transparent);
+    --trj-orange-bg: color-mix(in srgb, var(--trj-orange) 22%, transparent);
+    --trj-green-bg: color-mix(in srgb, var(--trj-green) 22%, transparent);
+  }
+}
+
 /* 滚动容器的父级是容器查询的容器：工具行两栏的 36cqw 和窄屏（≤620px）的判断都以它为准。 */
 .trj-container {
   container: trajectory-ledger / inline-size;
@@ -218,23 +254,23 @@
 }
 
 .trj-kind-user {
-  color: var(--text-interactive-base);
-  background: color-mix(in srgb, var(--text-interactive-base) 12%, transparent);
+  color: var(--trj-blue);
+  background: var(--trj-blue-bg);
 }
 
 .trj-kind-assistant {
-  color: var(--icon-info-active);
-  background: color-mix(in srgb, var(--icon-info-active) 14%, transparent);
+  color: var(--trj-purple);
+  background: var(--trj-purple-bg);
 }
 
 .trj-kind-tool {
-  color: var(--icon-warning-active);
-  background: color-mix(in srgb, var(--icon-warning-active) 16%, transparent);
+  color: var(--trj-orange);
+  background: var(--trj-orange-bg);
 }
 
 .trj-kind-context {
-  color: color-mix(in srgb, var(--icon-success-active) 68%, var(--text-base));
-  background: color-mix(in srgb, var(--icon-success-active) 14%, transparent);
+  color: var(--trj-green);
+  background: var(--trj-green-bg);
 }
 
 /* 系统、已压缩、其他事件：灰的。 */

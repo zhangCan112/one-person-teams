@@ -153,13 +153,15 @@ DSH 的 `--dsw-alias-*` 换成我们主题的变量（`apps/ui/src/styles/theme.
 | 弱文字 | `--text-weak` |
 | 最淡文字（箭头、圆点、泳道标签） | `--text-weaker` |
 | 强调色（用户标签、选中竖条、轮次竖轨） | `--text-interactive-base` |
-| 绿（上下文） | `--icon-success-active` |
-| 琥珀（工具） | `--icon-warning-active` |
-| 紫（消息） | `--icon-info-active` |
+| 绿（上下文） | `--trj-green`（浅色 `--v2-green-800`，深色 `--v2-green-500`） |
+| 琥珀（工具） | `--trj-orange`（浅色 `--v2-orange-800`，深色 `--v2-orange-500`） |
+| 紫（助手） | `--trj-purple`（浅色 `--v2-purple-700`，深色 `--v2-purple-400`） |
 | 红（错误） | `--icon-critical-base` |
 | 等宽字体 | `--font-family-mono` |
 
-淡底一律用 `color-mix(in srgb, <颜色> 14%, transparent)`；轮次竖轨用 `color-mix(in srgb, var(--text-interactive-base) 22%, var(--background-base))`。只引用变量，不写死颜色，深浅色主题都能用。
+用户、绿、琥珀、紫四种在 `ledger.css` 的 `.trj-root` 上定义成 `--trj-*`（标签的字色）、`--trj-*-bg`（标签的底色）和 `--trj-*-bar`（概览条上小条的颜色，比字色亮一级），种类标签、检查器的头和时间概览条共用。它们取自调色板 `--v2-*-N`（`apps/ui/src/styles/tokens/colors.css`），深色主题在 `prefers-color-scheme: dark` 里换成亮的一级。早先用的 `--icon-success-active`、`--icon-warning-active`、`--icon-info-active` 在浅色主题里偏暗（琥珀是棕色），标签和概览条看着发闷，2026-12-09 换掉。
+
+淡底一律用 `color-mix(in srgb, <颜色> 10%–14%, transparent)`（深色 22%）；轮次竖轨用 `color-mix(in srgb, var(--text-interactive-base) 22%, var(--background-base))`。只引用变量，不写死颜色，深浅色主题都能用。
 
 ### 组件接口
 
