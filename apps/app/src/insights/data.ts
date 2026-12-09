@@ -403,6 +403,32 @@ export async function fetchTokenMeter(client: OpenCodeClient, signal: AbortSigna
   return summary !== undefined && summary.steps > 0 ? summary : undefined
 }
 
+// ---------- 托管服务的插件清单（「无归因」提示用） ----------
+
+/** 收窄插件清单载荷：取字符串 id 集合；结构不对返回 undefined（提示宁缺毋错）。 */
+export function sanitizePluginIds(v: unknown): Set<string> | undefined {
+  const data = box(v)?.data
+
+  if (!Array.isArray(data)) return undefined
+
+  const ids = new Set<string>()
+
+  for (const raw of data) {
+    const id = box(raw)?.id
+
+    if (typeof id === "string" && id) ids.add(id)
+  }
+
+  return ids
+}
+
+/** 官方公开接口 GET /api/plugin 的插件清单：所选服务器有没有 token-meter，会话工具栏的「无归因」提示用它。 */
+export async function fetchServerPlugins(client: OpenCodeClient, signal: AbortSignal): Promise<Set<string> | undefined> {
+  const res: unknown = await client.plugin.list(undefined, { signal })
+
+  return sanitizePluginIds(res)
+}
+
 export interface ModelRow {
   label: string
   steps: number

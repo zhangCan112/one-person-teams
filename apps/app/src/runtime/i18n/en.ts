@@ -143,6 +143,8 @@ export const dict = {
   "insights.sessions.search": "Search sessions",
   "insights.sessions.empty": "No sessions in this range",
   "insights.sessions.archived": "Archived",
+  "insights.sessions.no-meter": "No token attribution",
+  "insights.sessions.no-meter.tip": "This server does not have the token-meter plugin, so its sessions show no purpose rings.",
   "insights.sort.recent": "Recent",
   "insights.sort.tokens": "Tokens",
   "insights.sort.cost": "Cost",

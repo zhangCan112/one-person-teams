@@ -8,6 +8,7 @@ import {
   projectRows,
   rangeDays,
   rangeFrom,
+  sanitizePluginIds,
   sanitizeTrailSummary,
   tokenSlices,
   toolRows,
@@ -15,7 +16,6 @@ import {
   topLevel,
   totalTokens,
 } from "./data"
-
 // SAFETY: 测试只供给聚合函数读取的字段。
 const session = (value: Record<string, unknown>): SessionInfo => value as unknown as SessionInfo
 
@@ -143,6 +143,30 @@ describe("项目与工具、模型排行", () => {
     const stats = { models: [{ model: { providerID: "p", id: "b" }, steps: 2, cost: 0 }, { model: { providerID: "p", id: "a" }, steps: 9, cost: 1.5 }] } as Parameters<typeof modelRows>[0]
 
     expect(modelRows(stats).map((m) => [m.label, m.steps])).toEqual([["p/a", 9], ["p/b", 2]])
+  })
+})
+
+describe("插件清单收窄", () => {
+  const payload = {
+    data: [
+      { id: "token-meter", source: { type: "file" } },
+      { id: "skill-trail" },
+      { id: "" },
+      null,
+      { nope: 1 },
+      "junk",
+    ],
+  }
+
+  test("合法清单取字符串 id 集合，空/畸形行丢弃", () => {
+    expect(sanitizePluginIds(payload)).toEqual(new Set(["token-meter", "skill-trail"]))
+  })
+
+  test("结构不对整体 undefined，提示宁缺毋错", () => {
+    expect(sanitizePluginIds(undefined)).toBeUndefined()
+    expect(sanitizePluginIds("nope")).toBeUndefined()
+    expect(sanitizePluginIds({})).toBeUndefined()
+    expect(sanitizePluginIds({ data: "x" })).toBeUndefined()
   })
 })
 

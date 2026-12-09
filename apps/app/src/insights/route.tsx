@@ -284,6 +284,11 @@ export function InsightsScreen() {
           <div class="ins-toolbar">
             <h2 class="ins-card-title">{language.t("insights.section.sessions")}</h2>
             <span class="ins-count">{String(view.cards().length)}</span>
+            <Show when={view.hasTokenMeter() === false}>
+              <span class="ins-chip" title={language.t("insights.sessions.no-meter.tip")}>
+                {language.t("insights.sessions.no-meter")}
+              </span>
+            </Show>
             <div class="ins-spacer" />
             <input
               type="search"

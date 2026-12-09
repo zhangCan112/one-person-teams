@@ -27,7 +27,7 @@ harness 自带的服务端自定义插件：把每次 LLM 请求的词元按**�
 
 ## 规则
 
-- 全局目录归捆绑同步管，改代码要**重启托管服务**才装载（同 skill-trail）。
+- 全局目录归捆绑同步管；同步落盘即被托管服务热装载（见 [plugins](plugins.md)），改完无需重启。
 - 副本依赖被 `scripts/bundled-plugins.ts` 钉版本：`package.json` 写 `workspace:*` / `catalog:`。
 - 上下文构成的单会话真值视图（另一维度）用官方 `experimental.session.contextUsage`，会话页 Context 面板已展示，不用本插件。
 
@@ -38,4 +38,4 @@ harness 自带的服务端自定义插件：把每次 LLM 请求的词元按**�
 ## 测试
 
 - `plugins/token-meter/meter.test.ts`、`store.test.ts` — 分部计量、真值缩放、幂等、落账闸、LRU、重启恢复（13 例）。
-- RPC 通路与洞察卡无单测，真实页面人工验收（需重启托管服务）。
+- RPC 通路与洞察卡无单测，真实页面人工验收（同步后即热装载）。

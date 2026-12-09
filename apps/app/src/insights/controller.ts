@@ -19,6 +19,7 @@ import {
   childCount,
   dailyBuckets,
   fetchCore,
+  fetchServerPlugins,
   fetchSkillTrail,
   fetchTokenMeter,
   modelRows,
@@ -143,6 +144,28 @@ export function createInsightsController() {
     const m = meter()
 
     return m !== undefined ? new Map(m.sessions.map((s) => [s.sessionID, s.purposes])) : undefined
+  })
+
+  // 托管服务的插件清单（每台一份）：所选服务器有没有 token-meter，会话工具栏的「无归因」
+  // 提示用它。清单取不到就是 undefined，提示不显示；与核心数据一样读一次就够。
+  const pluginQueries = useQueries(() => ({
+    queries: connections().map((item) => ({
+      queryKey: [item.ctx.sdk.scope, "insights.serverPlugins"] as const,
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchServerPlugins(item.ctx.sdk.api, signal),
+      retry: false,
+      staleTime: Number.POSITIVE_INFINITY,
+      gcTime: Number.POSITIVE_INFINITY,
+      placeholderData: (previous: Set<string> | undefined) => previous,
+    })),
+  }))
+
+  const pluginQuery = () => pluginQueries[connections().findIndex((item) => item.key === serverKey())]
+
+  /** undefined = 清单未知（不提示）；false = 该服务器没有 token-meter（提示）。 */
+  const hasTokenMeter = createMemo(() => {
+    const plugins = pluginQuery()?.isSuccess ? pluginQuery()?.data : undefined
+
+    return plugins !== undefined ? plugins.has("token-meter") : undefined
   })
 
   // 会话全量（含归档），来自分页拉取，与统计同源。
@@ -280,6 +303,7 @@ export function createInsightsController() {
       activeSkill,
       meter,
       meterBySession,
+      hasTokenMeter,
       interrupted,
       failedSessions,
       issues,

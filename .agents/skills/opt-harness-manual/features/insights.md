@@ -27,6 +27,7 @@
 - 技能排行（按技能名）：`client.rpc(SkillTrail).summary({})`（`plugins/skill-trail/rpc.ts` 的契约），载荷 unknown，`sanitizeTrailSummary` 收窄后使用。载荷还带 `unused`/`availableCount`（可见技能里 agent 从未自行触发的清单——「描述没写好」信号）。
 - 词元去向（按用途归因）：`client.rpc(TokenMeter).summary({})`（`plugins/token-meter/rpc.ts` 的契约），`sanitizeTokenMeter` 收窄。prompt 分项=真值总量×字符占比估算，思考/回复=真值。没有数据时该卡回落到计费桶的「词元构成」。会话卡迷你环只画用途构成（`summary` 的 `sessions[]` 按 sessionID 取用），环的悬停提示是 top 3 桶的用途摘要；无明细的会话不渲染环（缺数据≠零值）。用途配色在 `route.tsx` 的 `METER_COLORS`（每类一色、静态 600 档、跨卡一致），计费桶色 `TOKEN_COLORS` 只给回落卡。单会话的当前上下文构成（真值、另一维度）走官方 `experimental.session.contextUsage`，在会话页 Context 面板。
 - 按天的 token 由会话最后一次活动日归集——统计接口没有按天词元，这是近似。
+- 插件清单（「无归因」提示用）：`client.plugin.list()`（官方公开接口 `GET /api/plugin`），`sanitizePluginIds` 收窄成 id 集合。所选服务器没有 `token-meter` 时，会话工具栏显「无归因」提示芯片（键 `insights.sessions.no-meter`，现只有英文源文案）；清单取不到就不显示，宁缺毋错。
 - 技能调用只有工具层面的总数与成败（统计接口的 `skill` 行）。
 - 按技能名的细分来自 harness 自带的 skill-trail 插件：RPC `skill-trail` 的 `summary` 方法（契约 `plugins/skill-trail/rpc.ts`），给出按技能的终身计数、窗口计数与出现过的会话（见 [skill-trail](skill-trail.md)）。插件没装载、失败或畸形时回落到统计口径的技能卡；插件装载之后的调用才有记录，卡片标注统计起点。DSH 有而本页没有：耗时统计环、按命令拆分、按天费用的精确归因。
 
@@ -46,6 +47,6 @@
 
 ## 测试
 
-- `apps/app/src/insights/data.test.ts` — 范围边界、词元合计与缓存命中、范围内筛选、每日归集、项目/工具/模型排行、skill-trail RPC 载荷收窄。
+- `apps/app/src/insights/data.test.ts` — 范围边界、词元合计与缓存命中、范围内筛选、每日归集、项目/工具/模型排行、skill-trail RPC 载荷收窄、插件清单收窄。
 - `apps/app/src/shell/state/layout.test.ts` 的「%s has its own layout route」表覆盖 `/insights`。
 - 界面行为没有单测，在真实页面逐项人工验收。
