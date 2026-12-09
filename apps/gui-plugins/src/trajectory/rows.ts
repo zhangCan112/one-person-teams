@@ -189,6 +189,14 @@ function textOf(value: unknown): string {
   return typeof value === "string" ? value : ""
 }
 
+/**
+ * 包在 `<system-reminder>` 标签里的话只留里面的话（别的项目里有这种合成消息：没有 metadata，
+ * 正文是「用户打开了某个文件」之类的提醒）；只是提到这个标签的正文原样返回。
+ */
+function unwrapReminder(text: string): string {
+  return text.replace(/^\s*<system-reminder>\s*([\s\S]*?)\s*<\/system-reminder>\s*/, "$1")
+}
+
 export type ContextSource = "instruction" | "background" | "subagent" | "notice" | "automation" | "other"
 
 /**
@@ -325,7 +333,7 @@ export function buildRows(messages: readonly SessionMessageInfo[]): Row[] {
         created,
         source: source.source,
         detail: source.detail,
-        text: preview(message.text || message.description || ""),
+        text: preview(unwrapReminder(message.text) || message.description || ""),
       })
       continue
     }

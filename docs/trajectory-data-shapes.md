@@ -3,6 +3,8 @@
 只读审计，2026-12-08，本机官方 OpenCode v2.4.5。证据来源：类型定义（`apps/plugin`、`.bun/@opencode+ai@2.4.5`、`@opencode+schema@2.4.5`、`@opencode+client@2.4.5`）、官方库 `opencode.db`（`kv` 表 `plugin:…:request|head|messages`，5 个会话 248 条记录）、真实 `buildRows` 跑真实数据。`rows.ts` 的 `headSummary` 数组修复**已提交**（`9847586`），全局插件副本与仓库一致。
 
 > **2026-12-09 更新**：轨迹页已改读官方 OpenCode 2.4.6 的公开接口 `experimental.session.contextUsage`，不再使用本文审计的自定义插件记录（提交 `91c4024`）。第 1 节关于 `context` 钩子事件形状的结论仍是理解请求内容的参考；第 6 节里 `tracker.ts` 解码器和第 7 节的插件存储描述的是已删除的代码。接口返回的形状以 `apps/gui-plugins/src/trajectory/prompt.ts` 的解码为准。
+>
+> **2026-12-09 补充**：别的项目的会话里有 `<system-reminder>…</system-reminder>` 合成消息（`type:"synthetic"`、没有 metadata，正文是「用户打开了某个文件」一类的提醒），所以第 0 节第 2 条和第 2 节表格里的「本版本不存在」只对本仓库的会话成立。轨迹页把它画成「注入」上下文行，正文去掉外层标签（`rows.ts` 的 `unwrapReminder`）。
 
 ## 0. 结论
 

@@ -225,6 +225,17 @@ describe("buildRows", () => {
     ])
   })
 
+  test("包在 <system-reminder> 里的话去掉标签再显示；正文只是提到这个标签的不动", () => {
+    const rows = buildRows(
+      [
+        synthetic("msg_1", '<system-reminder>Note: The user opened the file "a.md".</system-reminder>\n', {}),
+        synthetic("msg_2", "see <system-reminder> above", {}),
+      ].concat([assistant("msg_3", 1_000)]),
+    )
+    const context = rows.filter((row) => row.kind === "context")
+    expect(context.map((row) => row.kind === "context" && row.text)).toEqual(['Note: The user opened the file "a.md".', "see <system-reminder> above"])
+  })
+
   test("系统消息写明哪些提示词来源变了；自动唤醒是上下文行，不开轮次", () => {
     const rows = buildRows(
       [
