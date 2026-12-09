@@ -37,7 +37,8 @@ date: 2026-12-08
   - 种类标签：右对齐，19px 高，10px 字、字重 650，内边距 0 5px，圆角 2px。
 - **内容列**：单行省略。工具行是两栏：`工具名 参数` 和 `→ 结果`，两栏各占一半左右，等宽字体。工具名用主文字色，参数用次文字色，箭头用最淡的文字色，出错时结果标红。助手消息只调了工具时，内容写「（仅工具调用）」，用弱文字色。
 - 表里**没有**每行的耗时、词元、成本列；这些都在检查器里。
-- 折叠：一轮折起来后，用户行下面留一条 20px 的「… N 个步骤」摘要行；一步的调用折起来后留一条「… N 个工具调用」。
+- 折叠：一轮折起来后，用户行下面留一条 20px 的「… N 个步骤」摘要行；一步的调用折起来后留一条「… N 个工具调用」；子调用收起后，subagent 调用行下面留一条「… N 个子调用」。
+- **子调用**（DSH 的 `subtool` 行）：子会话里的每次工具调用缩进挂在父会话对应的 subagent 调用下面（内容列左缩进 26px），标签是更淡的琥珀（文字色是琥珀 62% 混次文字色）。调用行被「调用」开关藏掉时，子调用跟着藏；点摘要行单独展开那一次调用。
 - 选中行底色是「激活」底色，悬停是「悬停」底色。时间概览条拖选区间后，区间外的行不透明度降到 0.24；搜索时没命中的行不参与（DSH 是只留命中行）。
 
 种类标签的配色（DSH 用 `color-mix` 从它的调色板调出来）：
@@ -118,13 +119,13 @@ date: 2026-12-08
   | {
       readonly kind: "summary"
       readonly id: string
-      /** 折起来的是一轮还是一步的调用。 */
-      readonly of: "turn" | "calls"
-      /** 被折叠的那一轮或那一步的行 id。 */
+      /** 折起来的是一轮、一步的调用，还是一次调用的子调用。 */
+      readonly of: "turn" | "calls" | "subcalls"
+      /** 被折叠的那一轮、那一步或那次调用的行 id。 */
       readonly target: string
       /** 折掉的步骤数（`of: "turn"` 时有）。 */
       readonly steps: number
-      /** 折掉的工具调用名，按出现顺序（`of: "calls"` 时有）。 */
+      /** 折掉的工具调用名，按出现顺序（`of: "calls"`、`"subcalls"` 时有）。 */
       readonly toolNames: readonly string[]
     }
   ```
@@ -132,7 +133,8 @@ date: 2026-12-08
 
 ### 纯逻辑（`machine.ts`）
 
-- `visibleRows`：一轮折起来时，轮次行后面跟一条摘要行；一步的调用折起来时，步骤行后面跟一条摘要行。
+- `visibleRows`：一轮折起来时，轮次行后面跟一条摘要行；一步的调用折起来时，步骤行后面跟一条摘要行；子调用收起时，调用行后面跟一条 `summary/subcalls/<调用行 id>`。
+- 子调用行（`kind: "subtool"`）由 `buildSubcalls` 从子会话的消息生成，`withSubcalls` 插在对应的调用行后面；父子怎么对见功能手册的「规则」。
 - 新增 `turnSections(rows)`：给每一行标出它属于第几轮（`number | null`，`null` 是「轮次之间」）以及它是不是这一轮的第一行。
 - `leadingTurnNeedsParent`：摘要行不算。
 - 请求号的分配放在 `buildRows`：每个步骤（助手消息）依次编号，从 1 起。
@@ -263,6 +265,9 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 | `toolbar.calls` | 调用 |
 | `toolbar.expandCalls` | 展开所有调用 |
 | `toolbar.collapseCalls` | 收起所有调用 |
+| `toolbar.subcalls` | 子调用 |
+| `toolbar.expandSubcalls` | 展开所有子调用 |
+| `toolbar.collapseSubcalls` | 收起所有子调用 |
 | `toolbar.search` | 搜索轨迹 |
 | `toolbar.searchPlaceholder` | 搜索 |
 | `kind.system` | 系统 |
@@ -271,6 +276,7 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 | `kind.compacted` | 已压缩 |
 | `kind.assistant` | 助手 |
 | `kind.tool` | 工具 |
+| `kind.subtool` | 子调用 |
 | `kind.event` | 事件 |
 | `group.step` | 第 {step} 步 |
 | `request.label` | 请求 #{request} |
@@ -353,6 +359,7 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 | `status.completed` | 已完成 |
 | `summary.steps` | {count} 个步骤 |
 | `summary.toolCalls` | {count} 个工具调用 |
+| `summary.subcalls` | {count} 个子调用 |
 | `timeline.aria` | 轨迹时间线 |
 | `timeline.turn` | 第 {index} 轮的时间线 |
 | `timeline.noTimingData` | 无计时数据 |
@@ -369,7 +376,7 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 - 账本里没有「请求 · 时间」行；每步左上有请求圆点，悬停能看到「请求 #N」。
 - 标签有颜色：用户蓝、上下文绿、助手紫、工具琥珀、系统和已压缩灰。
 - 每轮第一行左上有「第 N 轮」小标签；选中行左边有强调色竖条。
-- 一轮折叠后留「… N 个步骤」；调用折叠后留「… N 个工具调用」。
+- 一轮折叠后留「… N 个步骤」；调用折叠后留「… N 个工具调用」；子调用收起后留「… N 个子调用」，默认展开。
 - 概览条三条泳道和账本对得上；点一条选中对应行。
 - 检查器有页签，内容和「检查器」一节一致。
 - 类型检查和测试通过；功能手册条目和索引是最新的。

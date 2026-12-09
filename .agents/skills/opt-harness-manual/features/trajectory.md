@@ -1,6 +1,6 @@
 # 轨迹页签
 
-本仓库自研的会话观察器：按轮次列出每一步、工具调用与结果、注入的上下文和自动唤醒；每一步是一个请求圆点，写了字或思考过的步骤标「助手」，只调了工具的标「工具」，具体的工具调用各占一行也标「工具」；账本窄于 620px 时种类标签收成同色的图标。表头一行是当前的系统提示词。点一行或一个圆点，在右侧的检查器里看记录或请求的详情，时间概览条同时缩到这一轮；再点一下回到什么都没选。界面照 DSH（DeepSeek Harness）的「轨迹」页做，读起来接近；它不是官方 Web UI 的功能，没有可搬运的官方实现。
+本仓库自研的会话观察器：按轮次列出每一步、工具调用与结果、注入的上下文和自动唤醒；每一步是一个请求圆点，写了字或思考过的步骤标「助手」，只调了工具的标「工具」，具体的工具调用各占一行也标「工具」；subagent 调用下面缩进挂着子会话里的工具调用（标「子调用」，更淡的琥珀）；账本窄于 620px 时种类标签收成同色的图标。表头一行是当前的系统提示词。点一行或一个圆点，在右侧的检查器里看记录或请求的详情，时间概览条同时缩到这一轮；再点一下回到什么都没选。界面照 DSH（DeepSeek Harness）的「轨迹」页做，读起来接近；它不是官方 Web UI 的功能，没有可搬运的官方实现。
 
 ## 入口
 
@@ -18,8 +18,8 @@
 - `apps/gui-plugins/src/trajectory/ledger.tsx`、`ledger.css` — 账本的一行：请求圆点、轮次标签、种类标签、选中竖条、工具行两栏、摘要行
 - `apps/gui-plugins/src/trajectory/overview.tsx`、`timeline.ts` — 时间概览条；`timeline.ts` 把行换算成泳道条。选中某一轮里的行时只画这一轮（右上角写明第几轮），没选中画整个会话。按实际时长排时，没有任何条在跑的空档不按真实长度画：`fitTimeline` 把它压成一段固定宽度的斜纹「空闲」带（悬停显示真实时长），所有空闲带合计约占忙的时间的一成半。轨道上可以点一根条选中对应行、按住拖动框选一段（区间外的条和账本的行淡下去，Escape 或双击取消）、滚轮以指针为中心缩放、放大后按住右键拖动平移（`viewport.ts` 是纯计算）；悬停半秒出提示。这些只在「时长」打开时有
 - `apps/gui-plugins/src/trajectory/inspector.tsx` — 检查器：头、页签；记录的概述／预览／原始内容／来源／参数／结果／Schema／计时，请求的概述／选项／用量／计时，系统行的概述／系统提示词／工具
-- `apps/gui-plugins/src/trajectory/rows.ts` — 会话消息 → 行（轮次、步骤、工具、上下文、事件、摘要）；步骤带请求号和尝试次数，有步骤时最前面加一行系统提示词。`stepTitle` 决定步骤行的正文（文字、思考、仅工具调用），`stepKind` 据此决定标签是「助手」还是「工具」
-- `apps/gui-plugins/src/trajectory/machine.ts` — 折叠、可见行、轮次分区（`turnSections`、`turnRows`）、选中的落点（`toggleSelection`）、跟随底部
+- `apps/gui-plugins/src/trajectory/rows.ts` — 会话消息 → 行（轮次、步骤、工具、上下文、事件、摘要）；步骤带请求号和尝试次数，有步骤时最前面加一行系统提示词。`stepTitle` 决定步骤行的正文（文字、思考、仅工具调用），`stepKind` 据此决定标签是「助手」还是「工具」。子调用：`subcallTargets` 把子会话配到一次 subagent 调用上，`buildSubcalls` 把子会话消息里的工具片段做成 `subtool` 行，`withSubcalls` 把它们插到对应的调用行后面
+- `apps/gui-plugins/src/trajectory/machine.ts` — 折叠（轮次、调用、子调用三面）、可见行、轮次分区（`turnSections`、`turnRows`）、选中的落点（`toggleSelection`）、跟随底部
 - `apps/gui-plugins/src/trajectory/search.ts` — 搜索的匹配和状态机
 - `apps/gui-plugins/src/trajectory/layout.ts` — 宽屏并排、窄屏覆盖的判定和宽度夹取
 - `apps/gui-plugins/src/trajectory/usage.ts`、`format.ts` — 每步用量、计时和数值写法
@@ -38,7 +38,7 @@
 
 ## 状态机
 
-- `apps/gui-plugins/src/trajectory/machine.ts` — 跟随底部、折叠（`Fold` 的整体开关加例外清单）、可见行（折叠处插摘要行）
+- `apps/gui-plugins/src/trajectory/machine.ts` — 跟随底部、折叠（`Fold` 的三面整体开关加例外清单：轮次、调用、子调用）、可见行（折叠处插摘要行；子调用行跟着调用行走，调用行藏掉时一起藏掉）
 - `apps/gui-plugins/src/trajectory/search.ts` — 搜索：关、开，命中列表变化时保持当前位置
 - 提示词的读取有三态（还在读、读不到、读到了），由 `prompt.ts` 的 `promptLoad` 从 `createLatest` 的结果推出；同一个会话重读失败时留着上一次读到的。
 - 选中状态在 `tab.tsx` 的 store 里：一行（`{ kind: "row", id }`）或一个请求（`{ kind: "request", id }`，`id` 是步骤行的 id），换了会话或行消失就当作没选中。再点同一个选中的行或圆点就取消选中（`toggleSelection`）；同一行从记录换成请求不算再点
@@ -53,6 +53,7 @@
 - 读取的来源键要带最后一条助手消息的 `streamed` 和 `completed`：消息一开始就有 id，流完才补这两个数，窗口的当前占用要到那时才更新。
 - 焦点在行里的控件上（请求圆点）时，行自己的键盘处理要让开，否则键盘永远打不开请求。
 - 注入内容（嵌套 `AGENTS.md`、后台任务、子代理、技能正文、自动唤醒）都是已保存的会话消息，从消息读，不要另建快照；自动唤醒（automation）不新开一轮。
+- 子调用：打开轨迹页时先 `session.sync(会话, { children: true })` 读子会话清单，再给配上的子会话各 `message.sync` 一页，不翻更早的页。父子怎么对：官方接口给的工具片段没有 `metadata.sessionID`，先认调用结果里写的「sessionID: ses_…」，没写的按时间配（子会话创建时刻在调用结束后 2 秒内，取最接近的一次）；对不上的子会话不出行。只列子会话的工具调用，不列它的助手步骤；时间概览条不画子调用；搜索只搜父会话的消息。
 - 颜色只写主题的 CSS 变量和 `color-mix`；Tailwind 的调色板类名（`text-blue-600` 这类）在这套主题里没有定义，会变成灰色。
 - 行渲染遵守 `apps/app/AGENTS.md` 的「Timeline stability」：虚拟列表、焦点、滚动写入和 `:has()` 规则同样适用。
 - 文案有英文、简体和繁体（`i18n/en.ts`、`zh.ts`、`zht.ts`），三份的键集要一致；计数文案用 `.one`／`.other`，占位符用双花括号。
@@ -66,5 +67,5 @@
 
 ## 测试
 
-- `apps/gui-plugins/src/trajectory/*.test.ts` — 行、折叠与分区、时间概览的换算、布局、格式、搜索、用量；`prompt.test.ts` 覆盖接口返回的解码、会话核对和重读依据
+- `apps/gui-plugins/src/trajectory/*.test.ts` — 行、折叠与分区、时间概览的换算、布局、格式、搜索、用量；`prompt.test.ts` 覆盖接口返回的解码、会话核对和重读依据；`rows.test.ts` 的 `buildSubcalls` 覆盖父子配对（结果里的 id、按时间、对不上）
 - 界面行为没有单元测试，靠在真实会话上逐项看；要挑一个别的项目、从没装过自定义插件的老会话
