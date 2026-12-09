@@ -84,6 +84,8 @@ export type Row =
       /** 结果的预览；没跑完就是空。 */
       readonly result: string
       readonly error: string | undefined
+      /** 后台 subagent 调用启动的子会话 id（结果里写着时才有）。 */
+      readonly child?: string
     }
   | {
       /**
@@ -96,6 +98,8 @@ export type Row =
       readonly call: string
       /** 子会话的 id。 */
       readonly sessionID: string
+      /** 这条工具调用所在的子会话消息。 */
+      readonly messageID: string
       readonly toolID: string
       readonly name: string
       readonly status: "streaming" | "running" | "completed" | "error"
@@ -326,7 +330,15 @@ export function buildRows(messages: readonly SessionMessageInfo[]): Row[] {
       })
 
       for (const tool of tools) {
-        rows.push({ kind: "tool", id: `tool/${message.id}/${tool.id}`, messageID: message.id, toolID: tool.id, ...toolFields(tool) })
+        rows.push({
+          kind: "tool",
+          id: `tool/${message.id}/${tool.id}`,
+          messageID: message.id,
+          toolID: tool.id,
+          ...toolFields(tool),
+          // 后台 subagent 调用的结果里写着它启动的子会话（「sessionID: ses_…」），配对子调用时直接认。
+          ...(tool.name === "subagent" && subagentSession(tool) ? { child: subagentSession(tool) } : {}),
+        })
       }
       continue
     }
@@ -389,18 +401,53 @@ type ToolPart = Extract<SessionMessageInfo, { type: "assistant" }>["content"][nu
 /** 配对子会话时要看的一个会话：它的 id、父会话和创建时刻。 */
 export type SubSession = {
   readonly id: string
-  readonly parentID: string | undefined
+  readonly parentID?: string | undefined | undefined
   readonly time: { readonly created: number }
 }
 
 /** 后台子会话在调用「结束」（其实是把孩子启动起来）之后多久之内创建，就算这次调用的。 */
 const SUBCALL_WINDOW = 2_000
 
+/** 后台 subagent 调用的结果里写的子会话 id：「…(sessionID: ses_…)…」。没写就是 undefined。 */
+function subagentSession(tool: ToolPart): string | undefined {
+  if (tool.state.status !== "completed") return undefined
+  return /\bsessionID:\s*(ses_\w+)/.exec(messageText({ content: tool.state.content }))?.[1]
+}
+
+/**
+ * `rows` 里哪几次 subagent 调用挂着子会话：子会话 id → 父会话里那条调用行的 id。
+ * 后台调用的结果里写着子会话的 id，直接认；没写的（别的执行方式）按时间配：一个子会话归给结束时刻在
+ * 它创建之前、最接近的那次调用（实测孩子在调用结束后十几毫秒创建）。离哪次调用都太远的、
+ * 父会话不是这个会话的不算。
+ */
+export function subcallTargets(
+  rows: readonly Row[],
+  sessionID: string,
+  children: readonly SubSession[],
+): ReadonlyMap<string, string> {
+  const calls = rows.flatMap((row) => (row.kind === "tool" && row.name === "subagent" ? [row] : []))
+  const targets = new Map<string, string>()
+  const timed: typeof calls = []
+  for (const call of calls) {
+    if (call.child !== undefined) targets.set(call.child, call.id)
+    else if (call.completed !== undefined) timed.push(call)
+  }
+  for (const child of children) {
+    if (child.parentID !== sessionID || targets.has(child.id)) continue
+    let call: Extract<Row, { kind: "tool" }> | undefined
+    for (const candidate of timed) {
+      const gap = child.time.created - candidate.completed!
+      if (gap < -50 || gap > SUBCALL_WINDOW) continue
+      if (call === undefined || gap < child.time.created - call.completed!) call = candidate
+    }
+    if (call !== undefined) targets.set(child.id, call.id)
+  }
+  return targets
+}
+
 /**
  * 子会话里的工具调用，缩进挂在父会话里对应的那次 subagent 调用下面（DSH 的 `subtool` 行）。
- * 官方接口给的工具片段不带子会话的 id，所以按时间配对：一个子会话归给结束时刻在它创建之前、
- * 最接近的那次调用（实测孩子在调用结束后十几毫秒创建）；离哪次调用都太远的不出行。
- * `messagesOf` 给出一个子会话已加载的消息；还没加载到就当空的。
+ * 哪个子会话归哪次调用见 `subcallTargets`；`messagesOf` 给出一个子会话已加载的消息，还没加载到就当空的。
  */
 export function buildSubcalls(
   rows: readonly Row[],
@@ -408,27 +455,20 @@ export function buildSubcalls(
   children: readonly SubSession[],
   messagesOf: (childID: string) => readonly SessionMessageInfo[],
 ): Row[] {
-  const calls = rows.flatMap((row) => (row.kind === "tool" && row.name === "subagent" && row.completed !== undefined ? [row] : []))
+  const targets = subcallTargets(rows, sessionID, children)
   const result: Row[] = []
-  for (const child of children) {
-    if (child.parentID !== sessionID) continue
-    let call: Extract<Row, { kind: "tool" }> | undefined
-    for (const candidate of calls) {
-      const gap = child.time.created - candidate.completed!
-      if (gap < -50 || gap > SUBCALL_WINDOW) continue
-      if (call === undefined || gap < child.time.created - call.completed!) call = candidate
-    }
-    if (call === undefined) continue
-    for (const message of messagesOf(child.id)) {
+  for (const [childID, call] of targets) {
+    for (const message of messagesOf(childID)) {
       if (message.type !== "assistant") continue
       for (const tool of message.content) {
         if (tool.type !== "tool") continue
         result.push({
           kind: "subtool",
-          id: `subtool/${child.id}/${message.id}/${tool.id}`,
+          id: `subtool/${childID}/${message.id}/${tool.id}`,
           /** 挂在下面的是哪一次调用（父会话里那条调用行的 id）。 */
-          call: call.id,
-          sessionID: child.id,
+          call,
+          sessionID: childID,
+          messageID: message.id,
           toolID: tool.id,
           ...toolFields(tool),
         })
@@ -436,6 +476,25 @@ export function buildSubcalls(
     }
   }
   return result
+}
+
+/**
+ * 把子调用行（`buildSubcalls` 给的）插在各自挂的那条调用行后面，按子会话创建的先后。
+ * 找不到调用行的不插：`visibleRows` 只认紧跟在调用行后面的子调用行。
+ */
+export function withSubcalls(rows: readonly Row[], subtools: readonly Row[]): Row[] {
+  if (subtools.length === 0) return [...rows]
+  const byCall = new Map<string, Row[]>()
+  for (const row of subtools) {
+    if (row.kind !== "subtool") continue
+    const list = byCall.get(row.call)
+    if (list) list.push(row)
+    else byCall.set(row.call, [row])
+  }
+  return rows.flatMap((row) => {
+    const nested = row.kind === "tool" ? byCall.get(row.id) : undefined
+    return nested ? [row, ...nested] : [row]
+  })
 }
 
 /** 其他消息的单行摘要。 */

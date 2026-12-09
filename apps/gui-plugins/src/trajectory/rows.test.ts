@@ -92,6 +92,28 @@ describe("buildSubcalls", () => {
     expect(rows[1]).toMatchObject({ name: "grep", status: "running", text: "x", duration: undefined, result: "" })
   })
 
+  test("调用的结果里写着子会话的 id 时直接认它；别的子会话再按时间配", () => {
+    const parent = buildRows([
+      assistant("msg_1", 1_000, {
+        content: [
+          tool("c1", "subagent", { status: "completed", input: { agent: "general" }, content: "The subagent is working in the background (sessionID: ses_a). You will receive its result." }, 1_100, {
+            ran: 1_195,
+            completed: 1_200,
+          }),
+          subagent("c2", 1_100, 5_000),
+        ],
+      }),
+    ])
+    // `ses_a` 创建得离哪次调用都很远：只因为结果里写着它的 id 才归给 c1；`ses_b` 按时间归给 c2。
+    const rows = buildSubcalls(parent, "ses_p", [child("ses_a", 9_000), child("ses_b", 5_012)], (id) =>
+      messages(id, [tool("t1", "read", { status: "completed", input: {} }, 1_300)]),
+    )
+    expect(calls(rows)).toEqual([
+      ["subtool/ses_a/ses_a_a/t1", "tool/msg_1/c1"],
+      ["subtool/ses_b/ses_b_a/t1", "tool/msg_1/c2"],
+    ])
+  })
+
   test("创建时刻离哪次调用都太远、或者父会话不是这个会话的子会话不出行；没结束的调用不参与", () => {
     const parent = buildRows([assistant("msg_1", 1_000, { content: [subagent("c1", 1_100, 1_200), tool("c2", "subagent", { status: "running" }, 1_100)] })])
     const rows = buildSubcalls(parent, "ses_p", [child("ses_far", 9_000), child("ses_other", 1_204, "ses_q")], (id) => messages(id, [tool("t1", "read", { status: "completed", input: {} }, 1_300)]))

@@ -152,12 +152,12 @@ export function leadingTurnNeedsParent(rows: readonly Row[]): boolean {
 /**
  * 表里实际显示的行：收起的轮次只剩轮次行加一条摘要行，收起调用的步骤后面不列工具调用行、
  * 也换成一条摘要行。摘要行紧跟在它的锚点行（轮次行、步骤行）后面，id 是 `summary/<of>/<target>`。
- * `subtools` 是子会话的工具调用（`buildSubcalls` 给的）：跟着它挂的那条调用行走，调用行藏掉时一起藏掉；
- * 子调用收起时调用行后面换一条摘要行，id 是 `summary/subcalls/<调用行 id>`。
+ * 子调用行（子会话的工具调用，`buildSubcalls` 给的，紧跟在它挂的那条调用行后面）跟着调用行走，
+ * 调用行藏掉时一起藏掉；子调用收起时调用行后面换一条摘要行，id 是 `summary/subcalls/<调用行 id>`。
  */
-export function visibleRows(rows: readonly Row[], fold: Fold, subtools: readonly Row[] = []): Row[] {
+export function visibleRows(rows: readonly Row[], fold: Fold): Row[] {
   const calls = new Map<string, Extract<Row, { kind: "subtool" }>[]>()
-  for (const row of subtools) {
+  for (const row of rows) {
     if (row.kind !== "subtool") continue
     const list = calls.get(row.call)
     if (list) list.push(row)
@@ -201,6 +201,7 @@ export function visibleRows(rows: readonly Row[], fold: Fold, subtools: readonly
   }
 
   for (const row of rows) {
+    if (row.kind === "subtool") continue
     if (row.kind === "turn") {
       flushCalls()
       flushTurn()

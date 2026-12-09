@@ -154,8 +154,9 @@ describe("fold", () => {
       { kind: "subtool", id: "subtool/s/m/t2", call: "tool/a1/x", name: "grep" },
       // SAFETY: `visibleRows` reads only `kind`, `id`, `call` and the tool `name` of a subcall row.
     ] as unknown as Row[]
+    const nested = (base: readonly Row[], extra: readonly Row[]) => [...base, ...extra]
     const open = toggleFold(createFold(), { kind: "calls" })
-    expect(ids(visibleRows(rows, open, calls))).toEqual([
+    expect(ids(visibleRows(nested(rows, calls), open))).toEqual([
       "turn/a",
       "step/a1",
       "tool/a1/x",
@@ -166,7 +167,7 @@ describe("fold", () => {
       "tool/b1/x",
     ])
     const oneStep = toggleFold(open, { kind: "step", id: "step/a1" })
-    expect(ids(visibleRows(rows, oneStep, calls))).toEqual([
+    expect(ids(visibleRows(nested(rows, calls), oneStep))).toEqual([
       "turn/a",
       "step/a1",
       "summary/calls/step/a1",
@@ -183,10 +184,11 @@ describe("fold", () => {
       { kind: "subtool", id: "subtool/s/m/t3", call: "tool/b1/x", name: "write" },
       // SAFETY: `visibleRows` reads only `kind`, `id`, `call` and the tool `name` of a subcall row.
     ] as unknown as Row[]
+    const nested = (base: readonly Row[], extra: readonly Row[]) => [...base, ...extra]
     const open = toggleFold(createFold(), { kind: "calls" })
     const folded = toggleFold(open, { kind: "subcalls" })
     expect(folded).toMatchObject({ subcalls: "folded", subcallExceptions: [] })
-    const shown = visibleRows(rows, folded, calls)
+    const shown = visibleRows(nested(rows, calls), folded)
     expect(ids(shown)).toEqual([
       "turn/a",
       "step/a1",
@@ -200,7 +202,7 @@ describe("fold", () => {
     expect(shown[3]).toMatchObject({ of: "subcalls", target: "tool/a1/x", steps: 0, toolNames: ["read", "grep"] })
 
     const one = toggleFold(folded, { kind: "call", id: "tool/b1/x" })
-    expect(ids(visibleRows(rows, one, calls))).toEqual([
+    expect(ids(visibleRows(nested(rows, calls), one))).toEqual([
       "turn/a",
       "step/a1",
       "tool/a1/x",
