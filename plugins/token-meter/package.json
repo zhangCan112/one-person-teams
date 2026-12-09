@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "opencode-token-meter",
+  "version": "0.1.0",
+  "description": "OpenCode plugin: per-purpose token attribution (system prompt, tool definitions, user messages, tool results, thinking, replies). Bundled with OPT Harness; exposes an RPC summary consumed by the insights page.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.ts",
+    "./rpc": "./rpc.ts"
+  },
+  "scripts": {
+    "test": "bun test --only-failures",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opencode/plugin": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "5"
+  }
+}

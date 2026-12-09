@@ -96,6 +96,8 @@ export function NavigationSessions(props: {
   navigation: NavigationWindow
   groups: NavigationGroupsStore
   onNewSession: () => void
+  /** 全局页面（洞察）的入口，新会话行的上面。 */
+  onInsights?: () => void
   /** The shell's own sidebar buttons, shown after New session. */
   actions?: JSX.Element
 }) {
@@ -237,6 +239,7 @@ export function NavigationSessions(props: {
         setState("expanded", id, (state.expanded[id] ?? 0) + moreStep(settings.navigation.get().show))
       }}
       onNewSession={props.onNewSession}
+      onInsights={props.onInsights}
       onClearFilters={() => setLocal("filters", EMPTY_FILTERS)}
       onPin={pin}
       rowActions={(row) => (

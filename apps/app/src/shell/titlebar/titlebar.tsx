@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, untrack } from "solid-js"
 import { Portal } from "solid-js/web"
-import { useLocation } from "@solidjs/router"
+import { useLocation, useNavigate } from "@solidjs/router"
 import { uuid } from "@opencode/util/uuid"
 import { useDialog } from "@opt-harness/ui/context/dialog"
 import { IconButton } from "@opt-harness/ui/icon-button"
@@ -131,6 +131,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
   const openSettings = useSettingsDialog()
   const dialog = useDialog()
   const location = useLocation()
+  const navigate = useNavigate()
   const mobile = createMediaQuery("(max-width: 767px)")
   const bottom = createMemo(() => mobile() && settings.general.mobileTitlebarPosition() === "bottom")
   const mobileTop = createMemo(() => platform.platform === "web" && mobile() && !bottom())
@@ -351,6 +352,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                 }
 
                 case "automations":
+                case "insights":
                 case "settings":
                 case "connect":
                 case "components":
@@ -380,6 +382,8 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
             }
 
             const openNewTab = () => openDraft(uuid())
+
+            const openInsights = () => navigate("/insights")
 
             const toggleHome = () => tabs.toggleHome({ home: layout.route().type === "home", current: currentTab() })
 
@@ -551,6 +555,36 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                   keybind={command.keybindParts("automations.open")}
                   pressed={layout.route().type === "automations"}
                   onClick={toggleAutomations}
+                />
+              </Show>
+            )
+
+            const insightsButton = (vertical = false) => (
+              <Show
+                when={vertical}
+                fallback={
+                  <Tooltip placement="bottom" value={language.t("insights.title")} class="shrink-0">
+                    <IconButton
+                      type="button"
+                      variant="ghost-muted"
+                      size="large"
+                      class="!w-9 shrink-0"
+                      icon={<Icon name="status" />}
+                      state={layout.route().type === "insights" ? "pressed" : undefined}
+                      onClick={openInsights}
+                      aria-label={language.t("insights.title")}
+                      aria-pressed={layout.route().type === "insights"}
+                    />
+                  </Tooltip>
+                }
+              >
+                <SidebarAction
+                  action="vertical-tabs-insights"
+                  icon="status"
+                  label={language.t("insights.title")}
+                  keybind={[]}
+                  pressed={layout.route().type === "insights"}
+                  onClick={openInsights}
                 />
               </Show>
             )
@@ -1095,6 +1129,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                             <>
                                               {searchButton(true)}
                                               {automationsButton(true)}
+                                              {insightsButton(true)}
                                               <Show when={projectNavigation()} fallback={newSessionButton()}>
                                                 {settingsButton()}
                                               </Show>
@@ -1103,6 +1138,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                         >
                                           {homeButton(true)}
                                           {automationsButton(true)}
+                                          {insightsButton(true)}
                                           {settingsButton()}
                                         </Show>
                                       </div>
@@ -1121,6 +1157,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                               navigation={navigation()}
                                               groups={navigationGroups}
                                               onNewSession={openNewTab}
+                                              onInsights={openInsights}
                                               actions={
                                                 <>
                                                   {homeButton(true)}

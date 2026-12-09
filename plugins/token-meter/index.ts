@@ -1,0 +1,141 @@
+// token-meter 插件 · server 部件 —— 按用途的词元归因（洞察页「词元去向」取数路）。
+// 采集两路（依据 docs/trajectory-view-analysis.md 第八节，2026-12-08 原型实证）：
+//   ① ctx.session.hook("context")——每次 agent 主循环请求发出前，结构化上下文：
+//      sessionID/model/system 分段/messages（类型可分 user|synthetic|skill|assistant）/
+//      tools（工具定义）。compaction/title/generate 有各自独立钩子，不会混入本钩子。
+//   ② ctx.event.subscribe("session.step.ended" / "session.step.failed")——一步=一次请求，
+//      载荷带 tokens 真值（input/output/reasoning/cache）。
+// 计量：prompt 总量（input+cacheRead+cacheWrite 真值）按各类别字符占比摊分；
+//   思考/回复取 usage 真值。字符占比跨语言/JSON 有畸变——总量真值、比例估算，
+//   界面文案要标注（见 GLOSSARY「计量模型」）。
+// 配对：context 钩子把计量按会话挂起（覆盖式），step 事件到达即配对入账；插件重载
+//   丢失挂起计量的步骤不入账（宁缺毋错）。
+// 纪律：全链 try/catch 降级，采集失败绝不影响会话；探针 SKILL_TRAIL_PROBE 同款——
+//   TOKEN_METER_PROBE=1 写 tmpdir JSONL。
+import { Plugin } from "@opencode/plugin"
+import { appendFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { TokenMeter } from "./rpc.ts"
+import { measureContext, str, sumChars } from "./meter.ts"
+import { TokenStore, type TokenStoreIO } from "./store.ts"
+
+const PROBE_ENV = "TOKEN_METER_PROBE"
+const PROBE_FILE = "opencode-token-meter-probe.jsonl"
+
+function probe(entry: Record<string, unknown>): void {
+  if (process.env[PROBE_ENV] !== "1") return
+
+  try {
+    appendFileSync(join(tmpdir(), PROBE_FILE), JSON.stringify(entry) + "\n", "utf8")
+  } catch {
+    // 探针失败静默（观测件绝不反噬主流程）
+  }
+}
+
+export default Plugin.define({
+  id: "token-meter",
+  async setup(ctx: Plugin.Context) {
+    const io: TokenStoreIO = {
+      get: (key) => ctx.storage?.get?.(key) ?? Promise.resolve(undefined),
+      set: (key, value) => ctx.storage?.set?.(key, value) ?? Promise.resolve(),
+      remove: (key) => ctx.storage?.remove?.(key) ?? Promise.resolve(),
+      probe,
+      now: () => Date.now(),
+    }
+    const store = new TokenStore(io)
+    await store.init()
+    void store.prune()
+    let registration: { readonly dispose: () => Promise<void> } | undefined
+
+    // ① 主采集：每次请求发出前量一次分部字符（防御式 ?. ——钩子缺席只少采集面）
+    try {
+      await ctx?.session?.hook?.("context", (input) => {
+        try {
+          const payload = (input ?? {}) as { sessionID?: unknown; model?: unknown }
+
+          const sessionID = str(payload.sessionID)
+          const modelRef = (payload.model ?? {}) as { id?: unknown }
+          const model = str(modelRef.id) || undefined
+          const measure = measureContext(input)
+          const total = sumChars(measure.chars)
+
+          store.holdMeasure(sessionID, measure.chars, model)
+          probe({ hook: "context", sessionID, model, charsTotal: total })
+        } catch {
+          // 降级：计量失败不影响请求
+        }
+      })
+    } catch {
+      // 钩子注册失败：采集面缺席，不反噬插件装载
+      probe({ hook: "context.register.failed" })
+    }
+
+    // ② 真值锚：步结束（含失败）事件的 tokens 与挂起计量配对入账
+    let cleanup: (() => void) | undefined
+    try {
+      const controller = new AbortController()
+      void (async () => {
+        try {
+          const stream = ctx?.event?.subscribe?.({
+            types: ["session.step.ended", "session.step.failed"],
+            signal: controller.signal,
+          })
+
+          if (!stream) return
+
+          for await (const ev of stream) {
+            try {
+              const data = (ev as { data?: unknown })?.data as { sessionID?: unknown; assistantMessageID?: unknown; tokens?: unknown } | undefined
+              const sessionID = str(data?.sessionID)
+              const messageID = str(data?.assistantMessageID)
+              const ok = store.commitStep(sessionID, messageID, data?.tokens)
+              probe({ hook: "step", sessionID, messageID, committed: ok })
+            } catch {
+              // 单事件失败不影响后续
+            }
+          }
+        } catch {
+          // 订阅循环异常不影响主流程
+        }
+      })()
+      cleanup = () => controller.abort()
+    } catch {
+      // event.subscribe 不可用：静默降级
+      probe({ hook: "event.subscribe.failed" })
+    }
+
+    // ③ RPC 出口：summary 暴露按用途的终身归因（契约见 rpc.ts，两端共用）。
+    //    JSON 过一遍再返回：optional 字段在 wire 上本就不存在，免校验面歧义。
+    try {
+      registration = await ctx?.rpc?.register?.(TokenMeter, {
+        summary: async () => {
+          const summary = store.summary()
+          const wire: unknown = JSON.parse(JSON.stringify(summary))
+
+          return wire
+        },
+      })
+      const prevCleanup = cleanup
+      cleanup = () => {
+        prevCleanup?.()
+        try {
+          void registration?.dispose?.()
+        } catch {
+          // 注销失败静默
+        }
+      }
+    } catch {
+      // RPC 注册失败：出口缺席，采集面不受影响
+      probe({ hook: "rpc.register.failed" })
+    }
+
+    return () => {
+      try {
+        cleanup?.()
+      } catch {
+        // 清理失败静默
+      }
+    }
+  },
+})

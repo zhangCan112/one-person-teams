@@ -52,6 +52,8 @@
     "@opt-harness/gui-plugins": "workspace:*",
     "@opencode/plugin": "workspace:*",
     "@opt-harness/session-ui": "workspace:*",
+    "opencode-skill-trail": "workspace:*",
+    "opencode-token-meter": "workspace:*",
     "@opt-harness/ui": "workspace:*",
     "@opencode/util": "catalog:",
     "@opentui/keymap": "catalog:",

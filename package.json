@@ -17,8 +17,8 @@
     "host:lan": "bun scripts/host.ts --lan",
     "dev:lan": "bun scripts/dev.ts --lan",
     "plugins:sync": "bun scripts/bundled-plugins.ts",
-    "typecheck": "bun run --cwd apps/app typecheck:tsc && bun run --cwd apps/ui typecheck:tsc && bun run --cwd apps/session-ui typecheck:tsc && bun run --cwd apps/gui-plugins typecheck:tsc && bun run --cwd apps/plugin typecheck:tsc && bun run --cwd apps/patchmark typecheck && bun run --cwd plugins/glm-quota-wakeup typecheck && bun run --cwd plugins/harness-modes typecheck",
-    "test": "bun run --cwd apps/app test:unit && bun run --cwd apps/app test:browser && bun run --cwd apps/ui test && bun run --cwd apps/session-ui test && bun run --cwd apps/gui-plugins test && bun run --cwd apps/plugin test && bun run --cwd apps/patchmark test && bun run --cwd plugins/glm-quota-wakeup test && bun run --cwd plugins/harness-modes test"
+    "typecheck": "bun run --cwd apps/app typecheck:tsc && bun run --cwd apps/ui typecheck:tsc && bun run --cwd apps/session-ui typecheck:tsc && bun run --cwd apps/gui-plugins typecheck:tsc && bun run --cwd apps/plugin typecheck:tsc && bun run --cwd apps/patchmark typecheck && bun run --cwd plugins/glm-quota-wakeup typecheck && bun run --cwd plugins/harness-modes typecheck && bun run --cwd plugins/skill-trail typecheck && bun run --cwd plugins/token-meter typecheck",
+    "test": "bun run --cwd apps/app test:unit && bun run --cwd apps/app test:browser && bun run --cwd apps/ui test && bun run --cwd apps/session-ui test && bun run --cwd apps/gui-plugins test && bun run --cwd apps/plugin test && bun run --cwd apps/patchmark test && bun run --cwd plugins/glm-quota-wakeup test && bun run --cwd plugins/harness-modes test && bun run --cwd plugins/skill-trail test && bun run --cwd plugins/token-meter test"
   },
   "workspaces": {
     "packages": ["apps/*", "plugins/*"],

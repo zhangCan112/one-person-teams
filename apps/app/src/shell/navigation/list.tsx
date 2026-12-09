@@ -65,6 +65,8 @@ export type NavigationListProps = NavigationRowActions & {
   onToggleSection: (id: string) => void
   onShowMore: (id: string) => void
   onNewSession: () => void
+  /** 全局页面（洞察）的入口，新会话行的上面；不给就不渲染。 */
+  onInsights?: () => void
   onClearFilters: () => void
   /** The Filter button, at the end of the last action row (Settings). */
   filter?: JSX.Element
@@ -292,6 +294,17 @@ export function NavigationList(props: NavigationListProps) {
       onFocusIn={onFocusIn}
     >
       <div class="relative flex w-full shrink-0 flex-col gap-[3px]">
+        <Show when={props.onInsights}>
+          <div data-slot="navigation-insights-row" class="relative flex w-full">
+            <ListAction
+              action="navigation-insights"
+              icon="status"
+              label={language.t("insights.title")}
+              keybind={[]}
+              onClick={() => props.onInsights?.()}
+            />
+          </div>
+        </Show>
         <div data-slot="navigation-new-session-row" class="relative flex w-full">
           <ListAction
             action="navigation-new-session"

@@ -15,6 +15,7 @@
 | 设置窗口 | [settings](features/settings.md) | 路由 `/settings` | `apps/app/src/settings` |
 | 供应商连接与模型选择 | [providers-models](features/providers-models.md) | 模型选择器、设置 › 供应商/模型 | `apps/app/src/providers` |
 | 自动化任务 | [automations](features/automations.md) | 路由 `/automations` | `apps/app/src/automations` |
+| 洞察页（上下文洞察） | [insights](features/insights.md) | 路由 `/insights`、左侧栏顶部行 | `apps/app/src/insights` |
 | 工作区、worktree 与文件 | [workspaces-files](features/workspaces-files.md) | 新建会话选择器、文件/审查面板 | `apps/app/src/workspaces`、`apps/gui-plugins/src/file` |
 | 服务器连接与切换 | [servers](features/servers.md) | 连接页、设置 › 服务器、服务器切换器 | `apps/app/src/servers`、`apps/app/src/runtime/server` |
 | 用量与额度 | [usage](features/usage.md) | 模型选择器、命令 `usage.view` | `apps/app/src/usage` |
@@ -28,6 +29,8 @@
 | 插件体系（宿主、SDK、内置与自定义插件） | [plugins](features/plugins.md) | 会话侧栏、设置 › 扩展 | `apps/app/src/runtime/plugin`、`apps/plugin`、`apps/gui-plugins`、`plugins` |
 | 轨迹页签 | [trajectory](features/trajectory.md) | 会话顶部页面条 › 轨迹（对话旁） | `apps/gui-plugins/src/trajectory` |
 | 模式：极简模式、创造模式 | [modes](features/modes.md) | Agent 选择器 | `plugins/harness-modes`、`scripts/bundled-plugins.ts` |
+| 技能轨迹（skill-trail 插件） | [skill-trail](features/skill-trail.md) | 命令 `/skill-trail`、洞察页技能排行 | `plugins/skill-trail` |
+| 词元去向（token-meter 插件） | [token-meter](features/token-meter.md) | 洞察页「词元去向」卡 | `plugins/token-meter` |
 | 上下文页签与上下文占用 | [context-panel](features/context-panel.md) | 会话侧栏 › Context | `apps/gui-plugins/src/context` |
 
 ## 跨区能力
@@ -54,6 +57,7 @@
 | 设置、Settings、偏好、外观、主题设置、快捷键、keybind、通知、扩展、实验性、关于 | [settings](features/settings.md) |
 | 供应商、provider、模型、model、模型选择器、登录、API key、OAuth、模型变体、effort | [providers-models](features/providers-models.md) |
 | 自动化、automation、定时任务、Run now、cron | [automations](features/automations.md) |
+| 洞察、上下文洞察、统计、用量统计、技能统计、insights | [insights](features/insights.md) |
 | 工作区、workspace、worktree、分支、文件树、文件预览、artifact、代码审查、Review | [workspaces-files](features/workspaces-files.md) |
 | 服务器、server、配对、pairing、二维码、连接、切换服务器、健康检查 | [servers](features/servers.md) |
 | 用量、额度、limits、Go、Go meter、订阅、余额 | [usage](features/usage.md) |
@@ -62,6 +66,8 @@
 | 插件、plugin、GUI 插件、内置插件、插件开关、插件桥接、terminal、文件面板、会话详情、/btw、goal、sources、debug、Office、updater | [plugins](features/plugins.md) |
 | 轨迹、trajectory、请求、请求圆点、系统提示词、工具定义、step | [trajectory](features/trajectory.md) |
 | 模式、极简模式、创造模式、内置模式、Agent preset、对照基线、harness-modes | [modes](features/modes.md) |
+| 技能轨迹、skill-trail、技能统计、技能排行、技能报告、skill 报告 | [skill-trail](features/skill-trail.md) |
+| 词元去向、token-meter、词元统计、按用途归因、token 去向 | [token-meter](features/token-meter.md) |
 | 上下文、Context、上下文占用、token 统计、context usage、导出会话 | [context-panel](features/context-panel.md) |
 | 数据层、API 客户端、事件流、event stream、同步、缓存、持久化、localStorage、schema | [runtime](features/runtime.md) |
 | 多语言、i18n、翻译、语言、locale、文案 | [localization](features/localization.md) |

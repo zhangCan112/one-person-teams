@@ -1,0 +1,835 @@
+﻿/* 洞察页仪表盘。配色纪律（对齐 DSH stat dialog 的语言）：
+   1. 颜色只留给数据与语义——热力格、每日双柱、环图是仅有的彩色（蓝阶梯 + 语义绿），
+      其余全部灰阶层；红/黄只标失败与中断。
+   2. 层级靠排版——标签 faint、值 base、数字 tabular-nums；卡片标题下 0.5px 发丝线。
+   3. 表面是层不是盒子——卡片用 bg-layer-01 填充、无描边；交互态用 overlay-hover。
+   文字遵守 13px 行高不低于紧凑行高的排版规则。 */
+
+.insights-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+}
+
+.ins-title {
+  margin: 0;
+  font-size: 16px;
+  line-height: var(--line-height-base);
+  font-weight: 600;
+  color: var(--v2-text-text-base);
+}
+
+.ins-spacer {
+  flex: 1;
+}
+
+.ins-server {
+  border: 1px solid var(--v2-border-border-base);
+  background: transparent;
+  color: var(--v2-text-text-base);
+  border-radius: 8px;
+  padding: 3px 6px;
+  font-size: 12px;
+  line-height: 16px;
+  max-width: 200px;
+}
+
+/* 段选：容器 hairline，选中态用 overlay-pressed，不用重底色。 */
+
+.ins-ranges {
+  display: inline-flex;
+  border: 1px solid var(--v2-border-border-base);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.ins-range {
+  border: 0;
+  background: transparent;
+  color: var(--v2-text-text-faint);
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ins-range:hover {
+  color: var(--v2-text-text-base);
+  background: var(--v2-overlay-simple-overlay-hover);
+}
+
+.ins-range-active {
+  color: var(--v2-text-text-base);
+  background: var(--v2-overlay-simple-overlay-pressed);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--v2-text-text-accent);
+  outline-offset: 1px;
+}
+
+.ins-loading {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 0;
+}
+
+.ins-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 14px 4px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--v2-state-fg-danger);
+  background: color-mix(in srgb, var(--v2-state-fg-danger) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--v2-state-fg-danger) 30%, transparent);
+  font-size: 13px;
+  line-height: var(--line-height-compact);
+}
+
+.ins-retry {
+  border: 1px solid currentcolor;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  border-radius: 6px;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+
+/* KPI：Stat 卡（DSH 语言）：层底、居中，标签/大数/副行。 */
+
+.ins-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 14px 10px;
+}
+
+.ins-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 3px;
+  min-width: 0;
+  background: var(--v2-background-bg-layer-01);
+  border-radius: 10px;
+  padding: 12px 10px;
+}
+
+.ins-kpi-label {
+  max-width: 100%;
+  color: var(--v2-text-text-faint);
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ins-kpi-value {
+  max-width: 100%;
+  font-size: 20px;
+  line-height: var(--line-height-base);
+  font-weight: 600;
+  color: var(--v2-text-text-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.ins-kpi-sub {
+  max-width: 100%;
+  color: var(--v2-text-text-faint);
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ins-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 14px 14px;
+  overflow-y: auto;
+}
+
+/* 卡片：层底色填充，无描边；标题下 0.5px 发丝线（DSH stat dialog 的签名）。 */
+
+.ins-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ins-span-all {
+  grid-column: 1 / -1;
+}
+
+/* 日用量卡跨两列；窄栅格时收成整行/单列。 */
+.ins-span-2 {
+  grid-column: span 2;
+}
+
+/* 撑满卡身的图表卡：内容纵向填满，不留半截空白。 */
+.ins-card-fill {
+  display: flex;
+  flex-direction: column;
+}
+
+.ins-card-fill > .ins-bars {
+  flex: 1;
+  min-height: 170px;
+}
+
+.ins-card-fill > .ins-heat {
+  flex: 1;
+  justify-content: center;
+}
+
+.ins-card-fill > .ins-donut-wrap {
+  flex: 1;
+  align-items: center;
+}
+
+.ins-card {
+  background: var(--v2-background-bg-layer-01);
+  border-radius: 10px;
+  padding: 10px 12px 12px;
+  min-width: 0;
+}
+
+.ins-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 0.5px solid var(--v2-border-border-muted);
+}
+
+.ins-card-title {
+  margin: 0;
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  font-weight: 500;
+  color: var(--v2-text-text-muted);
+}
+
+.ins-card-note {
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ins-empty {
+  color: var(--v2-text-text-faint);
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  padding: 10px 0;
+}
+
+/* 环图：单一蓝色阶梯（route.tsx 里按占比混 base），一格一格往下淡。 */
+
+.ins-donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ins-donut-box {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  flex: none;
+}
+
+.ins-donut {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.ins-donut-track {
+  fill: none;
+  stroke: var(--v2-border-border-base);
+  stroke-width: 6;
+}
+
+.ins-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: var(--line-height-compact);
+  font-weight: 600;
+  color: var(--v2-text-text-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.ins-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ins-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ins-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.ins-legend-label {
+  color: var(--v2-text-text-muted);
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+}
+
+.ins-legend-value {
+  color: var(--v2-text-text-base);
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 迷你构成环：会话卡上的词元构成（桶色与主环图同源），中心是词元总量。 */
+
+.ins-mini-ring {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  align-self: center;
+}
+
+.ins-mini-ring svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.ins-mini-track {
+  fill: none;
+  stroke: var(--v2-border-border-base);
+  stroke-width: 5;
+}
+
+.ins-mini-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  line-height: 11px;
+  color: var(--v2-text-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 每日双柱：词元用 accent、费用用语义绿（两个系列各一个语义色，不再多）；
+   背景里三条淡网格线撑出量感。 */
+
+.ins-bars {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 170px;
+}
+
+.ins-bar-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ins-bar-stack {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  border-bottom: 1px solid var(--v2-border-border-base);
+  background: repeating-linear-gradient(to top, var(--v2-border-border-muted) 0 1px, transparent 1px 25%);
+}
+
+.ins-bar {
+  width: 40%;
+  max-width: 18px;
+  border-radius: 2px 2px 0 0;
+  min-height: 1px;
+}
+
+.ins-bar-tokens {
+  background: var(--v2-text-text-accent);
+}
+
+.ins-bar-cost {
+  background: color-mix(in srgb, var(--v2-state-fg-success) 85%, transparent);
+}
+
+.ins-bar-label {
+  font-size: 9px;
+  line-height: 12px;
+  color: var(--v2-text-text-faint);
+  white-space: nowrap;
+}
+
+/* 热力格：月份标尺在顶、星期标尺在左、「少→多」图例在右下；
+   空的用 border-base，档位是 accent 阶梯——页面唯一的强色块。 */
+
+.ins-heat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ins-heat-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  row-gap: 3px;
+  align-items: start;
+}
+
+.ins-heat-corner {
+  display: block;
+}
+
+.ins-heat-months {
+  grid-column: 2;
+  display: flex;
+  gap: 3px;
+}
+
+.ins-heat-month {
+  flex: 1;
+  font-size: 9px;
+  line-height: 12px;
+  color: var(--v2-text-text-faint);
+  white-space: nowrap;
+  overflow: visible;
+}
+
+.ins-heat-days {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 5px;
+}
+
+.ins-heat-day {
+  display: block;
+  height: 13px;
+  font-size: 9px;
+  line-height: 13px;
+  color: var(--v2-text-text-faint);
+}
+
+.ins-heat-weeks {
+  display: flex;
+  gap: 3px;
+}
+
+.ins-heat-week {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ins-heat-cell {
+  display: block;
+  width: 100%;
+  height: 13px;
+  border-radius: 2px;
+  background: var(--v2-border-border-base);
+}
+
+.ins-heat-future {
+  opacity: 0.3;
+}
+
+.ins-heat-1 {
+  background: color-mix(in srgb, var(--v2-text-text-accent) 28%, transparent);
+}
+
+.ins-heat-2 {
+  background: color-mix(in srgb, var(--v2-text-text-accent) 50%, transparent);
+}
+
+.ins-heat-3 {
+  background: color-mix(in srgb, var(--v2-text-text-accent) 75%, transparent);
+}
+
+.ins-heat-4 {
+  background: var(--v2-text-text-accent);
+}
+
+.ins-heat-legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.ins-heat-legend .ins-heat-cell {
+  width: 10px;
+  height: 10px;
+  flex: none;
+}
+
+.ins-heat-legend-label {
+  margin: 0 3px;
+  font-size: 10px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+}
+
+/* 横条行：导轨与填充都是灰阶层——量级可读，颜色留给选中态。 */
+
+.ins-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ins-row {
+  display: grid;
+  grid-template-columns: minmax(64px, 28%) 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  min-width: 0;
+  text-align: left;
+}
+
+button.ins-row-click {
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: var(--line-height-compact);
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+button.ins-row-click:hover {
+  background: var(--v2-overlay-simple-overlay-hover);
+}
+
+.ins-row-active {
+  outline: 1px solid var(--v2-text-text-accent);
+}
+
+.ins-row-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ins-row-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--v2-text-text-base);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ins-row-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.ins-row-bar {
+  display: block;
+  height: 3px;
+  border-radius: 1.5px;
+  background: var(--v2-border-border-muted);
+  overflow: hidden;
+}
+
+.ins-row-fill {
+  display: block;
+  height: 100%;
+  border-radius: 1.5px;
+  background: var(--v2-border-border-strong);
+}
+
+.ins-row-value {
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ins-row-flag {
+  font-size: 10px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+  white-space: nowrap;
+}
+
+/* 技能调用 */
+
+.ins-skill-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ins-skill-facts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 异常会话：点击直达；技能未触发：芯片流。 */
+
+.ins-issue-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ins-issue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 4px 6px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-base);
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.ins-issue:hover {
+  background: var(--v2-overlay-simple-overlay-hover);
+}
+
+.ins-unused {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+/* 会话卡片：无描边，悬停一层 overlay-hover；数字 tabular-nums。 */
+
+.ins-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ins-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ins-count {
+  color: var(--v2-text-text-faint);
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  font-variant-numeric: tabular-nums;
+}
+
+.ins-search {
+  border: 1px solid var(--v2-border-border-base);
+  background: transparent;
+  color: var(--v2-text-text-base);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 16px;
+  width: 170px;
+  min-width: 0;
+}
+
+/* 芯片：hairline 描边代替半透明底；语义色只落在失败/中断上。 */
+
+.ins-chip {
+  font-size: 10px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-muted);
+  border: 1px solid var(--v2-border-border-base);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+
+.ins-chip-clear {
+  border: 0;
+  background: transparent;
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  cursor: pointer;
+  color: inherit;
+  padding: 0 0 0 4px;
+}
+
+.ins-chip-clear:hover {
+  color: var(--v2-text-text-base);
+}
+
+.ins-chip-failed {
+  color: var(--v2-state-fg-danger);
+  border-color: color-mix(in srgb, var(--v2-state-fg-danger) 30%, transparent);
+}
+
+.ins-chip-interrupted {
+  color: var(--v2-state-fg-warning);
+  border-color: color-mix(in srgb, var(--v2-state-fg-warning) 30%, transparent);
+}
+
+.ins-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.ins-session {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: left;
+  border: 0;
+  border-radius: 10px;
+  padding: 10px;
+  background: transparent;
+  font-size: 13px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-base);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.ins-session:hover {
+  background: var(--v2-overlay-simple-overlay-hover);
+}
+
+.ins-session-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ins-s-title {
+  color: var(--v2-text-text-base);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ins-s-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ins-s-time {
+  color: var(--v2-text-text-faint);
+  font-size: 10px;
+  line-height: var(--line-height-compact);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ins-s-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-muted);
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1400px) {
+  .ins-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1100px) {
+  .ins-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ins-span-2 {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  .ins-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ins-span-2 {
+    grid-column: auto;
+  }
+
+  .ins-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
