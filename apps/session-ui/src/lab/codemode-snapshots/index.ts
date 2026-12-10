@@ -47,6 +47,10 @@ export const codeModeScenarios = [
   { name: "many-calls", description: "85 inner reads, past the toolCalls display cap." },
   { name: "errors", description: "A caught failing read, then a write and an edit before the script throws." },
   { name: "interrupted", description: "Interrupted during a sleep. The error part keeps the last progress metadata." },
+  {
+    name: "interrupted-251",
+    description: "The same interruption on a 2.5.1 server: the sibling call reports status interrupted, not error.",
+  },
   { name: "backgrounded", description: "background: true. The final part has only jobID; the result comes later." },
   { name: "timeout-bg", description: "timeout: 1500 moves the script to the background partway through." },
   { name: "large-patch", description: "A 6000-line write over the 200 KB budget: counts but no patch." },
