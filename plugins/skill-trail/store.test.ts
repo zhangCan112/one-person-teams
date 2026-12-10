@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createCoord } from "./coord.ts"
-import { SESSIONS_MAX, TrailStore, type TrailStoreIO } from "./store.ts"
+import { DAY_WINDOW, SESSIONS_MAX, TrailStore, dayKeyOf, type TrailStoreIO } from "./store.ts"
 
 /** 内存 IO：读写过一遍 JSON（和真 storage 一样跨序列化边界）；scan 按键名序分页，pageSize 可调；
  *  failKey 上的写一律失败（验降级）。 */
@@ -58,7 +58,14 @@ test("record 落成该技能在该 location 的累计；summary 给出一行", a
   await store.record("tdd", "s1", 1000)
   await store.record("tdd", "s2", 2000)
 
-  assert.deepEqual(stored(io, skillKey("tdd")), { n: 2, errors: 0, first: 1000, last: 2000, sessions: [{ id: "s2", t: 2000 }, { id: "s1", t: 1000 }] })
+  assert.deepEqual(stored(io, skillKey("tdd")), {
+    n: 2,
+    errors: 0,
+    first: 1000,
+    last: 2000,
+    sessions: [{ id: "s2", t: 2000 }, { id: "s1", t: 1000 }],
+    days: { [dayKeyOf(1000)]: { n: 2, errors: 0 } }, // 同一本地日：分桶累加
+  })
 
   const summary = await store.summary([{ id: "tdd", name: "TDD" }])
 
@@ -174,6 +181,92 @@ test("技能 id 里有 : @ / 中文，键照样还原", async () => {
   assert.deepEqual((await store.summary([])).skills.map((row) => row.skillID).sort(), [...ids].sort())
 })
 
+test("范围口径：summary 给了 from 只数范围内按日分桶，旧版账与范围外不计入", async () => {
+  const io = memoryIO()
+  const store = instance(io)
+  io.clock = 1_800_000_000_000 // 近现在的时间：范围起点为正才走范围口径
+  const now = io.clock
+
+  await store.record("tdd", "s1", now)
+  await store.record("tdd", "s2", now)
+  await store.record("old", "s3", now - 86_400_000) // 前一天
+  io.data.set("stats:totals", JSON.stringify({ legacy: { total: 5, errors: 0, firstUsedAt: 42, lastUsedAt: now - 86_400_000 } }))
+
+  // 终身口径（不给 from）：现成合计 + 旧账
+  assert.deepEqual((await store.summary([])).skills.map((r) => [r.skillID, r.total]), [["legacy", 5], ["tdd", 2], ["old", 1]])
+
+  // 范围 = 今天（from 取今天里的任一时刻）：只数今天的桶；旧账没有按天数据，范围口径不计入
+  const today = await store.summary([{ id: "tdd", name: "TDD" }, { id: "old", name: "Old" }, { id: "ghost", name: "Ghost" }], now)
+  assert.deepEqual(today.skills, [{ skillID: "tdd", name: "TDD", total: 2, errors: 0, sessionIDs: ["s2", "s1"], first: now, last: now }])
+  assert.equal(today.skills.some((r) => r.skillID === "legacy"), false)
+  assert.equal(today.skills.some((r) => r.skillID === "old"), false)
+  assert.deepEqual(today.unused, [{ id: "ghost", name: "Ghost" }]) // 范围外有账的 old 不算「从未加载」
+  assert.equal(today.since, 42) // 统计起点保持终身口径（旧账的最早一次）
+
+  // 范围起点往前推一天：昨天的加载回到口径里，旧账仍不计入
+  const yesterday = await store.summary([], now - 86_400_000)
+  assert.deepEqual(yesterday.skills.map((r) => [r.skillID, r.total]), [["tdd", 2], ["old", 1]])
+  assert.equal(yesterday.since, 42)
+})
+
+test("失败也进按日分桶：范围内口径报得出失败数", async () => {
+  const io = memoryIO()
+  const store = instance(io)
+  io.clock = 1_800_000_000_000
+
+  await store.record("tdd", "s1", io.clock)
+  await store.fail("tdd")
+
+  assert.deepEqual(stored(io, skillKey("tdd")), {
+    n: 1,
+    errors: 1,
+    first: io.clock,
+    last: io.clock,
+    sessions: [{ id: "s1", t: io.clock }],
+    days: { [dayKeyOf(io.clock)]: { n: 1, errors: 1 } },
+  })
+
+  const summary = await store.summary([], io.clock)
+
+  assert.deepEqual(summary.skills, [{ skillID: "tdd", total: 1, errors: 1, sessionIDs: ["s1"], first: io.clock, last: io.clock }])
+})
+
+test("范围口径跨 location 合并：两个实例各记各的，按日求和", async () => {
+  const io = memoryIO()
+  const a = instance(io, "E:\\a")
+  const b = instance(io, "E:\\b")
+  io.clock = 1_800_000_000_000
+
+  await a.record("tdd", "s1", io.clock)
+  await b.record("tdd", "s2", io.clock)
+  await b.record("tdd", "s3", io.clock - 86_400_000)
+
+  const summary = await a.summary([], io.clock)
+
+  assert.deepEqual(summary.skills.map((r) => [r.skillID, r.total, r.errors]), [["tdd", 2, 0]])
+})
+
+test("按日分桶只留窗口内（DAY_WINDOW 天）：写入时清掉窗口外的旧桶", async () => {
+  const io = memoryIO()
+  const store = instance(io)
+  io.clock = 1_800_000_000_000
+  const stale = dayKeyOf(io.clock - (DAY_WINDOW + 5) * 86_400_000)
+
+  await store.record("tdd", "s1", io.clock)
+  // 塞一个窗口外的旧桶（模拟长期没写再回来的技能），再记一次 → 旧桶被清
+  io.data.set(
+    skillKey("tdd"),
+    JSON.stringify({ ...stored(io, skillKey("tdd")), days: { ...stored<{ days: Record<string, unknown> }>(io, skillKey("tdd")).days, [stale]: { n: 3, errors: 0 } } }),
+  )
+
+  await store.record("tdd", "s2", io.clock)
+
+  const days = stored<{ days: Record<string, { n: number }> }>(io, skillKey("tdd")).days
+
+  assert.equal(days[stale], undefined)
+  assert.equal(days[dayKeyOf(io.clock)]?.n, 2)
+})
+
 test("扫描翻页：技能键多于一页时全部取回", async () => {
   const io = memoryIO(2)
   const store = instance(io)
@@ -186,7 +279,10 @@ test("扫描翻页：技能键多于一页时全部取回", async () => {
 test("畸形载荷丢弃，不抛错（宁缺毋错）", async () => {
   const io = memoryIO()
 
-  io.data.set(skillKey("junk"), JSON.stringify({ n: "many", errors: -1, first: Number.NaN, sessions: [{ id: "s1" }, { t: 5 }, "x"] }))
+  io.data.set(
+    skillKey("junk"),
+    JSON.stringify({ n: "many", errors: -1, first: Number.NaN, sessions: [{ id: "s1" }, { t: 5 }, "x"], days: { bogus: { n: 9 }, "1970-01-02": "x", "1970-01-03": { n: "x" } } }),
+  )
   io.data.set(skillKey("bad@scope"), JSON.stringify("not-an-object"))
   io.data.set("stats:totals", JSON.stringify({ ok: { total: 7 }, broken: { total: "x" }, neg: { total: -3 } }))
   io.data.set("skill:", JSON.stringify({ n: 9 }))
@@ -195,6 +291,11 @@ test("畸形载荷丢弃，不抛错（宁缺毋错）", async () => {
 
   assert.deepEqual(summary.skills, [{ skillID: "ok", total: 7, errors: 0, sessionIDs: [], first: 0, last: 0 }])
   assert.equal(summary.since, undefined)
+
+  // 范围口径同样宁缺毋错：畸形分桶丢弃，旧账没有按天数据，谁都不剩
+  const ranged = await instance(io).summary([], 1)
+
+  assert.deepEqual(ranged.skills, [])
 })
 
 test("写失败静默：不抛，下一次照记", async () => {

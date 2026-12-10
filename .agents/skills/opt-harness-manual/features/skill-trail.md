@@ -4,7 +4,7 @@ harness 自带的服务端自定义插件：记每个技能加载了多少次、
 
 ## 入口
 
-- RPC `skill-trail` 的 `summary` 方法（契约 `plugins/skill-trail/rpc.ts`，两端共用）：洞察页「技能加载」卡的取数路，见 [insights](insights.md)。
+- RPC `skill-trail` 的 `summary` 方法（契约 `plugins/skill-trail/rpc.ts`，两端共用）：洞察页「技能加载」卡的取数路，见 [insights](insights.md)。输入可选 `from`（时间范围起点，Unix 毫秒）：给了报范围内口径，缺省终身口径。
 - TUI 侧栏时间线：`tui.tsx`（`opencode-skill-trail/tui`），harness 未装载，仅上游仓库使用；只读会话记录，不读插件 storage。
 - 探针 `SKILL_TRAIL_PROBE=1` 写 tmpdir JSONL。
 
@@ -22,8 +22,8 @@ harness 自带的服务端自定义插件：记每个技能加载了多少次、
 
 - 加载的来源有三条：① 用户在输入里 @（`session.inbox.enqueued`，载荷带 `skills[]` 和这条输入的消息 ID）；② 模型调用 skill 工具（钩子，带调用 ID 与 status）；③ `session.skill.activated`（已废弃的显式装载接口才会发，兜底）。
 - 只记一次：事件只处理属于本 location 的；每个加载身份经进程级去重表只放行一次；同一回合里用户 @ 过、模型随即又调用的同一技能算一次。
-- 存储（`ctx.storage`）：`skill:<技能 id>@<目录>` 该技能在该 location 的累计（次数、失败数、首末时间、最近 300 个会话）；`stats:totals` 旧版的终身账，只读保留、汇总时相加。逐次明细不存。
-- RPC `summary`：每个技能的 `total`、`errors`（终身口径）、`sessionIDs`（最近在前，跨 location 合并后仍最多 300 个）、`since`（统计起点），以及 `unused` / `availableCount`。名称从可见技能清单现查。可见技能取决于应答实例所在的 location（全局技能一致，项目技能随目录）。
+- 存储（`ctx.storage`）：`skill:<技能 id>@<目录>` 该技能在该 location 的累计（次数、失败数、首末时间、最近 300 个会话、最近 40 个本地日的按日分桶）；`stats:totals` 旧版的终身账，只读保留、汇总时相加（没有按天数据，范围口径不计入它）。逐次明细不存。
+- RPC `summary`：每个技能的 `total`、`errors`（不给 `from` 是终身口径——含旧版账；给了 `from` 是范围内口径——只数按日分桶，旧版账不计入）、`sessionIDs`（最近在前，跨 location 合并后仍最多 300 个，终身口径——会话卡自己已按范围筛过，交集即范围内出现过的）、`since`（统计起点，终身口径），以及 `unused` / `availableCount`。名称从可见技能清单现查。可见技能取决于应答实例所在的 location（全局技能一致，项目技能随目录）。
 
 ## 状态机
 
@@ -42,6 +42,6 @@ harness 自带的服务端自定义插件：记每个技能加载了多少次、
 
 ## 测试
 
-- `plugins/skill-trail/trail.test.ts`、`store.test.ts`、`track.test.ts`、`coord.test.ts` — TUI 取数与格式、累计与跨 location 合并、启动清理、按身份只记一次（重复投递、多实例、同回合合并、交付前后、窗口过期）、协调器契约（共 47 例）；关键行为逐个做过变异验证。
+- `plugins/skill-trail/trail.test.ts`、`store.test.ts`、`track.test.ts`、`coord.test.ts` — TUI 取数与格式、累计与跨 location 合并（含范围口径与按日分桶）、启动清理、按身份只记一次（重复投递、多实例、同回合合并、交付前后、窗口过期）、协调器契约（共 51 例）；关键行为逐个做过变异验证。
 - `apps/app/src/insights/data.test.ts` — RPC 载荷收窄（畸形丢弃、缺字段补默认值）。
 - RPC 通路与排行交互无单测，在真实页面人工验收（同步后刷新洞察页）。

@@ -443,18 +443,19 @@ function sessionsSub(controller: ReturnType<typeof createInsightsController>): s
   return parts.length > 0 ? parts.join(" · ") : undefined
 }
 
-/** 技能卡的说明行：有插件数据就标统计起点（插件装载后才开始记），没有就还是
- *  统计口径的说明。 */
+/** 技能卡的说明行：插件起点落在所选范围内（数据只覆盖范围的后段）时标统计起点，
+ *  范围完全被插件覆盖（或选了全部时间）时不标；没有插件数据就还是统计口径的说明。 */
 function skillsNote(controller: ReturnType<typeof createInsightsController>): string | undefined {
   const t = controller.view.trail()
   const language = controller.language
 
   if (!t) return language.t("insights.section.skills.note")
 
-  const from = t.since
+  const start = t.since
+  const from = controller.view.from()
 
-  return t.skills.length > 0 && from
-    ? language.t("insights.skills.since", { date: dayKey(from) })
+  return t.skills.length > 0 && start !== undefined && (from === undefined || start > from)
+    ? language.t("insights.skills.since", { date: dayKey(start) })
     : undefined
 }
 

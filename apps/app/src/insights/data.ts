@@ -242,21 +242,24 @@ export function skillUsage(stats: SessionStatsInfo | undefined): SkillUsage | un
 export interface SkillTrailRow {
   skillID: string
   name?: string
-  /** 加载次数（终身口径，含插件旧版记下的账）。 */
+  /** 加载次数：取数时给了范围起点就是范围内口径（插件按日分桶求和，旧版账没有按天数据不计入），
+   *  没给就是终身口径（含插件旧版记下的账）。 */
   total: number
-  /** 加载失败次数（终身口径）。 */
+  /** 加载失败次数：口径同上。 */
   errors: number
-  /** 这个技能出现过的会话，最近在前、有上限；排行行点击筛会话卡片用。 */
+  /** 这个技能出现过的会话，最近在前、有上限（终身口径）；排行行点击筛会话卡片用，
+   *  会话卡自己已按范围筛过，交集即范围内出现过的。 */
   sessionIDs: string[]
 }
 
 export interface SkillTrailSummary {
   generatedAt: number
-  /** 统计起点：插件最早记下的一次加载。 */
+  /** 统计起点：插件最早记下的一次加载（终身口径，不随范围变）——说明行用它判断
+   *  「插件起点是否落在所选范围内」。 */
   since?: number
   /** 可见技能总数（unused 判定的分母；0 = 清单不可用）。 */
   availableCount: number
-  /** agent 从未自行触发过的技能——描述可能没写好的信号。 */
+  /** agent 从未自行触发过的技能——描述可能没写好的信号（终身口径）。 */
   unused: Array<{ id: string; name?: string }>
   skills: SkillTrailRow[]
 }
@@ -309,9 +312,16 @@ export function sanitizeTrailSummary(v: unknown): SkillTrailSummary | undefined 
  * skill-trail 插件的按技能细分。插件没装载（RPC 不存在）、聚合失败或载荷畸形
  * 都返回 undefined，页面回落到统计口径的技能卡片。注意：只有插件装载之后的
  * 技能加载才有记录，统计起点就是插件最早记下的那一次。
+ * `from` 是时间范围起点（rangeFrom 的产物）：给了就把 `from` 传给 RPC（范围内口径，
+ * 插件按日分桶求和），没给（全部时间）报终身口径（含旧版账）。
  */
-export async function fetchSkillTrail(client: OpenCodeClient, signal: AbortSignal): Promise<SkillTrailSummary | undefined> {
-  const res: unknown = await client.rpc(SkillTrail).summary({}, { signal })
+export async function fetchSkillTrail(
+  client: OpenCodeClient,
+  from: number | undefined,
+  signal: AbortSignal,
+): Promise<SkillTrailSummary | undefined> {
+  const res: unknown = await client.rpc(SkillTrail).summary(from !== undefined ? { from } : {}, { signal })
+
   return sanitizeTrailSummary(res)
 }
 

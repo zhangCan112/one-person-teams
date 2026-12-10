@@ -4,19 +4,30 @@
 // 形状用 JSON Schema(官方 RPC 的原生格式，零依赖)：两端都拿不到静态类型，取值按不可信数据收窄
 //   (GUI 侧 sanitizeTrailSummary)，改字段必须两端一起改。
 // method 只此一个：summary = 每个技能的加载合计(次数、失败数、出现过的会话)与从未加载的可见技能。
-//   数是写入时累加好的，这里只是把 storage 里现成的数报出来；次数与失败数是终身口径(含旧版账)。
-//   sessionIDs 是该技能出现过的会话(最近在前，有上限)，供洞察页点技能行筛会话卡。
+//   数是写入时累加好的，这里只是把 storage 里现成的数报出来。input.from 给了(洞察页选了时间范围)就
+//   报范围内口径——插件按日分桶在写入时累加出来的，旧版终身账没有按天数据，范围口径不含它；
+//   缺省报终身口径(含旧版账)。输出里的 since/unused/availableCount 与 sessionIDs 始终终身口径，
+//   sessionIDs 供洞察页点技能行筛会话卡(会话卡自己已按范围筛过，交集即范围内出现过的)。
 import { Rpc } from "@opencode/plugin/rpc"
 
 export const SkillTrail = Rpc.define({
   id: "skill-trail",
   methods: {
     summary: {
-      input: { type: "object", properties: {}, additionalProperties: false },
+      input: {
+        type: "object",
+        properties: {
+          // 范围起点（Unix 毫秒，含）：给了就按它报范围内口径（按日分桶求和）；缺省 = 终身口径。
+          // 命名对齐官方统计接口的 from（洞察页 fetchCore 同名参数）。
+          from: { type: "number" },
+        },
+        additionalProperties: false,
+      },
       output: {
         type: "object",
         properties: {
           generatedAt: { type: "number" },
+          // 统计起点（插件最早记下的一次加载，终身口径）：页面判断「插件起点是否落在所选范围内」用
           since: { type: "number" },
           availableCount: { type: "number" },
           skills: {

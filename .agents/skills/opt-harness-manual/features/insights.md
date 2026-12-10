@@ -25,12 +25,12 @@
 
 - KPI、热力格、工具明细、模型、每日步骤数、技能调用总数：`GET /api/experimental/session/stats`（`tools=detail`，按查看者时区分天）。工具明细行带 `durationP50`（中位执行耗时，体检的「慢工具」信号）。接口标 experimental，形状可能变，读取要留余。
 - 会话卡片、每日用量、项目分布、会话 KPI：`GET /api/session`（`limit=200&order=desc` 翻页 + `archived=true` 一路），与统计同源、含归档。注意**不能**用数据层的同步清单（`ctx.data.session.list()`）：它只同步界面在用的一小部分，会话数、每日柱状图都会偏小。
-- 技能排行（按技能名）：`client.rpc(SkillTrail).summary({})`（`plugins/skill-trail/rpc.ts` 的契约），载荷 unknown，`sanitizeTrailSummary` 收窄后使用：每个技能的 `total`（加载次数）、`errors`（失败数，终身口径）、`sessionIDs`（点行筛会话卡）。载荷还带 `since`（统计起点）与 `unused`/`availableCount`（可见技能里 agent 从未自行触发的清单——「描述没写好」信号）。
+- 技能排行（按技能名）：`client.rpc(SkillTrail).summary(from !== undefined ? { from } : {})`（`plugins/skill-trail/rpc.ts` 的契约），载荷 unknown，`sanitizeTrailSummary` 收窄后使用：每个技能的 `total`（加载次数）、`errors`（失败数）——给了 `from` 是范围内口径（插件按日分桶求和，旧版终身账没有按天数据不计入），没给（全部时间）是终身口径（含旧版账）；`sessionIDs`（终身口径，点行筛会话卡）。载荷还带 `since`（统计起点，终身口径）与 `unused`/`availableCount`（可见技能里 agent 从未自行触发的清单——「描述没写好」信号）。范围进查询键：换范围走新键重读，重读期间保留上一份。
 - 词元去向（按用途归因）：`client.rpc(TokenMeter).summary({})`（`plugins/token-meter/rpc.ts` 的契约），`sanitizeTokenMeter` 收窄。prompt 分项=真值总量×字符占比估算，思考=回放摊分+生成真值（合并展示），模型回复=真值。没有数据时该卡回落到计费桶的「词元构成」。会话卡迷你环只画用途构成（`summary` 的 `sessions[]` 按 sessionID 取用，环覆盖整个会话），环的悬停提示是 top 3 桶的用途摘要；插件没记过词元的会话不渲染环（缺数据≠零值）。`sessions[]` 是插件存储的口径、跨全部项目，不挑 location——官方托管服务按工作目录各建一套插件实例，调用落在哪个实例上都得报全部会话，读写纪律见 [token-meter](token-meter.md)。用途配色在 `route.tsx` 的 `METER_COLORS`（每类一色、静态 600 档、跨卡一致），计费桶色 `TOKEN_COLORS` 只给回落卡；卡里逐项的百分比以全部用途之和为分母（`route.tsx` 的 flag）。单会话的当前上下文构成（真值、另一维度）走官方 `experimental.session.contextUsage`，在会话页 Context 面板。
 - 按天的 token 由会话最后一次活动日归集——统计接口没有按天词元，这是近似。
 - 插件清单（「无归因」提示用）：`client.plugin.list()`（官方公开接口 `GET /api/plugin`），`sanitizePluginIds` 收窄成 id 集合。所选服务器没有 `token-meter` 时，会话工具栏显「无归因」提示芯片（键 `insights.sessions.no-meter`，现只有英文源文案）；清单取不到就不显示，宁缺毋错。
 - 技能调用只有工具层面的总数与成败（统计接口的 `skill` 行）。
-- 按技能名的细分来自 harness 自带的 skill-trail 插件：RPC `skill-trail` 的 `summary` 方法（契约 `plugins/skill-trail/rpc.ts`），给出每个技能的加载次数、失败数与出现过的会话（每个技能最近 300 个，见 [skill-trail](skill-trail.md)）。插件没装载、失败或畸形时回落到统计口径的技能卡；插件装载之后的加载才有记录，卡片标注统计起点。DSH 有而本页没有：耗时统计环、按命令拆分、按天费用的精确归因。
+- 按技能名的细分来自 harness 自带的 skill-trail 插件：RPC `skill-trail` 的 `summary` 方法（契约 `plugins/skill-trail/rpc.ts`），给出每个技能的加载次数、失败数与出现过的会话（每个技能最近 300 个，见 [skill-trail](skill-trail.md)），随所选时间范围变（范围内口径按插件的按日分桶求和）。插件没装载、失败或畸形时回落到统计口径的技能卡；插件装载之后的加载才有记录，说明行只在「插件起点落在所选范围内」（或选了全部时间）时标注统计起点——范围完全被插件覆盖时不标。DSH 有而本页没有：耗时统计环、按命令拆分、按天费用的精确归因。
 
 ## 状态机
 

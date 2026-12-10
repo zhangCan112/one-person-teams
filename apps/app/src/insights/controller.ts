@@ -116,10 +116,11 @@ export function createInsightsController() {
 
   // skill-trail 插件的按技能细分（每台服务器一份）。插件没装载/失败/畸形都是
   // undefined，技能卡回落到统计口径；与核心数据同一份读取策略，失败不显错。
+  // 范围进查询键与取数：换范围走新键重读，技能排行跟着所选范围变。
   const trailQueries = useQueries(() => ({
     queries: connections().map((item) => ({
-      queryKey: [item.ctx.sdk.scope, "insights.skillTrail"] as const,
-      queryFn: ({ signal }: { signal: AbortSignal }) => fetchSkillTrail(item.ctx.sdk.api, signal),
+      queryKey: [item.ctx.sdk.scope, "insights.skillTrail", from() ?? "all"] as const,
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchSkillTrail(item.ctx.sdk.api, from(), signal),
       ...readPolicy,
       placeholderData: (previous: SkillTrailSummary | undefined) => previous,
     })),
@@ -296,6 +297,7 @@ export function createInsightsController() {
     state: { ui, set: setUi },
     stats: { data: stats, loading, failed, retry },
     view: {
+      from,
       top,
       children,
       archived: archivedCount,

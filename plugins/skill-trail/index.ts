@@ -1,5 +1,6 @@
 // skill-trail 插件 · server 部件 —— 技能加载的采集面 + 洞察页「技能加载」卡的取数出口。
-// 目标只有洞察页：每个技能加载了多少次、失败几次、出现在哪些会话、哪些可见技能从未加载。
+// 目标只有洞察页：每个技能加载了多少次、失败几次、出现在哪些会话、哪些可见技能从未加载，
+//   以及换时间范围（今天/近 7 天/近 30 天）后范围内是多少（按日分桶，见 store.ts）。
 //   记录的形状由这几样倒推——每个技能（每个 location）一份累计，写入时加好；不存逐次明细，
 //   不扫会话记录（/skill-trail 报告 2026-12-10 退役，为它存的数据一并退役）。
 // 采集：每条来源都带天然身份，按身份只记一次（来源与去重见 track.ts 头注）：
@@ -184,11 +185,15 @@ export default Plugin.define({
 
     // ③ RPC 出口：summary 给洞察页「技能加载」卡（契约见 rpc.ts，两端共用）。
     //    落在哪个实例上不一定——取数走 storage，任何实例都报得出全部技能；名称从可见技能清单现查。
+    //    input.from 是洞察页选的时间范围起点：给了报范围内口径（按日分桶），缺省终身口径。
     //    处理器返回前 JSON 过一遍：optional 字段在 wire 上本就不存在，免校验面歧义。
     try {
       const registration = await ctx?.rpc?.register?.(SkillTrail, {
-        summary: async () => {
-          const summary = await store.summary(await listAvailableSkills())
+        summary: async (input) => {
+          // 载荷按不可信数据收窄（契约是 JSON Schema，两端都拿不到静态类型）。
+          const raw = obj(input)
+          const from = typeof raw.from === "number" && Number.isFinite(raw.from) && raw.from > 0 ? raw.from : undefined
+          const summary = await store.summary(await listAvailableSkills(), from)
           const wire: unknown = JSON.parse(
             JSON.stringify({
               generatedAt: summary.generatedAt,
