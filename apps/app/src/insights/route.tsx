@@ -165,7 +165,8 @@ export function InsightsScreen() {
                   bar={(p) => p.tokens / maxOf(m().purposes, (x) => x.tokens)}
                   value={(p) => compact(p.tokens)}
                   flag={(p) => {
-                    const total = m().promptTotal + m().reasoning + m().output
+                    // 占比的分母是全部用途之和（思考合并了回放摊分与生成真值，逐项相加才不重不漏）
+                    const total = m().purposes.reduce((acc, x) => acc + x.tokens, 0)
 
                     return total > 0 && p.tokens > 0 ? `${Math.round((p.tokens / total) * 100)}%` : undefined
                   }}

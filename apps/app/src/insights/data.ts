@@ -389,7 +389,8 @@ export function sanitizeTokenMeter(v: unknown): TokenMeterSummary | undefined {
 
 /**
  * token-meter 插件（plugins/token-meter，harness 自带）的按用途词元归因。prompt 各
- * 类别 = 真值总量 × 字符占比估算，思考/回复是真值；只有插件装载之后才有记录。
+ * 类别 = 真值总量 × 字符占比估算（钩子载荷是模型消息形状，实测见 ADR 0003 修订），
+ * 思考 = 回放摊分 + 生成真值（合并展示），模型回复 = 生成真值；只有插件装载之后才有记录。
  * 插件没装载/失败/畸形/还没记到数据（steps 为 0）都返回 undefined，页面回落到计费桶卡。
  */
 export async function fetchTokenMeter(client: OpenCodeClient, signal: AbortSignal): Promise<TokenMeterSummary | undefined> {

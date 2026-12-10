@@ -1,13 +1,15 @@
 // token-meter 插件 · server 部件 —— 按用途的词元归因（洞察页「词元去向」取数路）。
-// 采集两路（依据 docs/trajectory-view-analysis.md 第八节，2026-12-08 原型实证）：
-//   ① ctx.session.hook("context")——每次 agent 主循环请求发出前，结构化上下文：
-//      sessionID/model/system 分段/messages（类型可分 user|synthetic|skill|assistant）/
-//      tools（工具定义）。compaction/title/generate 有各自独立钩子，不会混入本钩子。
+// 采集两路（钩子载荷形状 2026-12-10 用诊断插件实证，见 docs/adr/0003 修订）：
+//   ① ctx.session.hook("context")——每次 agent 主循环请求发出前，结构化上下文。载荷里的
+//      messages 是「模型消息」（role + content 部件），不是会话记录的 type/text 形状：
+//      user（真实输入；metadata.instruction 标记的是指令文件注入）/ assistant（reasoning
+//      回放、text 回显、tool-call、tool-result）/ tool（tool-result，name=skill 的是技能注入）；
+//      system 分段、tools 定义照旧。compaction/title/generate 有各自独立钩子，不会混入本钩子。
 //   ② ctx.event.subscribe("session.step.ended" / "session.step.failed")——一步=一次请求，
 //      载荷带 tokens 真值（input/output/reasoning/cache）。
-// 计量：prompt 总量（input+cacheRead+cacheWrite 真值）按各类别字符占比摊分；
-//   思考/回复取 usage 真值。字符占比跨语言/JSON 有畸变——总量真值、比例估算，
-//   界面文案要标注（见 GLOSSARY「计量模型」）。
+// 计量：prompt 总量（input+cacheRead+cacheWrite 真值）按各类别字符占比摊分；思考分两股账
+//   （回放摊分=估算、生成真值=usage），存储分键、展示合并；模型回复取 usage 真值。字符占比
+//   跨语言/JSON 有畸变——总量真值、比例估算，界面文案要标注（见 GLOSSARY「计量模型」）。
 // 配对：context 钩子把计量按会话挂起（覆盖式），step 事件取走即配对入账。挂起的计量挂在进程级
 //   键值表上（coord.shared），重载不丢；取走即删——同一个 step 事件被多个实例收到也只入账一次。
 // 实例：官方托管服务按工作目录（location）各建一套插件实例、共用 storage 和 JS realm。事件订阅

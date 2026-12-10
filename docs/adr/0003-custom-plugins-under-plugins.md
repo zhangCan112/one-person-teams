@@ -76,3 +76,25 @@ date: 2026-12-08
 - 同一个存储键上的读-改-写全进程串行；累计按 (数据, location) 分键，每个键只有一个写者。
 
 用户在输入里 @ 技能时，宿主会发 `session.inbox.enqueued`，载荷带技能清单和这条输入的消息 ID。旧实现靠回合结束扫会话记录来补这条盲区，7 个实例同时扫、同时读-改-写同一个键，结果取决于时序；现在直接按这条事件记。
+
+## 修订（2026-12-10，晚）：context 钩子的载荷是「模型消息」，不是会话记录——token-meter 的分桶按真实形状重写
+
+洞察页的「词元去向」构成明显不对：终身账里只有系统提示词（97.9M）和工具定义（55.3M）两类非零，其余五类恰好为 0。对照 DSH 的「Token 统计」（工具调用应占六成、模型思考次之），一眼可见摊分全错。诊断插件记形状（只记 role、部件类型与长度，不记内容）后确认：`ctx.session.hook("context")` 载荷里的 `messages` 是**模型消息**（AI SDK 形状：`role` + `content` 部件数组），不是会话记录（transcript）的 `type`/`text` 形状——而 `meter.ts` 的 `measureContext` 按 `m.type === "user" | "synthetic" | "skill" | "assistant"` 分桶，每条消息都落不进任何桶，于是整份 prompt 都摊进了「系统提示词」和「工具定义」（长会话里对话才是大头）。
+
+实测形状（官方 2.4.6，证据在 `Temp\opencode\shape-diag-evidence.jsonl`，取自本仓库会话）：
+
+- `messages` 的 role 只有 `user | assistant | tool`（另见 role `system`，防御性记入系统侧）。
+- user 消息：content 部件是 text/media；**真实输入与指令文件注入靠 `metadata` 区分**——带 `metadata.instruction` 标记的是子目录指令文件（实测 `obj{paths}`，单条可达 3 万字符），其余按用户消息记。会话记录里的 `synthetic` / `skill` 专型在模型消息里没有对应形状（见下面的盲区）。
+- assistant 消息：content 部件有 reasoning（**思考回放确实在 prompt 里**，长 agent 会话约占一成六的字符）、text（回显）、tool-call（调用输入）、tool-result（部分厂商把结果嵌回 assistant）、compaction、effort。
+- tool 消息：content 部件是 tool-result，带工具名——工具名为 `skill` 的结果就是技能注入的技能正文。
+- `system` 分段：其中一段的 `metadata.experimental.instructions` 是**数组**，带 `core/*` 六个来源（codemode/mcp-guidance/skill-guidance/instructions/date/environment）的 `{ key, text }`；整体仍按系统提示词记，不按来源拆。
+
+决定：
+
+- `measureContext` 按 role + 部件类型重写：user 文本→用户消息、`metadata.instruction`→注入内容、assistant 的 reasoning→模型思考（回放）、text→会话历史、tool-call 输入与工具结果→工具调用、工具名 skill 的结果→技能注入。未知 role/部件跳过不记（宁缺毋错），份额在剩余字符上归一。
+- **「模型思考」是两股账**：回放摊分（估算，随 prompt 计费）与生成真值（usage.reasoning）。存储分两键（`reasoningReplay` / `reasoningGen`）保证 `promptTotal` 始终是计费的 prompt 真值；RPC `summary` 展示时合并成一项（`purposes` 里仍是枚举里的 `reasoning`），旧数据（`reasoning` 单键=生成真值）读回兼容。界面逐项百分比的分母改为全部用途之和（原公式会把回放摊分重复计入分母）。
+- RPC 契约不变（键集、方法、形状都一样）：两端只改语义与注释。
+
+已知盲区（按当时证据，留待观察到再补）：媒体部件没有字符可量（图片会话的份额会被其余类别摊走）；会话记录的 `synthetic` 专型（唤醒、系统通知）在模型消息里没观测到对应标记，暂按用户消息记，太小不值得猜。
+
+没有选「换数据源用官方 `experimental.session.contextUsage`」：它给的是**当前**上下文的桶（compaction/files/shell/…十五桶），要变成终身按用途累计得逐会话逐步快照做差，压缩时还会变负；而插件侧拿不到调用它的 client。至少它校准了「字符占比」这个估算的方向——官方对 system/tools 也是按字符估的。

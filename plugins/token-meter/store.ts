@@ -8,7 +8,7 @@
 //   · 不丢更新：同一个存储键上的读-改-写经 coord.serial 串行，多个实例同时写不交错。
 //   · 读走 storage：任何实例应答 RPC 都报得出全部会话。
 // 存储（`ctx.storage`）：
-//   meter:<sessionID>     该会话的用途累计——9 个数（七类 prompt + 思考 + 回复），约 150 字节，不随步数增长
+//   meter:<sessionID>     该会话的用途累计——10 个数（七类 prompt + 思考回放摊分 + 思考/回复生成真值），约 160 字节，不随步数增长
 //   meter:scope:<目录>    每个 location 一份终身累计（含 steps、firstAt），只有该 location 的实例写
 //   meter:totals          旧版的全局累计，只读保留、汇总时相加（已记的账不丢）
 // 旧版的逐步记录数组（也是 meter:<sessionID>）读时按需折成累计，启动清理时改写掉。
@@ -49,8 +49,9 @@ const LEGACY_TOTALS_KEY = "meter:totals"
 const SCAN_PAGE = 100
 const PENDING_PREFIX = "pending:"
 
-/** 会话累计里记的九个数：七类 prompt + 思考 + 回复。 */
-const SESSION_KEYS = [...PURPOSES, "reasoning", "output"]
+/** 会话累计里记的十个数：七类 prompt + 思考回放摊分 + 思考/回复生成真值。
+ *  `reasoning` 键在旧版数据里就是生成真值，语义不变；`reasoningReplay` 是 2026-12-10 新增的回放摊分。 */
+const SESSION_KEYS = [...PURPOSES, "reasoningReplay", "reasoning", "output"]
 
 interface Pending {
   chars: Record<string, number>
@@ -90,19 +91,19 @@ function reviveRecords(v: unknown): MeterRecord[] | undefined {
       prompt[p] = n
     }
 
-    const reasoning = r.reasoning
-    const output = r.output
+    const reasoning = typeof r.reasoning === "number" && Number.isFinite(r.reasoning) ? r.reasoning : undefined
+    const output = typeof r.output === "number" && Number.isFinite(r.output) ? r.output : undefined
 
     if (
       !promptOk ||
-      typeof reasoning !== "number" ||
-      !Number.isFinite(reasoning) ||
-      typeof output !== "number" ||
-      !Number.isFinite(output)
+      reasoning === undefined ||
+      output === undefined
     )
       continue
 
-    const record: MeterRecord = { messageID, ts, prompt, promptTotal, reasoning, output }
+    // 旧版逐步记录没有思考回放摊分（2026-12-10 才有的形状），缺省记 0
+    const reasoningReplay = typeof r.reasoningReplay === "number" && Number.isFinite(r.reasoningReplay) ? r.reasoningReplay : 0
+    const record: MeterRecord = { messageID, ts, prompt, reasoningReplay, promptTotal, reasoning, output }
 
     if (typeof r.model === "string") record.model = r.model
 
@@ -126,11 +127,12 @@ function reviveNumbers(v: unknown, keys?: readonly string[]): TotalsMap {
   return out
 }
 
-/** 一步对「用途累计」的增量：prompt 七类 + 思考 + 回复（不含 steps）。 */
+/** 一步对「用途累计」的增量：七类 prompt + 思考两键（回放摊分/生成真值）+ 模型回复（不含 steps）。 */
 function usageOf(record: MeterRecord): TotalsMap {
   const out: TotalsMap = {}
 
   for (const p of PURPOSES) if (record.prompt[p] > 0) out[p] = record.prompt[p]
+  if (record.reasoningReplay > 0) out.reasoningReplay = record.reasoningReplay
   if (record.reasoning > 0) out.reasoning = record.reasoning
   if (record.output > 0) out.output = record.output
 
@@ -153,9 +155,16 @@ function applyInto(acc: TotalsMap, delta: TotalsMap): void {
   for (const [key, n] of Object.entries(delta)) acc[key] = (acc[key] ?? 0) + n
 }
 
-/** 一个会话累计的用途构成（零值不列，tokens 降序）。 */
+/** 一个会话累计的用途构成（零值不列，tokens 降序）。思考合并两股账展示：
+ *  存储的 reasoningReplay（回放摊分）与 reasoning（生成真值）并成一项 reasoning。 */
 function purposesOf(agg: TotalsMap): PurposeTotal[] {
-  return Object.entries(agg)
+  const merged: TotalsMap = { ...agg }
+  const replay = agg.reasoningReplay ?? 0
+
+  if (replay > 0 || (agg.reasoning ?? 0) > 0) merged.reasoning = replay + (agg.reasoning ?? 0)
+  delete merged.reasoningReplay
+
+  return Object.entries(merged)
     .filter(([, tokens]) => tokens > 0)
     .map(([key, tokens]) => ({ key, tokens }))
     .sort((a, b) => b.tokens - a.tokens)

@@ -91,7 +91,7 @@ test("hold → commitStep 配对缩放入账；会话累计与终身桶落盘", 
   assert.equal(summary.reasoning, 35)
   assert.equal(summary.firstAt, 5000)
 
-  // 会话键存的是 9 个数的累计；终身桶记在本 location 的桶里
+  // 会话键存的是 10 个数的累计；终身桶记在本 location 的桶里
   assert.deepEqual(stored(io, "meter:s1"), { system: 300, user: 100, tool: 600, reasoning: 35, output: 25 })
   assert.equal(stored(io, scopeKey("E:\\repo")).steps, 1)
   assert.equal(stored(io, scopeKey("E:\\repo")).firstAt, 5000)
