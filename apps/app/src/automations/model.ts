@@ -4,12 +4,13 @@ import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createMemo, startTransition } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/runtime/i18n/language"
-import { formatServerError } from "@/runtime/server/errors"
+import { formatServerError, isSessionNotFoundError } from "@/runtime/server/errors"
 import { sessionLabel } from "@/session/title"
 import { showToast } from "@/shell/notifications/toast"
 import { useLayout } from "@/shell/state/layout"
 import { useTabs } from "@/shell/tabs/tabs"
 import type { AutomationInfo } from "@opencode/client/promise"
+import { createInput, type EditDraft, type EditableEntry } from "./edit"
 import { compareAutomations, triggerLabel } from "./format"
 import { useAutomationSource, type AutomationEntry } from "./source"
 import { checkTargetModel, targetModel } from "./target"
@@ -162,6 +163,40 @@ export function createAutomationsController() {
     },
   }))
 
+  // The HTTP API has no update call: an edit creates the automation again from the draft and deletes the old row.
+  const replace = async (entry: EditableEntry<AutomationEntry>, draft: EditDraft) => {
+    const row = entry.row
+    const automation = entry.ctx.sdk.api.experimental.automation
+    const input = createInput(draft, row, Date.now())
+    const create = (withCreator: boolean) => automation.create(withCreator ? input : { ...input, sessionID: undefined })
+
+    let created: AutomationInfo
+
+    try {
+      created = await create(true)
+    } catch (error) {
+      // The creating session may be gone; the automation itself can still be recreated in its folder.
+      if (!row.sessionID || !isSessionNotFoundError(error, row.sessionID)) throw error
+      created = await create(false)
+    }
+
+    try {
+      // A paused automation stays paused, so recreating it never starts a schedule the user had stopped.
+      if (row.status === "paused") {
+        try {
+          await automation.pause({ automationID: created.id })
+        } catch (error) {
+          await automation.delete({ automationID: created.id }).catch(() => undefined)
+          throw error
+        }
+      }
+
+      await automation.delete({ automationID: row.id })
+    } finally {
+      await cache.invalidateQueries({ queryKey: [entry.ctx.sdk.scope, "automations"], exact: true })
+    }
+  }
+
   return {
     ...source,
     entries,
@@ -186,6 +221,7 @@ export function createAutomationsController() {
     update: (entry: AutomationEntry, operation: "pause" | "resume" | "run" | "delete") => {
       if (!change.isPending) change.mutate({ entry, operation })
     },
+    saveEdit: (entry: EditableEntry<AutomationEntry>, draft: EditDraft) => replace(entry, draft),
     openSession(entry: AutomationEntry, sessionId: string) {
       const tab = tabs.addSessionTab({ server: entry.server, sessionId })
       tabs.rememberSessionRoute(tab, sessionId)

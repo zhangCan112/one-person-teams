@@ -6,6 +6,7 @@ import { Predicate } from "effect"
 import { createMemo, For, Match, Show, Switch, type JSX } from "solid-js"
 import { useLanguage } from "@/runtime/i18n/language"
 import { CodeSurface, CopyPathButton, HighlightedCode } from "./code-block"
+import { editable } from "./edit"
 import { formatDate, relativeTime, statusLabel, triggerTimeSpan } from "./format"
 import type { AutomationItem } from "./model"
 import type { TargetModelIssue } from "./target"
@@ -89,6 +90,7 @@ export function AutomationInspector(props: {
   modelIssue?: TargetModelIssue
   onTogglePause: () => void
   onRunNow: () => void
+  onEdit: () => void
   onFixInSession: () => void
   onOpenSession: (id: string) => void
   onDelete: () => void
@@ -320,6 +322,11 @@ export function AutomationInspector(props: {
                 {t("automations.action.running")}
               </Button>
             </Show>
+          </Show>
+          <Show when={editable(row())}>
+            <Button type="button" variant="neutral" size="small" disabled={props.busy} onClick={props.onEdit}>
+              {t("automations.edit.button")}
+            </Button>
           </Show>
           <Show when={row().status !== "done"}>
             <Button type="button" variant="neutral" size="small" disabled={props.busy} onClick={props.onTogglePause}>

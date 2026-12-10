@@ -9,6 +9,8 @@ import { Tooltip } from "@opt-harness/ui/tooltip"
 import { For, Show } from "solid-js"
 import { AutomationInspector, AutomationListRow } from "./view"
 import { CollapsedSidebarToggleSpace } from "@/shell/sidebar-toggle"
+import { editableEntry } from "./edit"
+import { AutomationEditDialog } from "./edit-dialog"
 import { type AutomationItem, createAutomationsController } from "./model"
 import "./automations.css"
 
@@ -42,6 +44,16 @@ export function AutomationsScreen() {
           </Button>
         </DialogFooter>
       </Dialog>
+    ))
+  }
+
+  function edit(entry: AutomationItem) {
+    const target = editableEntry(entry)
+
+    if (!target) return
+
+    void dialog.show(() => (
+      <AutomationEditDialog entry={target} onSave={(draft) => controller.saveEdit(target, draft)} />
     ))
   }
 
@@ -214,6 +226,7 @@ export function AutomationsScreen() {
                   modelIssue={controller.modelIssue()}
                   onTogglePause={() => controller.update(entry(), entry().row.status === "paused" ? "resume" : "pause")}
                   onRunNow={() => controller.update(entry(), "run")}
+                  onEdit={() => edit(entry())}
                   onFixInSession={() => controller.fixInSession(entry())}
                   onOpenSession={(id) => controller.openSession(entry(), id)}
                   onDelete={() => confirmDelete(entry())}
