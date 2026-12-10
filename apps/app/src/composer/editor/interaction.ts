@@ -28,6 +28,7 @@ import {
   type ComposerSavedDraft,
 } from "../suggestions/machine"
 import { getCursorPosition, setCursorPosition, setSelectionRange } from "./dom"
+import { COMPOSE_BEGAN, INITIAL_COMPOSING_STATE, transitionComposing, type ComposingEvent } from "./composing-machine"
 import { clonePrompt, insertAttachmentMention, isAttachment, promptLength } from "../prompt-parts"
 import type { ComposerDelivery, ComposerQueue } from "../adapter"
 import { isCommentItem } from "../state"
@@ -127,7 +128,19 @@ export function createComposerEditor(input: {
   let editor: HTMLElement | undefined
   let fileInput: HTMLInputElement | undefined
   let focusFrame: number | undefined
-  let focusRequest: { cursor: number; selectionEnd?: number } | undefined
+  let focusRequest: { cursor: number; selectionEnd?: number; composing: boolean } | undefined
+  // The user is writing: they tapped into the editor, pressed a key in the composer, or an action of theirs returned
+  // focus to it (editing a queued prompt, closing the model picker). A session or draft opening focuses the editor
+  // without a keyboard and does not count.
+  const [readComposing, writeComposing] = createSignal(INITIAL_COMPOSING_STATE)
+  const composing = createMemo(() => readComposing().status === "writing")
+
+  const dispatchComposing = (event: ComposingEvent) => {
+    const previous = untrack(readComposing)
+    const state = transitionComposing(previous, event)
+
+    if (state !== previous) writeComposing(state)
+  }
 
   const cancelFocus = () => {
     if (focusFrame === undefined) return
@@ -145,6 +158,8 @@ export function createComposerEditor(input: {
     if (!editor) return
 
     editor.focus()
+
+    if (request.composing) dispatchComposing(COMPOSE_BEGAN)
 
     if (request.selectionEnd !== undefined && request.selectionEnd > request.cursor) {
       setSelectionRange(editor, request.cursor, request.selectionEnd)
@@ -602,9 +617,16 @@ export function createComposerEditor(input: {
     if (contextList.grouped.state === "ready" && contextList.flat().length === 0) dispatch({ type: "popover.close" })
   })
 
-  const restoreFocus = (cursor = draft.state.cursor ?? promptLength(draft.state.prompt), selectionEnd?: number) => {
+  const restoreFocus = (cursor = draft.state.cursor ?? promptLength(draft.state.prompt), selectionEnd?: number) =>
+    requestFocus({ cursor, selectionEnd, composing: true })
+
+  // Focus for a draft that just loaded: the caret lands as with restoreFocus, but the user has not started writing.
+  const focusDraft = (cursor = draft.state.cursor ?? promptLength(draft.state.prompt), selectionEnd?: number) =>
+    requestFocus({ cursor, selectionEnd, composing: false })
+
+  const requestFocus = (request: { cursor: number; selectionEnd?: number; composing: boolean }) => {
     cancelFocus()
-    focusRequest = { cursor, selectionEnd }
+    focusRequest = request
     focusFrame = requestAnimationFrame(flushFocus)
   }
 
@@ -662,6 +684,8 @@ export function createComposerEditor(input: {
     state,
     mode,
     view: input.view,
+    composing,
+    dispatchComposing,
     suggestions,
     dispatch,
     onKeyDown,
@@ -772,6 +796,7 @@ export function createComposerEditor(input: {
       if (editor) setCursorPosition(editor, draft.state.cursor ?? promptLength(draft.state.prompt))
     },
     restoreFocus,
+    focusDraft,
     onInput(value: string, prompt?: ComposerPersistedState["prompt"], cursor?: number) {
       cancelFocus()
 
