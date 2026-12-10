@@ -1,0 +1,44 @@
+{
+  "line-height-solid": {
+    "apps/app/src/index.css:6b9c27d329b6": 2,
+    "apps/app/src/workspaces/selection/dialog.tsx:6b9c27d329b6": 1,
+    "apps/app/src/settings/settings.css:6b9c27d329b6": 2,
+    "apps/app/src/settings/servers/servers.tsx:32584e804471": 1,
+    "apps/app/src/insights/insights.css:7ca72ed49d3b": 1,
+    "apps/app/src/home/projects/view.tsx:d869290b299b": 1,
+    "apps/ui/src/styles/base.css:6b9c27d329b6": 1,
+    "apps/ui/src/styles/file-tree.css:6b9c27d329b6": 1,
+    "apps/ui/src/forms/radio/radio.css:6b9c27d329b6": 2,
+    "apps/ui/src/forms/field/field.css:6b9c27d329b6": 1,
+    "apps/ui/src/data-display/project-avatar/project-avatar.css:6b9c27d329b6": 1,
+    "apps/ui/src/data-display/line-comment/line-comment.css:6b9c27d329b6": 1,
+    "apps/ui/src/data-display/keybind/keybind.css:6b9c27d329b6": 1,
+    "apps/ui/src/data-display/diff-changes/diff-changes.css:6b9c27d329b6": 1,
+    "apps/ui/src/data-display/badge/badge.css:6b9c27d329b6": 1,
+    "apps/ui/src/data-display/avatar/avatar.css:6b9c27d329b6": 1,
+    "apps/session-ui/src/v2/components/session-review-v2.css:6b9c27d329b6": 1,
+    "apps/session-ui/src/v2/components/session-review-v2.css:7ca72ed49d3b": 1,
+    "apps/session-ui/src/sources/sources.css:6b9c27d329b6": 1,
+    "apps/gui-plugins/src/file/browser.tsx:38bd51598615": 1,
+    "apps/gui-plugins/src/file/pierre-tree.tsx:62779da14f2d": 1,
+    "apps/gui-plugins/src/debug/bar.tsx:cc2518169d3e": 1,
+    "apps/gui-plugins/src/debug/bar.tsx:ebbc3354f7cf": 2,
+    "apps/gui-plugins/src/debug/bar.tsx:756f132935c0": 1,
+    "apps/gui-plugins/src/debug/bar.tsx:ab7f64e05f53": 1,
+    "apps/gui-plugins/src/debug/bar.tsx:62c81c4b36ed": 1
+  },
+  "jsx-literal-copy": {
+    "apps/app/src/settings/about/notices/dialog.tsx:53e9ab5235cb": 1,
+    "apps/app/src/servers/connect/screen.tsx:826b8ec65f6c": 1,
+    "apps/ui/src/components/logo.tsx:76898c14399c": 1,
+    "apps/session-ui/src/timeline-next/row.tsx:17386b256a53": 1,
+    "apps/gui-plugins/src/file/artifact-view.tsx:2c42f341e5ca": 1,
+    "apps/gui-plugins/src/file/artifact-view.tsx:61d76a0db7a9": 1
+  },
+  "scrollbar-native": {
+    "apps/session-ui/src/components/message-part.css:b9f8a8c822f6": 1
+  },
+  "transition-impure": {
+    "apps/gui-plugins/src/review/folder-machine.ts:3a02520c598e": 1
+  }
+}

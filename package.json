@@ -17,8 +17,10 @@
     "host:lan": "bun scripts/host.ts --lan",
     "dev:lan": "bun scripts/dev.ts --lan",
     "plugins:sync": "bun scripts/bundled-plugins.ts",
+    "lint": "oxlint && bun scripts/lint-styles.ts",
+    "test:scripts": "bun test ./scripts",
     "typecheck": "bun run --cwd apps/app typecheck:tsc && bun run --cwd apps/ui typecheck:tsc && bun run --cwd apps/session-ui typecheck:tsc && bun run --cwd apps/gui-plugins typecheck:tsc && bun run --cwd apps/plugin typecheck:tsc && bun run --cwd apps/patchmark typecheck && bun run --cwd plugins/glm-quota-wakeup typecheck && bun run --cwd plugins/harness-modes typecheck && bun run --cwd plugins/skill-trail typecheck && bun run --cwd plugins/token-meter typecheck && bun run --cwd plugins/goal-tool typecheck",
-    "test": "bun run --cwd apps/app test:unit && bun run --cwd apps/app test:browser && bun run --cwd apps/ui test && bun run --cwd apps/session-ui test && bun run --cwd apps/gui-plugins test && bun run --cwd apps/plugin test && bun run --cwd apps/patchmark test && bun run --cwd plugins/glm-quota-wakeup test && bun run --cwd plugins/harness-modes test && bun run --cwd plugins/skill-trail test && bun run --cwd plugins/token-meter test && bun run --cwd plugins/goal-tool test"
+    "test": "bun run test:scripts && bun run --cwd apps/app test:unit && bun run --cwd apps/app test:browser && bun run --cwd apps/ui test && bun run --cwd apps/session-ui test && bun run --cwd apps/gui-plugins test && bun run --cwd apps/plugin test && bun run --cwd apps/patchmark test && bun run --cwd plugins/glm-quota-wakeup test && bun run --cwd plugins/harness-modes test && bun run --cwd plugins/skill-trail test && bun run --cwd plugins/token-meter test && bun run --cwd plugins/goal-tool test"
   },
   "workspaces": {
     "packages": [
@@ -71,6 +73,7 @@
   "devDependencies": {
     "@opencode/util": "catalog:",
     "@types/ws": "8.18.1",
+    "oxlint": "1.97.0",
     "prettier": "catalog:",
     "ws": "8.18.3"
   },
