@@ -64,6 +64,20 @@ _Avoid_: MVP、v0、beta
 Agent 选择器里的一种工作方式，约定 Agent 能用哪些工具、带什么提示词。「极简模式」和「创造模式」是 OPT Harness 自带的模式，由自定义插件 `plugins/harness-modes` 向托管服务注册；官方自带的 `build`、`plan` 也是模式。
 _Avoid_: Agent 预设、preset、内置 Agent、agent mode
 
+### 目标
+
+**目标**:
+会话要达成的一件事，一个会话至多一个。由 `/goal` 命令或模型的 `create_goal` 工具设定；进行中时会话一空闲就自动续行，直到评审确认达成。业务逻辑属于官方 OpenCode 的 goal 插件。
+_Avoid_: 任务目标、objective（指代这件事时）
+
+**续行**:
+目标进行中，会话空闲、评审判定尚未达成时自动再发的一轮。
+_Avoid_: 续跑、goal round、自动继续
+
+**评审**:
+目标进行中，会话空闲时对照会话里的证据判断目标是否达成的那次模型调用，由官方 OpenCode 的 goal 插件发起。
+_Avoid_: judge、裁判
+
 ### 使用
 
 **托管服务**:

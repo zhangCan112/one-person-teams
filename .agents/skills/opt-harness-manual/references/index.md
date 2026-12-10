@@ -31,6 +31,7 @@
 | 模式：极简模式、创造模式 | [modes](features/modes.md) | Agent 选择器 | `plugins/harness-modes`、`scripts/bundled-plugins.ts` |
 | 技能轨迹（skill-trail 插件） | [skill-trail](features/skill-trail.md) | 洞察页技能排行的取数 | `plugins/skill-trail` |
 | 词元去向（token-meter 插件） | [token-meter](features/token-meter.md) | 洞察页「词元去向」卡 | `plugins/token-meter` |
+| 目标：`/goal`、目标胶囊、模型自设目标 | [goal](features/goal.md) | 输入框上方胶囊、命令 `/goal`、工具 `create_goal` | `apps/gui-plugins/src/goal`、`plugins/goal-tool` |
 | 上下文页签与上下文占用 | [context-panel](features/context-panel.md) | 会话侧栏 › Context | `apps/gui-plugins/src/context` |
 
 ## 跨区能力
@@ -63,7 +64,8 @@
 | 用量、额度、limits、Go、Go meter、订阅、余额 | [usage](features/usage.md) |
 | 语音、voice、通话、麦克风、语音助手 | [voice](features/voice.md) |
 | 标签页、tab、侧栏、sidebar、命令面板、Command palette、快捷键提示、通知、toast、移动端抽屉、深链 | [shell](features/shell.md) |
-| 插件、plugin、GUI 插件、内置插件、插件开关、插件桥接、terminal、文件面板、会话详情、/btw、goal、sources、debug、Office、updater | [plugins](features/plugins.md) |
+| 插件、plugin、GUI 插件、内置插件、插件开关、插件桥接、terminal、文件面板、会话详情、/btw、sources、debug、Office、updater | [plugins](features/plugins.md) |
+| 目标、goal、/goal、续行、goal round、自动继续、评审、轮数、create_goal、goal-tool | [goal](features/goal.md) |
 | 轨迹、trajectory、请求、请求圆点、系统提示词、工具定义、step | [trajectory](features/trajectory.md) |
 | 模式、极简模式、创造模式、内置模式、Agent preset、对照基线、harness-modes | [modes](features/modes.md) |
 | 技能轨迹、skill-trail、技能统计、技能排行 | [skill-trail](features/skill-trail.md) |

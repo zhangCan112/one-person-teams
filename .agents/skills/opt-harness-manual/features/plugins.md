@@ -44,7 +44,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - `debug/` — 调试条、堆快照、内存/动效诊断
 - `details/` — 会话详情与“移动到 worktree”
 - `file/` — 文件面板与预览，见 [workspaces-files](workspaces-files.md)
-- `goal/` — 目标跟踪与暂停/完成
+- `goal/` — 目标胶囊：状态、已用轮数与暂停/恢复/清除，见 [goal](goal.md)
 - `microsoft-office/` — Office 文档预览
 - `review/` — 代码审查面板，见 [workspaces-files](workspaces-files.md)
 - `sources/` — 回复来源/引用页签
@@ -58,13 +58,14 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - `plugins/glm-quota-wakeup/` — 智谱额度耗尽后按重置时间创建自动化任务唤醒会话；判定逻辑在 `failure.ts`、`plan.ts`
 - `plugins/skill-trail/` — 技能加载的按技能合计（洞察页技能排行的 RPC 出口；TUI 侧栏视图只在上游仓库使用），启动时自动同步到全局插件目录；见 [skill-trail](skill-trail.md)
 - `plugins/token-meter/` — 按用途的词元归因（洞察页「词元去向」），启动时自动同步到全局插件目录；见 [token-meter](token-meter.md)
+- `plugins/goal-tool/` — 让模型用 `create_goal` 自己给会话设目标，续行沿用官方 `/goal`；启动时自动同步到全局插件目录；见 [goal](goal.md)
 
 ## 数据
 
 - 第三方 GUI 插件清单与代码包来自托管服务公开接口：`GET /api/plugin`、`GET /api/plugin/gui?id=…`；`plugin.updated` 事件触发重新拉取和求值
 - 内置插件用 `ctx` 注册贡献，数据通过 `ctx.sessions`、`ctx.layout`、`ctx.storage`、各 contract 读取；没有模块级状态
 - 插件存储键有命名空间：窗口 `plugin.<id>.<key>`，主进程 `plugin.<id>`；迁移用 `from` / `legacy`，不丢用户数据
-- 自定义插件跑在托管服务侧，存储和会话接口由官方 SDK 提供，都装在全局插件目录才生效。`plugins/harness-modes`、`plugins/skill-trail` 与 `plugins/token-meter` 由启动脚本自动同步（`scripts/bundled-plugins.ts`）；`plugins/glm-quota-wakeup` 要手动跑 `plugins/glm-quota-wakeup/scripts/sync-global.ts`。托管服务监听全局目录、同步落盘即热装载（2026-12-09 实证：落盘与 `loading plugin` 日志同秒），新实例接着记账，不用重启。
+- 自定义插件跑在托管服务侧，存储和会话接口由官方 SDK 提供，都装在全局插件目录才生效。`plugins/harness-modes`、`plugins/skill-trail`、`plugins/token-meter` 与 `plugins/goal-tool` 由启动脚本自动同步（`scripts/bundled-plugins.ts`）；`plugins/glm-quota-wakeup` 要手动跑 `plugins/glm-quota-wakeup/scripts/sync-global.ts`。托管服务监听全局目录、同步落盘即热装载（2026-12-09 实证：落盘与 `loading plugin` 日志同秒），新实例接着记账，不用重启。
 - 服务端插件按 location 各建一套实例：托管服务为一个工作目录建一套（`Plugin.Context.location`），按需启动、闲置后回收；所有实例共用同一份插件 storage，插件 RPC 可能落在任意一个实例上（2026-12-09 实证，见 ADR 0003 的修订）。所以自定义插件的状态只能放 storage：读走 `ctx.storage.scan`，写按键分区保证单写者。
 - 实例之间的四条事实（2026-12-10 在官方 OpenCode 2.4.2 上实测，细节见 ADR 0003 的修订）：事件订阅送到**全部** location 的实例（同一个事件 7 个实例同毫秒收到），钩子只在会话所属的实例触发；事件自带 `location`；所有实例共用同一个 JS realm；热装载时同一目录的旧实例先销毁、新实例随后建立，不重叠。靠事件采集的插件必须自己保证同一条数据只记一次：按事件的 `location` 过滤、按天然身份在进程级去重表里只放行一次、同一个键的读-改-写全进程串行。`plugins/token-meter/coord.ts` 与 `plugins/skill-trail/coord.ts` 是同一份模式，新插件照抄。
 - 记录的形状由消费方倒推：合计在写入时累加，存储里只留界面要的数，不存没人读的明细——逐步明细会带来两头的上限（每会话最多几步、最多留几个会话），2026-12-10 两个插件都为此改过。
