@@ -1436,12 +1436,14 @@ export function createSessionTimelineRowRenderer(input: {
     const usageLimit = createMemo(() => {
       const kind = current().kind
 
-      if (kind !== "free-limit" && kind !== "go-limit") return
+      if (kind !== "free-limit" && kind !== "go-limit" && kind !== "quota") return
 
       const keys =
         kind === "go-limit"
           ? ({ title: "ui.sessionTurn.goLimit.title", lineReset: "ui.sessionTurn.goLimit.lineReset" } as const)
-          : ({ title: "ui.sessionTurn.freeLimit.title", lineReset: "ui.sessionTurn.freeLimit.lineReset" } as const)
+          : kind === "quota"
+            ? ({ title: "ui.sessionTurn.quota.title", lineReset: "ui.sessionTurn.quota.lineReset" } as const)
+            : ({ title: "ui.sessionTurn.freeLimit.title", lineReset: "ui.sessionTurn.freeLimit.lineReset" } as const)
 
       const at = current().resetAt
 

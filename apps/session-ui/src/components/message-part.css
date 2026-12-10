@@ -1189,6 +1189,12 @@
     transform: rotate(90deg);
   }
 
+  /* An interrupted call shows faint: the script was cut, not the tool's doing. */
+  [data-slot="execute-tool-call"][data-status="interrupted"] [data-slot="execute-tool-call-name"],
+  [data-slot="execute-tool-call"][data-status="interrupted"] [data-slot="execute-tool-call-args"] {
+    color: var(--v2-text-text-faint);
+  }
+
   [data-slot="execute-tool-call"][data-status="error"] [data-slot="execute-tool-call-marker"],
   [data-slot="execute-tool-error"] {
     color: var(--v2-state-fg-danger);

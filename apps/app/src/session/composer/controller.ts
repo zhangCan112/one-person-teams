@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, on, onMount, untrack, type Accessor } from "solid-js"
 import { useDialog } from "@opt-harness/ui/context/dialog"
 import type { ComposerControls } from "@/composer/adapter"
+import { COMPOSE_BEGAN } from "@/composer/editor/composing-machine"
 import { setCursorPosition } from "@/composer/editor/dom"
 import { promptLength } from "@/composer/prompt-parts"
 import { createComposerModel } from "@/composer/model"
@@ -52,6 +53,7 @@ export function createSessionComposerController(input: {
       requestAnimationFrame(() => {
         target.focus()
         setCursorPosition(target, cursor)
+        composer.dispatchComposing(COMPOSE_BEGAN)
       })
     },
   })

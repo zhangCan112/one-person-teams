@@ -11,7 +11,7 @@ import { needsUser } from "@/session/requests/auto-approve-machine"
 import { sessionFormRequest, sessionPermissionRequest } from "@/session/requests/session-request-tree"
 import { projectSettingsKey, useSettings } from "@/settings/model"
 import { sessionBusy } from "@/shell/layout/project-avatar-state"
-import { useLayout } from "@/shell/state/layout"
+import { useLayout, type LayoutRoute } from "@/shell/state/layout"
 import { pinKey, pinnedRefs } from "@/shell/tabs/pins"
 import { useTabs, type DraftTab } from "@/shell/tabs/tabs"
 import { createSessionInbox } from "@/shell/titlebar/inbox-model"
@@ -37,6 +37,29 @@ type SessionState = {
   requestTimes: Record<string, number | undefined>
   muted: boolean
   autoApprove: boolean
+}
+
+/** The indexed roots of one server to list: a closed project's sessions stay out until it is used again, except the
+ * one on screen. */
+export function shownRoots<S extends Pick<SessionInfo, "id" | "projectID">>(input: {
+  entries: Array<{ session: S }>
+  closed: Iterable<string>
+  route: LayoutRoute
+  server: ServerConnection.Key
+  root: (sessionID: string) => string
+}): S[] {
+  const closed = new Set(input.closed)
+
+  const current =
+    input.route.type === "session" && input.route.server === input.server
+      ? input.root(input.route.sessionId)
+      : undefined
+
+  return input.entries.flatMap((entry) =>
+    entry.session.projectID && closed.has(entry.session.projectID) && entry.session.id !== current
+      ? []
+      : [entry.session],
+  )
 }
 
 /**
@@ -96,7 +119,14 @@ export function createNavigationSource() {
     return contexts().flatMap((item) => {
       const data = item.ctx.data
 
-      const indexed = (roots.get(item.server) ?? []).map((entry) => entry.session)
+      // A closed project's sessions stay out of the list until it is used again, except the one on screen.
+      const indexed = shownRoots({
+        entries: roots.get(item.server) ?? [],
+        closed: item.ctx.projects.closed(),
+        route: layout.route(),
+        server: item.server,
+        root: (sessionID) => data.session.root(sessionID),
+      })
 
       const ids = new Set(indexed.map((session) => session.id))
 

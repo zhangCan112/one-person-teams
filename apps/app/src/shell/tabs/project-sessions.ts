@@ -1,8 +1,10 @@
-import { startTransition } from "solid-js"
+import { batch, startTransition } from "solid-js"
 import type { SessionInfo } from "@opencode/client/promise"
 import { useGlobal, type ServerCtx } from "@/runtime/server/runtime"
 import { ServerConnection } from "@/runtime/server/registry"
-import { useTabs, type Tab } from "./tabs"
+import type { Project } from "@/runtime/server/types"
+import { pathKey } from "@/workspaces/path-key"
+import { tabKey, useTabs, type Tab, type TabInfo } from "./tabs"
 
 // A linked worktree can live outside the project's root directory.
 export function tabProjectDirectory(ctx: ServerCtx | undefined, tab: Tab, cached?: string, routedID?: string) {
@@ -19,6 +21,28 @@ export function tabProjectDirectory(ctx: ServerCtx | undefined, tab: Tab, cached
     ctx?.projects.forDirectory(directory)?.worktree ||
     directory
   )
+}
+
+/** The tabs of a project on one server: the keys of every tab showing it, and a tab outside them to land on. */
+export function closeProjectTabs(input: {
+  store: Tab[]
+  info: Record<string, TabInfo | undefined>
+  ctx: ServerCtx
+  server: ServerConnection.Key
+  project: Pick<Project, "worktree">
+}) {
+  const worktree = pathKey(input.project.worktree)
+
+  const keys = new Set(
+    input.store.flatMap((tab) =>
+      tab.server === input.server &&
+      pathKey(tabProjectDirectory(input.ctx, tab, input.info[tabKey(tab)]?.directory) ?? "") === worktree
+        ? [tabKey(tab)]
+        : [],
+    ),
+  )
+
+  return { keys, keep: input.store.find((tab) => !keys.has(tabKey(tab))) }
 }
 
 export function createProjectSessionActions() {
@@ -54,6 +78,25 @@ export function createProjectSessionActions() {
         const tab = tabs.addSessionTab({ server: ServerConnection.key(conn), sessionId: session.id })
 
         tabs.select(tab)
+      })
+    },
+    // Closes the project's tabs on that server and takes it off this client's projects until it is used again.
+    closeProject(server: ServerConnection.Key, project: Pick<Project, "worktree">) {
+      const ctx = global.serverCtx(server)
+
+      if (!ctx) return
+
+      const { keys, keep } = closeProjectTabs({ store: tabs.store, info: tabs.info, ctx, server, project })
+
+      batch(() => {
+        if (keep && keys.size > 0) tabs.closeTabs([...keys], keep)
+
+        if (!keep)
+          tabs.store
+            .flatMap((tab, index) => (keys.has(tabKey(tab)) ? [index] : []))
+            .toReversed()
+            .forEach((index) => tabs.closeTab(index))
+        ctx.projects.hide(project)
       })
     },
   }
