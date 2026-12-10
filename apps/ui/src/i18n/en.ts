@@ -412,6 +412,7 @@ const source = {
   "ui.sessionTimeline.notice.finished": "{{actor}} finished",
   "ui.sessionTimeline.notice.instructionsUpdated": "Instructions updated",
   "ui.sessionTimeline.notice.restart": "Continuing after restart",
+  "ui.sessionTimeline.notice.goalContinued": "Continuing goal",
   "ui.message.queued": "Queued",
   "ui.message.attachment.alt": "attachment",
 

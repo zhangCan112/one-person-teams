@@ -278,3 +278,28 @@ export function goal(
 ): message is Extract<SessionMessageInfo, { type: "synthetic" }> {
   return message?.type === "synthetic" && message.metadata?.source === "goal"
 }
+
+/**
+ * A continuation the goal loop sent between two rounds. The kickoff that sets the goal carries a description and
+ * reads as the user's message; a continuation has none.
+ */
+export function goalContinuation(message: SessionMessageInfo | undefined): boolean {
+  return goal(message) && !message.description
+}
+
+/**
+ * The reviewer's note in a continuation, on one line: the paragraph of the official continuation prompt between the
+ * objective and the work instructions. A text of another shape has none.
+ */
+export function goalFeedback(text: string): string | undefined {
+  const start = text.lastIndexOf("</untrusted_objective>")
+  const end = text.indexOf("\n\nTake the next concrete step", start)
+
+  if (start === -1 || end === -1) return undefined
+  return (
+    text
+      .slice(start + "</untrusted_objective>".length, end)
+      .trim()
+      .replace(/\s+/g, " ") || undefined
+  )
+}

@@ -20,6 +20,14 @@
   overflow-y: auto;
 }
 
+[data-slot="goal-rounds"] {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  letter-spacing: 0.05px;
+  color: var(--v2-text-text-faint);
+}
+
 /* The hairline runs the popover's full width, through its inset and the panel's padding. */
 [data-slot="goal-divider"] {
   flex: none;

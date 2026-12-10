@@ -65,7 +65,7 @@ import { noticeEvent, toolEvent } from "./events"
 import { trackNestedRails } from "./nested-rail"
 import { contentEntries, createNextTimelineProjection, resolveContent, workedDuration } from "./projection"
 import { scriptFileFact, type FileFact } from "../timeline/facts"
-import { diffOpens, placeContent } from "../timeline/place"
+import { diffOpens, goalContinuation, goalFeedback, placeContent } from "../timeline/place"
 import { goal as goalMessage, movedInPlace, thoughtOpens, toolRule } from "./rules"
 import { Separator } from "./separator"
 import { timelineGaps, type TimelineGap } from "./spacing"
@@ -811,6 +811,10 @@ export function createNextTimelineRowRenderer(input: {
         icon: outcomeNoticeIcon(outcome),
       }
     }
+
+    // The goal loop's continuation between two rounds: what the reviewer asked for, on one line.
+    if (goalContinuation(message))
+      return { label: i18n.t("ui.sessionTimeline.notice.goalContinued"), data: goalFeedback(message.text) }
 
     return { label: message.description ?? message.text }
   }

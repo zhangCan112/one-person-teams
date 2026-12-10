@@ -62,7 +62,7 @@ import { SessionError } from "../components/session-error"
 import type { TimelineDetail } from "./detail"
 import { scriptFileFact, type FileFact } from "./facts"
 import { scriptOutputLayout } from "./script-output"
-import { diffOpens, placeContent } from "./place"
+import { diffOpens, goalContinuation, goalFeedback, placeContent } from "./place"
 import { userMessageRuns, userRunSpring } from "./user-runs"
 import { attached } from "../components/message-file"
 import {
@@ -792,6 +792,10 @@ export function createSessionTimelineRowRenderer(input: {
         icon: outcomeNoticeIcon(outcome),
       }
     }
+
+    // The goal loop's continuation between two rounds: what the reviewer asked for, on one line.
+    if (goalContinuation(message))
+      return { label: i18n.t("ui.sessionTimeline.notice.goalContinued"), data: goalFeedback(message.text) }
 
     return { label: message.description ?? message.text }
   }

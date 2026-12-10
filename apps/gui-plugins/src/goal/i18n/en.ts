@@ -5,6 +5,7 @@ export default {
   statusActive: "Active",
   statusPaused: "Paused",
   statusFinished: "Finished",
+  rounds: "Rounds: {{used}} / {{max}}",
   pause: "Pause",
   resume: "Resume",
   clear: "Clear",

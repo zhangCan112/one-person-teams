@@ -19,8 +19,8 @@ import {
 
 /**
  * The session's `/goal` above its composer: the status as a pill with its own glyph, and a popover with the
- * objective, the last reason and the actions that apply. The server's goal plugin owns the goal and serves it over
- * its RPC; a bare `/goal` shows the last reason.
+ * objective, the rounds used so far, the last reason and the actions that apply. The server's goal plugin owns the
+ * goal and serves it over its RPC; a bare `/goal` shows the last reason.
  */
 const setup: Plugin.Setup<typeof GoalDefinition> = (ctx) => {
   // The pill and the popover's status line of each goal status. The pill shows the plugin's own glyphs: the host
@@ -224,9 +224,15 @@ const setup: Plugin.Setup<typeof GoalDefinition> = (ctx) => {
         <Show when={goal(input)}>
           {(current) => (
             <div data-component="goal-panel">
-              <p dir="auto" data-slot="goal-objective" data-scrollable>
-                {current().objective}
-              </p>
+              <div class="flex flex-col gap-0.5">
+                <p dir="auto" data-slot="goal-objective" data-scrollable>
+                  {current().objective}
+                </p>
+                {/* Continuations sent so far, out of the limit that pauses the goal. Resuming starts the count again. */}
+                <p dir="ltr" data-slot="goal-rounds">
+                  {ctx.t("rounds", { used: current().rounds, max: current().maxRounds })}
+                </p>
+              </div>
               {/* Until the goal has a reason, the status is the pill's alone. */}
               <Show when={current().reason}>
                 {(reason) => (
