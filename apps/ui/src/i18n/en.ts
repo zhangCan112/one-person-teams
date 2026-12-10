@@ -102,6 +102,8 @@ const source = {
   "ui.sessionTurn.budgetLimit.switchModel": "Switch model",
   "ui.sessionTurn.goLimit.title": "You've reached your OpenCode Go usage limit.",
   "ui.sessionTurn.goLimit.lineReset": "You've reached your OpenCode Go usage limit. It resets at {{time}}.",
+  "ui.sessionTurn.quota.title": "You've reached your plan's usage limit.",
+  "ui.sessionTurn.quota.lineReset": "You've reached your plan's usage limit. It resets at {{time}}.",
   "ui.sessionTurn.error.freeUsageExceeded": "Free usage exceeded",
   "ui.sessionTurn.error.addCredits": "Add credits",
 
