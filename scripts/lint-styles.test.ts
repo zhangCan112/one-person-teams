@@ -124,6 +124,14 @@ export function A<T extends { key: string }>(props: { items: T[]; max: number })
   })
 })
 
+describe("glossary-term", () => {
+  test("flags a name GLOSSARY.md says to avoid, and only in the copy of the i18n catalogs", () => {
+    rejects("glossary-term", `export const zh = { "a.b": "任务目标已保存", "c.d": "保存" }`)
+    accepts("glossary-term", `export const zh = { "a.b": "目标已保存", "c.d": " judge my vow ", "e.f": "settings.timeline.preset.everything" }`)
+    expect(rule("glossary-term").files("apps/app/src/home/machine.ts")).toBe(false)
+  })
+})
+
 describe("transition-impure", () => {
   test("flags I/O, timers, clocks, randomness and signals inside transition", () => {
     rejects("transition-impure", `export function transition(state: S, event: E) {\n  if (event.type === "a") {\n    await save(event)\n  }\n}`)

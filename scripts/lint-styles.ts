@@ -39,6 +39,9 @@ const lines =
     text.split("\n").flatMap((line, index) => (pattern.test(line) && lineIsCode(line) ? [{ line: index + 1, key: hash(line.trim()) }] : []))
 
 const FAMILY_NAME = /\b(Inter|OpenMono|Menlo|Consolas|Monaco|"Courier New"|system-ui|ui-monospace|ui-sans-serif)\b/i
+// GLOSSARY.md lists a name and the words not to use for it. Only terms that are never right in copy are listed
+// here: "judge", "preset" or "客户端" also occur in another sense, and those take a reader.
+const AVOIDED_TERM = /OPT-harness|one-person-teams|\bBFF\b|自托管|单机模式|本地部署|\bdaemon\b|Agent 预设|任务目标|续跑|反向代理|插件前端/
 const IMPURE =
   /\bawait\b|\bsetTimeout\b|\bsetInterval\b|\brequestAnimationFrame\b|\bqueueMicrotask\b|\bDate\.now\b|\bperformance\.now\b|\bfetch\s*\(|\bcreateSignal\b|\bcreateStore\b|\bcreateMemo\b|\bcreateEffect\b|\bsetStore\b|\bMath\.random\b|new Promise\b/g
 
@@ -102,6 +105,12 @@ const rules: Rule[] = [
         key: hash(`${literal.attribute ?? "text"}:${literal.value.trim()}`),
       }))
     },
+  },
+  {
+    id: "glossary-term",
+    message: "GLOSSARY.md names this concept differently. Use its canonical name and none of its Avoid list.",
+    files: (file) => /\/i18n\/[^/]+\.ts$/.test(file),
+    scan: lines(AVOIDED_TERM),
   },
   {
     id: "transition-impure",
