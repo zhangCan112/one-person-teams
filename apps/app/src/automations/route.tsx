@@ -211,6 +211,7 @@ export function AutomationsScreen() {
                   busy={controller.busy()}
                   running={controller.running(entry())}
                   context={controller.context(entry())}
+                  modelIssue={controller.modelIssue()}
                   onTogglePause={() => controller.update(entry(), entry().row.status === "paused" ? "resume" : "pause")}
                   onRunNow={() => controller.update(entry(), "run")}
                   onFixInSession={() => controller.fixInSession(entry())}

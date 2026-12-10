@@ -12,6 +12,7 @@ import { useTabs } from "@/shell/tabs/tabs"
 import type { AutomationInfo } from "@opencode/client/promise"
 import { compareAutomations, triggerLabel } from "./format"
 import { useAutomationSource, type AutomationEntry } from "./source"
+import { checkTargetModel, targetModel } from "./target"
 
 export function createAutomationsController() {
   const source = useAutomationSource()
@@ -101,7 +102,26 @@ export function createAutomationsController() {
   createEffect(() => {
     const entry = selected()
 
-    if (entry) void entry.ctx.data.location.command.sync({ directory: entry.row.directory }).catch(() => undefined)
+    if (entry) {
+      const directory = entry.row.directory
+
+      void entry.ctx.data.location.command.sync({ directory }).catch(() => undefined)
+      // The model catalog backs the target model's warning, so only folders with one to check load it.
+      if (targetModel(entry.row)) void entry.ctx.data.location.model.sync({ directory }).catch(() => undefined)
+    }
+  })
+
+  // The selected automation's target model, checked against the folder's model catalog: undefined when the target
+  // names no model, or the catalog has not loaded yet.
+  const modelIssue = createMemo(() => {
+    const entry = selected()
+
+    if (!entry) return
+
+    return checkTargetModel(
+      targetModel(entry.row),
+      entry.ctx.data.location.model.list({ directory: entry.row.directory }),
+    )
   })
 
   const draftTarget = createMemo(() => {
@@ -150,6 +170,7 @@ export function createAutomationsController() {
     multiProject,
     selected,
     draftTarget,
+    modelIssue,
     language,
     state,
     toggleDone: () => set("showDone", (value) => !value),

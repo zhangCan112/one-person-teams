@@ -8,6 +8,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { CodeSurface, CopyPathButton, HighlightedCode } from "./code-block"
 import { formatDate, relativeTime, statusLabel, triggerTimeSpan } from "./format"
 import type { AutomationItem } from "./model"
+import type { TargetModelIssue } from "./target"
 
 export function AutomationListRow(props: {
   entry: AutomationItem
@@ -67,9 +68,7 @@ export function AutomationListRow(props: {
         </Show>
       </span>
       <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-        <bdi class="min-w-0 truncate text-[13px] leading-4 font-[440] tracking-[-0.04px]">
-          {row().name}
-        </bdi>
+        <bdi class="min-w-0 truncate text-[13px] leading-4 font-[440] tracking-[-0.04px]">{row().name}</bdi>
         <span class="truncate text-[11px] leading-[14px] tracking-[-0.02px] text-v2-text-text-faint transition-colors group-data-[state=active]:text-v2-text-text-muted">
           <bdi>{props.entry.trigger}</bdi>
         </span>
@@ -86,6 +85,8 @@ export function AutomationInspector(props: {
   busy: boolean
   running: boolean
   context: string[]
+  /** Why the target's model can't start a run, checked against the folder's model catalog. */
+  modelIssue?: TargetModelIssue
   onTogglePause: () => void
   onRunNow: () => void
   onFixInSession: () => void
@@ -121,6 +122,28 @@ export function AutomationInspector(props: {
   const expired = () => row().status === "done" && row().lastOutcome === "expired"
   const scheduleSpan = createMemo(() => triggerTimeSpan(row(), props.entry.trigger))
 
+  // The Action section carries the target model's verdict next to the summary that names it.
+  const modelWarning = createMemo(() => {
+    const issue = props.modelIssue
+
+    if (!issue) return
+
+    switch (issue.type) {
+      case "format":
+        return t("automations.model.format", { model: issue.model })
+      case "unavailable":
+        return t("automations.model.unavailable", { model: issue.model })
+      case "noVariants":
+        return t("automations.model.noVariants", { model: issue.model })
+      case "variant":
+        return t("automations.model.variant", {
+          model: issue.model,
+          variant: issue.variant,
+          available: issue.available.join(", "),
+        })
+    }
+  })
+
   // Takes accessors: `Show` keeps its children when the selection moves to another automation.
   const link = (id: () => string, name: () => string) => (
     <button
@@ -138,6 +161,7 @@ export function AutomationInspector(props: {
     switch (value.type) {
       case "prompt": {
         const session = value.to.session
+        const model = value.to.model
 
         return {
           type: "prompt" as const,
@@ -148,7 +172,12 @@ export function AutomationInspector(props: {
                   () => props.entry.recipient ?? t("automations.session.unknown"),
                 ),
               })
-            : t("automations.do.subagent", { agent: value.to.subagent ?? "" }),
+            : model
+              ? language.rich("automations.do.subagentModel", {
+                  agent: value.to.subagent ?? "",
+                  model: codeToken(model),
+                })
+              : t("automations.do.subagent", { agent: value.to.subagent ?? "" }),
           body: value.prompt,
         }
       }
@@ -157,11 +186,7 @@ export function AutomationInspector(props: {
         return {
           type: "code" as const,
           summary: language.rich("automations.do.code", {
-            token: (
-              <code class="rounded-[4px] border-[0.5px] border-v2-border-border-base bg-v2-background-bg-layer-01 px-1 py-px font-mono text-[11.5px] text-v2-text-text-base">
-                send
-              </code>
-            ),
+            token: codeToken("send"),
           }),
           body: value.code,
           args: value.args === undefined ? undefined : JSON.stringify(value.args, null, 2),
@@ -184,9 +209,7 @@ export function AutomationInspector(props: {
     </Tooltip>
   )
 
-  const relativeWithDate = (at: () => number) => (
-    <time>{relativeTime(at(), language)}</time>
-  )
+  const relativeWithDate = (at: () => number) => <time>{relativeTime(at(), language)}</time>
 
   const live = () => row().status === "active" && !!event()
 
@@ -229,10 +252,7 @@ export function AutomationInspector(props: {
         class="flex items-start justify-between gap-6 border-b-[0.5px] border-v2-border-border-base pb-6"
       >
         <div class="min-w-0 flex-1">
-          <h2
-            dir="auto"
-            class="truncate text-[15px] leading-5 font-[560] tracking-[-0.13px] text-v2-text-text-base"
-          >
+          <h2 dir="auto" class="truncate text-[15px] leading-5 font-[560] tracking-[-0.13px] text-v2-text-text-base">
             {row().name}
           </h2>
           <p class="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[13px] leading-5 font-[440] tracking-[-0.04px] text-v2-text-text-muted">
@@ -261,10 +281,7 @@ export function AutomationInspector(props: {
             <Show
               when={!event()}
               fallback={
-                <Show
-                  when={eventFilterTooltip()}
-                  fallback={<bdi class="break-words">{props.entry.trigger}</bdi>}
-                >
+                <Show when={eventFilterTooltip()} fallback={<bdi class="break-words">{props.entry.trigger}</bdi>}>
                   {(filter) => (
                     <Tooltip
                       placement="top"
@@ -322,25 +339,23 @@ export function AutomationInspector(props: {
           class="flex items-start justify-between gap-4 rounded-[8px] bg-v2-background-bg-layer-01 px-4 py-3.5 shadow-[inset_0_0_0_0.5px_var(--v2-border-border-muted)]"
         >
           <div class="min-w-0 flex-1 text-[13px] leading-5 tracking-[-0.04px]">
-              <div class="font-[530] text-v2-state-fg-danger">
-                {row().status === "paused" ? statusLabel(row(), t) : t("automations.lastRunFailed")}
-                <Show when={row().lastRunAt}>
-                  {(at) => (
-                    <span class="font-[440] text-v2-text-text-muted"> · {relativeTime(at(), language)}</span>
-                  )}
-                </Show>
-              </div>
-              <Show when={row().lastOutput}>
-                {(output) => (
-                  <pre
-                    data-scrollable
-                    dir="ltr"
-                    class="m-0 mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-5 text-v2-text-text-muted select-text"
-                  >
-                    {output()}
-                  </pre>
-                )}
+            <div class="font-[530] text-v2-state-fg-danger">
+              {row().status === "paused" ? statusLabel(row(), t) : t("automations.lastRunFailed")}
+              <Show when={row().lastRunAt}>
+                {(at) => <span class="font-[440] text-v2-text-text-muted"> · {relativeTime(at(), language)}</span>}
               </Show>
+            </div>
+            <Show when={row().lastOutput}>
+              {(output) => (
+                <pre
+                  data-scrollable
+                  dir="ltr"
+                  class="m-0 mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-5 text-v2-text-text-muted select-text"
+                >
+                  {output()}
+                </pre>
+              )}
+            </Show>
           </div>
 
           <div class="flex shrink-0 items-center gap-2">
@@ -357,7 +372,7 @@ export function AutomationInspector(props: {
       </Show>
 
       {/* Action section — single label */}
-      <SubjectSection title={t("automations.action")} description={action().summary}>
+      <SubjectSection title={t("automations.action")} description={action().summary} warning={modelWarning()}>
         <CodeSurface copyText={action().body}>
           <Switch>
             <Match when={action().type === "prompt"}>
@@ -468,7 +483,20 @@ export function AutomationInspector(props: {
   )
 }
 
-function SubjectSection(props: { title: JSX.Element; description?: JSX.Element; children?: JSX.Element }) {
+function codeToken(text: string) {
+  return (
+    <code class="rounded-[4px] border-[0.5px] border-v2-border-border-base bg-v2-background-bg-layer-01 px-1 py-px font-mono text-[11.5px] text-v2-text-text-base">
+      {text}
+    </code>
+  )
+}
+
+function SubjectSection(props: {
+  title: JSX.Element
+  description?: JSX.Element
+  warning?: JSX.Element
+  children?: JSX.Element
+}) {
   return (
     <section class="flex flex-col gap-2.5">
       <div class="flex flex-col">
@@ -478,6 +506,14 @@ function SubjectSection(props: { title: JSX.Element; description?: JSX.Element; 
             <div class="text-[13px] leading-5 font-[440] tracking-[-0.04px] text-v2-text-text-muted">
               {description()}
             </div>
+          )}
+        </Show>
+        <Show when={props.warning}>
+          {(warning) => (
+            <p class="mt-1 flex items-start gap-1.5 text-[13px] leading-5 font-[440] tracking-[-0.04px] text-v2-state-fg-warning">
+              <Icon name="warning" size="small" class="mt-[3px] shrink-0" />
+              <span class="min-w-0">{warning()}</span>
+            </p>
           )}
         </Show>
       </div>
