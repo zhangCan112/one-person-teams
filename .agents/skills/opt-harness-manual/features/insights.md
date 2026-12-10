@@ -10,7 +10,8 @@
 
 ## 代码地图
 
-- `apps/app/src/insights/route.tsx` — 页面组件：头部（范围段选、多服务器下拉）、KPI、各卡片、会话卡片
+- `apps/app/src/insights/route.tsx` — 页面组件：头部（范围段选、多服务器下拉）、KPI、各卡片、会话卡片；骨架驻留的薄驱动 `createSkeletonHold`（pending → 状态机事件、持有定时器、随宿主清理）
+- `apps/app/src/insights/machine.ts` — 加载骨架的驻留状态机：hidden/shown/leaving 三相位，淡入 140ms、最短驻留 300ms、渐出 180ms，纯 transition + 定时器事件；测试在 `machine.test.ts`
 - `apps/app/src/insights/controller.ts` — 服务器与范围选择、核心数据读取（TanStack query）、全部派生数据
 - `apps/app/src/insights/data.ts` — 取数与纯聚合：统计聚合、会话全量分页（含归档）、范围边界、词元合计、每日归集、项目/工具/模型排行、计费桶
 - `apps/app/src/insights/charts.tsx` — 环图（图例带占比）、每日双柱（网格线）、热力格（月份/星期标尺 + 少多图例；locale 感知，不硬编码）（纯 SVG/CSS，无图表库）
@@ -34,6 +35,7 @@
 ## 状态机
 
 - 四组数据（核心统计 + 会话全量、skill-trail RPC、token-meter RPC、插件清单）每台连接一份 TanStack query，共用 `controller.ts` 的 `readPolicy`：**每次进入洞察页都重读**（`refetchOnMount: "always"`，整页约 170ms），页面是「进来这一刻」的数据，新聊的会话和它的环回来就看得到，不用刷新整个页面；重读期间保留上一份，不闪加载态；窗口聚焦不重读（`staleTime` 无限）；`placeholderData` 让换范围时保留上一份。应用内离开再回来同样触发重读（路由重挂）。
+- 首取 pending（进页面第一取、换服务器）显示**骨架屏**（`route.tsx` 的 `InsightsSkeleton`）：与真实版式同一套布局类（`ins-kpi`/`ins-card`/`ins-session`），**卡即灰面**——每张卡整体一块圆角灰面、行级细条已废弃，`min-height` 对齐真卡典型高度（实测回填在 `insights.css`）以保证换真数据那一刻零位移；一道中性微光从左向右扫过，每卡错峰（1.4s ease-in-out，宿主上内联负 `animation-delay` 错相），配色纪律不破（颜色只留给数据）。骨架出现后淡入 140ms 并至少驻留 300ms（页面一次加载 ~170ms，数据一到就换会像闪烁）：数据早到等驻留结束，驻留过了进 180ms 渐出，渐出结束整树一次性替换为真内容——驻留、渐出、换服务器重开一轮走 `machine.ts` 的驻留状态机（纯 transition，驱动与定时器在 `route.tsx` 的 `createSkeletonHold`）。`prefers-reduced-motion` 时微光与进出场动画都停住（进出场瞬间替换、驻留时长不变）。换范围走 `placeholderData` 保留上一份，不进骨架；核心数据失败同样走驻留与渐出，落回错误条 + 重试。
 - 核心数据失败显错误条 + 重试按钮；两组 RPC 与插件清单失败静默为 undefined，各自回落（技能卡回统计口径、词元卡回计费桶、不显「无归因」提示）。
 - 技能行点选筛会话：`ui.skill`（controller 的 store 字段）记选中的 skillID，会话卡片按 RPC 的 `sessionIDs` 过滤；再点同行或点工具栏的 ✕ 芯片清除。
 - 会话卡片点击：`tabs.addSessionTab` + `rememberSessionRoute` + `select`，和自动化任务打开会话同一套。
@@ -48,5 +50,6 @@
 ## 测试
 
 - `apps/app/src/insights/data.test.ts` — 范围边界、词元合计与缓存命中、范围内筛选、每日归集、项目/工具/模型排行、skill-trail RPC 载荷收窄、插件清单收窄。
+- `apps/app/src/insights/machine.test.ts` — 驻留状态机的纯 transition：数据早到等驻留、驻留先过直接渐出、缓存命中不进骨架、换服务器在渐出中途重开一轮、不适用的事件原样返回。
 - `apps/app/src/shell/state/layout.test.ts` 的「%s has its own layout route」表覆盖 `/insights`。
 - 界面行为没有单测，在真实页面逐项人工验收。

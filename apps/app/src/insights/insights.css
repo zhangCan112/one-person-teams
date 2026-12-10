@@ -74,12 +74,6 @@ select:focus-visible {
   outline-offset: 1px;
 }
 
-.ins-loading {
-  display: flex;
-  justify-content: center;
-  padding: 4px 0 0;
-}
-
 .ins-error {
   display: flex;
   align-items: center;
@@ -837,4 +831,112 @@ button.ins-row-click:hover {
   .ins-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* 骨架屏（核心数据首取 isPending 的占位）：与真实版式同一套布局类，卡即灰面——每张卡整体一块
+   圆角灰面（圆角/内边距/间隙由布局类自带），不画行级细条。一道中性微光从左向右扫过（::after
+   高光带，只动 transform 的合成器路径），各块相位由宿主上的内联负 animation-delay 错开
+   （route.tsx 的 skelDelay），伪元素用 inherit 接住。灰面 border-base、高光 alpha-light-20，
+   都是中性令牌、深浅主题下高光都比灰面亮一档（本页配色纪律：颜色只留给数据）。进出场是
+   machine.ts 驻留状态机的渐入/渐出相位；整段规则放在文件末尾：等特异度的级联里后写的胜出，
+   灰面背景才能盖过 ins-kpi / ins-card / ins-session 自身的底色；骨架非交互，pointer-events
+   一并关掉（.ins-session:hover 不会再洗掉灰面）。 */
+
+.ins-skeleton {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  /* 渐入：骨架一上场就淡到位，不闪。 */
+  animation: ins-skeleton-in 140ms ease-out;
+}
+
+/* 渐出：leaving 相位由 machine.ts 的驻留状态机给骨架根元素设 data-leaving；forwards 停在
+   透明，驱动在 SKELETON_FADE_OUT_MS（180）后换真内容，与动画末帧同拍。换服务器在渐出中途
+   折回 shown 时，渐入动画会从头重放（回到全透再淡入）——极短窗口里的罕见路径，可接受。 */
+.ins-skeleton[data-leaving] {
+  animation: ins-skeleton-out 180ms ease-in forwards;
+}
+
+@keyframes ins-skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ins-skeleton-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.ins-skel {
+  position: relative;
+  overflow: hidden;
+  background: var(--v2-border-border-base);
+  pointer-events: none;
+}
+
+.ins-skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--v2-alpha-light-20), transparent);
+  animation: ins-skel-sweep 1.4s ease-in-out infinite;
+  animation-delay: inherit;
+  pointer-events: none;
+}
+
+@keyframes ins-skel-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ins-skel::after {
+    animation: none;
+    content: none;
+  }
+
+  /* 渐入渐出也是动画：减动效时进出场都是瞬间替换，驻留时长照旧（machine.ts 照常走）。 */
+  .ins-skeleton,
+  .ins-skeleton[data-leaving] {
+    animation: none;
+  }
+}
+
+/* 卡级骨架的 min-height：对齐真卡在真实数据下的典型高度（2026-12-10 在真页面 DevTools 实测：
+   KPI 82、fill 卡 337、排行/异常/工具耗时卡 369、会话卡 106；复核 1280 与 1600 宽一致），
+   骨架换真数据零位移。只作用于骨架态（ins-skel 修饰链），真卡不受影响。 */
+
+.ins-kpi.ins-skel {
+  min-height: 82px;
+}
+
+.ins-card.ins-card-fill.ins-skel {
+  min-height: 337px;
+}
+
+.ins-card.ins-skel {
+  min-height: 369px;
+}
+
+.ins-session.ins-skel {
+  min-height: 106px;
+}
+
+/* 会话工具栏的两条短占位：标题条与搜索框的形状。 */
+
+.ins-skel-head {
+  width: 64px;
+  height: 13px;
+  border-radius: 4px;
+}
+
+.ins-skel-field {
+  width: 170px;
+  height: 26px;
+  border-radius: 8px;
 }
