@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/package.json",
   "name": "opencode-skill-trail",
   "version": "0.7.0",
-  "description": "OpenCode plugin: durable per-session audit trail of skill activations. Bundled with OPT Harness; exposes an RPC summary consumed by the insights page.",
+  "description": "OpenCode plugin: per-skill load totals (count, failures, sessions) for the insights page, plus a TUI sidebar view of a session's skill loads. Bundled with OPT Harness.",
   "type": "module",
   "license": "MIT",
   "exports": {
@@ -15,16 +15,18 @@
     "rpc.ts",
     "trail.ts",
     "store.ts",
+    "track.ts",
+    "coord.ts",
     "trail.test.ts",
     "store.test.ts",
+    "track.test.ts",
+    "coord.test.ts",
     "tui.tsx",
-    "demo.mjs",
     "GLOSSARY.md"
   ],
   "scripts": {
     "test": "bun test --only-failures",
-    "typecheck": "tsc --noEmit",
-    "demo": "node demo.mjs"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@opencode/plugin": "workspace:*"

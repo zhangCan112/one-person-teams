@@ -272,7 +272,7 @@ export function createInsightsController() {
 
     if (q) list = list.filter((s) => (s.title ?? "").toLowerCase().includes(q))
 
-    // 技能行点选筛选：会话卡片只留该技能出现过的那些（明细窗口内的会话）。
+    // 技能行点选筛选：会话卡片只留该技能出现过的那些（插件为每个技能留的最近若干会话）。
     if (ui.skill) {
       const ids = new Set(activeSkill()?.sessionIDs ?? [])
       list = list.filter((s) => ids.has(s.id))

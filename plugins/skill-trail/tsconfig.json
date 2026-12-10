@@ -13,5 +13,16 @@
     "jsx": "preserve",
     "jsxImportSource": "solid-js"
   },
-  "include": ["index.ts", "rpc.ts", "trail.ts", "store.ts", "trail.test.ts", "store.test.ts"]
+  "include": [
+    "index.ts",
+    "rpc.ts",
+    "trail.ts",
+    "store.ts",
+    "track.ts",
+    "coord.ts",
+    "trail.test.ts",
+    "store.test.ts",
+    "track.test.ts",
+    "coord.test.ts"
+  ]
 }

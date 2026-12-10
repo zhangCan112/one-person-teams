@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "noUnusedLocals": true
   },
-  "include": ["index.ts", "rpc.ts", "meter.ts", "store.ts", "meter.test.ts", "store.test.ts"]
+  "include": ["index.ts", "rpc.ts", "meter.ts", "store.ts", "coord.ts", "meter.test.ts", "store.test.ts", "coord.test.ts"]
 }

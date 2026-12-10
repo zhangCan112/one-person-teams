@@ -1,11 +1,13 @@
-// store.ts 状态机直测：计量挂起/配对、幂等、落账闸、LRU，以及多实例（官方托管服务按工作目录
-// 各建一套插件实例、共用一份 storage）下的读写纪律。
+// store.ts 状态机直测：计量挂起/配对、恰好入账一次（多实例收到同一事件、重载交接）、终身层分桶、
+// 旧版数据兼容、降级。官方托管服务按工作目录各建一套插件实例、共用一份 storage 和一个 JS realm，
+// 这里的「多个实例」= 共用一个协调器的多个 TokenStore。
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { TokenStore, type TokenStoreLimits, type TokenStoreIO } from "./store.ts"
+import { createCoord } from "./coord.ts"
+import { TokenStore, type TokenStoreIO } from "./store.ts"
 
 /** 内存 IO：读写过一遍 JSON（和真 storage 一样跨序列化边界）；scan 按键名序分页，pageSize 可调；
- *  failKey 上的写一律失败（验落账闸与读-改-写的降级）；时钟是外部可设的定值。 */
+ *  failKey 上的写一律失败（验降级）；时钟是外部可设的定值。 */
 function memoryIO(pageSize = 100): TokenStoreIO & { data: Map<string, unknown>; failKey?: string; clock: number } {
   const data = new Map<string, unknown>()
   const io = {
@@ -40,9 +42,9 @@ function memoryIO(pageSize = 100): TokenStoreIO & { data: Map<string, unknown>; 
   return io
 }
 
-/** 一个 location 上的实例（scope 缺省同一个目录）。 */
-function instance(io: TokenStoreIO, scope = "E:\\repo", limits?: Partial<TokenStoreLimits>) {
-  return new TokenStore(io, scope, limits)
+/** 一个 location 上的实例：scope 是它的目录，c 是进程级协调器（多个实例传同一个）。 */
+function instance(io: TokenStoreIO, scope = "E:\\repo", c = createCoord()) {
+  return new TokenStore(io, scope, c)
 }
 
 const scopeKey = (scope: string) => `meter:scope:${scope}`
@@ -52,7 +54,7 @@ function stored<T = Record<string, number>>(io: { data: Map<string, unknown> }, 
 
 const USAGE = { input: 40, output: 25, reasoning: 35, cache: { read: 900, write: 60 } }
 
-/** 等落盘链跑完（累计层在明细持久化成功后才入账——落账闸纪律）。 */
+/** 等落盘链跑完。 */
 function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
 }
@@ -63,7 +65,14 @@ function step(store: TokenStore, sid: string, mid: string, purpose: string, toke
   return store.commitStep(sid, mid, { input: tokens, output: 0, reasoning: 0 })
 }
 
-test("hold → commitStep 配对缩放入账；累计层落账", async () => {
+/** 旧版持久层里的逐步记录（按 assistantMessageID 记一行）。 */
+function legacyRecord(mid: string, purpose: string, tokens: number, ts = 1000): Record<string, unknown> {
+  const prompt = { system: 0, tools: 0, user: 0, injected: 0, skill: 0, tool: 0, history: 0 }
+
+  return { messageID: mid, ts, model: "glm-5", prompt: { ...prompt, [purpose]: tokens }, promptTotal: tokens, reasoning: 0, output: 0 }
+}
+
+test("hold → commitStep 配对缩放入账；会话累计与终身桶落盘", async () => {
   const io = memoryIO()
   const store = instance(io)
   io.clock = 5000
@@ -82,9 +91,9 @@ test("hold → commitStep 配对缩放入账；累计层落账", async () => {
   assert.equal(summary.reasoning, 35)
   assert.equal(summary.firstAt, 5000)
 
-  // 明细已落盘、累计层落进本 location 的桶、单会话构成在 summary 里
-  assert.ok(io.data.has("meter:s1"))
-  assert.equal(stored(io, scopeKey("E:\\repo")).system, 300)
+  // 会话键存的是 9 个数的累计；终身桶记在本 location 的桶里
+  assert.deepEqual(stored(io, "meter:s1"), { system: 300, user: 100, tool: 600, reasoning: 35, output: 25 })
+  assert.equal(stored(io, scopeKey("E:\\repo")).steps, 1)
   assert.equal(stored(io, scopeKey("E:\\repo")).firstAt, 5000)
   assert.deepEqual(summary.sessions, [
     {
@@ -100,18 +109,47 @@ test("hold → commitStep 配对缩放入账；累计层落账", async () => {
   ])
 })
 
-test("同 messageID 幂等：事件重放不双计", async () => {
+test("同一个 step 事件送到多个实例，只入账一次", async () => {
+  const io = memoryIO()
+  const shared = createCoord()
+  const instances = ["a", "b", "c", "d", "e", "f", "g"].map((name) => instance(io, `E:\\${name}`, shared)) // 7 个目录各一个实例
+
+  instances[0]!.holdMeasure("s1", { system: 1000 }, "glm-5") // 只有会话所属实例的 context 钩子记下计量
+  const accepted = instances.map((store) => store.commitStep("s1", "m1", USAGE)) // 事件订阅：7 个实例同时收到
+
+  // 取走即删：恰好一个实例受理
+  assert.equal(accepted.filter(Boolean).length, 1)
+  await settle()
+
+  assert.equal(stored(io, "meter:s1").system, 1000) // 不是 7000
+  // 受理的那个实例把这一步记进自己目录的终身桶；七个桶加起来恰好一步
+  const bucketSteps = [...io.data.keys()]
+    .filter((k) => k.startsWith("meter:scope:"))
+    .reduce((n, k) => n + (stored<{ steps: number }>(io, k).steps ?? 0), 0)
+
+  assert.equal(bucketSteps, 1)
+  assert.equal((await instances[6]!.summary()).steps, 1)
+})
+
+test("挂起计量挂在进程级，不随实例走：重载后新实例接得上那一步", async () => {
+  const io = memoryIO()
+  const shared = createCoord()
+  const old = instance(io, "E:\\repo", shared)
+
+  old.holdMeasure("s1", { user: 100 }, "glm-5")
+  // 热装载：旧实例销毁、新实例建立——计量还在，由新实例把这一步入账
+  const fresh = instance(io, "E:\\repo", shared)
+
+  assert.equal(fresh.commitStep("s1", "m1", { input: 100 }), true)
+  await settle()
+  assert.equal((await fresh.summary()).steps, 1)
+})
+
+test("同一步重复到达不入账：取走后再来的事件没有计量可配", async () => {
   const store = instance(memoryIO())
 
   step(store, "s1", "m1", "user", 100)
-
-  // 重放同一步：无挂起计量 → 不入账
   assert.equal(store.commitStep("s1", "m1", { input: 100 }), false)
-  await settle()
-  assert.equal((await store.summary()).steps, 1)
-
-  // 相同 messageID 的新挂起（钩子重入）→ 被幂等键挡住
-  assert.equal(step(store, "s1", "m1", "user", 100), true)
   await settle()
   assert.equal((await store.summary()).steps, 1)
 })
@@ -119,12 +157,13 @@ test("同 messageID 幂等：事件重放不双计", async () => {
 test("缺计量或缺真值不入账：宁缺毋错", async () => {
   const store = instance(memoryIO())
 
-  // 没挂起计量（插件重载丢了）→ 不入账
+  // 没挂起计量 → 不入账
   assert.equal(store.commitStep("s1", "m1", USAGE), false)
 
   // 有计量没真值 → 不入账
   store.holdMeasure("s2", { user: 50 }, "glm-5")
   assert.equal(store.commitStep("s2", "m2", {}), false)
+  assert.equal(store.pendingCount(), 0)
   await settle()
   assert.equal((await store.summary()).steps, 0)
 })
@@ -160,103 +199,24 @@ test("多会话并行：按 sessionID 各自配对", async () => {
   assert.equal(store.pendingCount(), 1)
 })
 
-test("LRU 截尾：窗口内记录保留，累计层不减", async () => {
-  const store = instance(memoryIO(), "E:\\repo", { recordsPerSession: 2, sessionsInMemory: 8 })
+test("会话累计不随步数截断：长会话的环覆盖整段", async () => {
+  const io = memoryIO()
+  const store = instance(io)
 
-  for (let i = 1; i <= 4; i++) step(store, "s1", `m${i}`, "user", 100)
-
+  for (let i = 1; i <= 300; i++) step(store, "s1", `m${i}`, "tool", 10)
   await settle()
 
   const summary = await store.summary()
+  const ring = summary.sessions.find((s) => s.sessionID === "s1")
 
-  // 窗口只留 2 条（m3、m4），但累计层是终身：4 步 × 100
-  assert.equal(summary.steps, 4)
-  assert.equal(summary.prompt.user, 400)
-  assert.deepEqual(summary.sessions[0]?.purposes, [{ key: "user", tokens: 200 }])
-})
-
-test("落账闸：明细持久化成功才计进累计层", async () => {
-  const io = memoryIO()
-  const store = instance(io)
-
-  io.failKey = "meter:s1"
-  assert.equal(step(store, "s1", "m1", "user", 100), true)
-  await settle()
-
-  // 明细没落盘：会话窗看得见（内存），累计层不计——防「明细丢、累计双计」
-  assert.equal(io.data.has("meter:s1"), false)
-  assert.equal(io.data.has(scopeKey("E:\\repo")), false)
-  const blocked = await store.summary()
-
-  assert.equal(blocked.steps, 0)
-  assert.deepEqual(blocked.sessions[0]?.purposes, [{ key: "user", tokens: 100 }])
-
-  // 同会话下一步落盘成功：整份窗口（含上一步）一起 durable，两步的增量一并释放
-  io.failKey = undefined
-  step(store, "s1", "m2", "user", 100)
-  await settle()
-
-  assert.equal(stored(io, scopeKey("E:\\repo")).steps, 2)
-  assert.equal(stored<unknown[]>(io, "meter:s1").length, 2)
-})
-
-test("累计桶写回失败：增量留队，summary 照报，下次落账补上", async () => {
-  const io = memoryIO()
-  const store = instance(io)
-
-  io.failKey = scopeKey("E:\\repo")
-  step(store, "s1", "m1", "user", 100)
-  await settle()
-
-  // 明细已 durable、累计桶还没写回：取数 = storage（空）+ 未落账增量
-  assert.equal(io.data.has(scopeKey("E:\\repo")), false)
-  assert.equal((await store.summary()).steps, 1)
-
-  io.failKey = undefined
-  step(store, "s1", "m2", "user", 100)
-  await settle()
-
-  assert.equal(stored(io, scopeKey("E:\\repo")).steps, 2)
-})
-
-test("重载后的新实例：累计层不丢账，会话窗接着旧记录续写", async () => {
-  const io = memoryIO()
-  const first = instance(io)
-
-  io.clock = 5000
-  step(first, "s1", "m1", "system", 300)
-  io.clock = 6000
-  step(first, "s1", "m2", "user", 100)
-  await settle()
-
-  // 新实例（热装载/重启）只靠持久层：窗口从 storage 水合，不从头截断
-  const second = instance(io)
-  io.clock = 7000
-  step(second, "s1", "m3", "tool", 50)
-
-  // 刚入账、不等落盘：summary 就看得到整份窗口（内存并上 storage）
-  const before = await second.summary()
-
-  assert.deepEqual(
-    before.sessions[0]?.purposes.map((p) => `${p.key}:${p.tokens}`),
-    ["system:300", "user:100", "tool:50"],
-  )
-
-  await settle()
-
-  const summary = await second.summary()
-
-  assert.equal(summary.steps, 3)
-  assert.equal(summary.firstAt, 5000)
-  assert.deepEqual(
-    stored<Array<{ messageID: string }>>(io, "meter:s1").map((r) => r.messageID),
-    ["m1", "m2", "m3"],
-  )
+  assert.deepEqual(ring?.purposes, [{ key: "tool", tokens: 3000 }])
+  assert.equal(summary.steps, 300)
+  assert.equal(stored(io, "meter:s1").tool, 3000) // 存的还是那 9 个数
 })
 
 test("多实例：别的实例记的会话，本实例的 summary 也看得到", async () => {
   const io = memoryIO()
-  const writer = instance(io, "E:\\a") // 会话所在目录（location）的实例
+  const writer = instance(io, "E:\\a") // 会话所在目录的实例
 
   step(writer, "s1", "m1", "system", 300)
   step(writer, "s2", "m2", "tool", 600)
@@ -273,7 +233,7 @@ test("多实例：别的实例记的会话，本实例的 summary 也看得到",
   assert.deepEqual(summary.sessions.find((s) => s.sessionID === "s2")?.purposes, [{ key: "tool", tokens: 600 }])
 })
 
-test("多实例：累计层按 location 分桶，两个实例同时记账不互覆", async () => {
+test("多实例：终身层按 location 分桶，两个实例同时记账不互覆", async () => {
   const io = memoryIO()
   const a = instance(io, "E:\\a")
   const b = instance(io, "E:\\b") // 两个实例的内存态互相看不见，落盘在同一瞬间交错
@@ -296,7 +256,7 @@ test("多实例：累计层按 location 分桶，两个实例同时记账不互�
   }
 })
 
-test("旧版的全局累计只读保留：新账记进本 location 的桶，汇总两处相加", async () => {
+test("旧版全局累计只读保留：新账记进本 location 的桶，汇总两处相加", async () => {
   const io = memoryIO()
 
   io.data.set("meter:totals", JSON.stringify({ system: 500, steps: 3, firstAt: 42 }))
@@ -315,20 +275,83 @@ test("旧版的全局累计只读保留：新账记进本 location 的桶，汇�
   assert.deepEqual(stored(io, "meter:totals"), { system: 500, steps: 3, firstAt: 42 })
 })
 
-test("多实例：重载前的旧实例已记过同一步，新实例重放不双计", async () => {
+test("旧版的逐步记录：读时折成会话累计，启动清理改写成累计", async () => {
   const io = memoryIO()
-  const old = instance(io)
 
-  step(old, "s1", "m1", "system", 300)
+  io.data.set("meter:s1", JSON.stringify([legacyRecord("m1", "system", 300), legacyRecord("m2", "user", 100), legacyRecord("m3", "tool", 50)]))
+  const store = instance(io)
+
+  // 还没清理：读的时候当场折
+  const before = await store.summary()
+
+  assert.deepEqual(
+    before.sessions[0]?.purposes.map((p) => `${p.key}:${p.tokens}`),
+    ["system:300", "user:100", "tool:50"],
+  )
+
+  await store.prune()
+  await store.prune() // 多个实例各跑一遍，结果一样
+
+  assert.deepEqual(stored(io, "meter:s1"), { system: 300, user: 100, tool: 50 })
+  assert.deepEqual((await instance(io).summary()).sessions, before.sessions)
+})
+
+test("旧会话续写：接在折出来的累计后面", async () => {
+  const io = memoryIO()
+
+  io.data.set("meter:s1", JSON.stringify([legacyRecord("m1", "system", 300), legacyRecord("m2", "user", 100)]))
+  const store = instance(io)
+
+  step(store, "s1", "m3", "tool", 50)
   await settle()
 
-  const fresh = instance(io) // 冷会话：内存里没有 m1，幂等键要在水合时按 storage 再查一次
-  assert.equal(step(fresh, "s1", "m1", "system", 300), true)
+  assert.deepEqual(stored(io, "meter:s1"), { system: 300, user: 100, tool: 50 })
+})
+
+test("启动清理与入账同时写同一个会话键，不丢步", async () => {
+  const io = memoryIO()
+  const store = instance(io)
+
+  io.data.set("meter:s1", JSON.stringify([legacyRecord("m1", "system", 300), legacyRecord("m2", "user", 100)]))
+  const pruning = store.prune()
+  step(store, "s1", "m3", "tool", 50) // 清理还没跑完，这一步就来了
+
+  await pruning
   await settle()
 
-  assert.equal(stored(io, scopeKey("E:\\repo")).steps, 1)
-  assert.equal(stored<unknown[]>(io, "meter:s1").length, 1)
-  assert.equal((await fresh.summary()).steps, 1)
+  assert.deepEqual(stored(io, "meter:s1"), { system: 300, user: 100, tool: 50 })
+  assert.equal((await store.summary()).steps, 1)
+})
+
+test("会话累计写失败：这一步不入账", async () => {
+  const io = memoryIO()
+  const store = instance(io)
+
+  io.failKey = "meter:s1"
+  assert.equal(step(store, "s1", "m1", "user", 100), true)
+  await settle()
+
+  assert.equal(io.data.has("meter:s1"), false)
+  assert.equal((await store.summary()).steps, 0)
+})
+
+test("终身桶写回失败：增量留队，summary 照报，下次落账补上", async () => {
+  const io = memoryIO()
+  const store = instance(io)
+
+  io.failKey = scopeKey("E:\\repo")
+  step(store, "s1", "m1", "user", 100)
+  await settle()
+
+  // 会话累计已 durable、终身桶还没写回：取数 = storage + 未落账增量
+  assert.equal(io.data.has(scopeKey("E:\\repo")), false)
+  assert.equal((await store.summary()).steps, 1)
+
+  io.failKey = undefined
+  step(store, "s1", "m2", "user", 100)
+  await settle()
+
+  assert.equal(stored(io, scopeKey("E:\\repo")).steps, 2)
 })
 
 test("扫描翻页：会话键多于一页时全部取回", async () => {
@@ -349,42 +372,20 @@ test("扫描翻页：会话键多于一页时全部取回", async () => {
 test("畸形的明细与累计丢弃，不抛错（宁缺毋错）", async () => {
   const io = memoryIO()
 
-  io.data.set("meter:bad", JSON.stringify([{ broken: true }]))
-  io.data.set("meter:ok", JSON.stringify("not-an-array"))
+  io.data.set("meter:bad", JSON.stringify([{ broken: true }, legacyRecord("ok", "user", 7)]))
+  io.data.set("meter:junk", JSON.stringify({ system: "many", user: -3, tool: Number.NaN, history: 900 }))
   io.data.set("meter:totals", JSON.stringify({ steps: "many", system: 700, user: -3, reasoning: Number.NaN }))
   io.data.set(scopeKey("E:\\elsewhere"), JSON.stringify({ tool: 900, steps: 2 }))
-  io.data.set("meter:index", JSON.stringify(["bad", 5, null, "ok"]))
 
   const summary = await instance(io).summary()
 
-  assert.deepEqual(summary.sessions, [])
-  // 旧版全局桶里的畸形值丢弃，有效值照记；别的 location 的桶照加
+  // 逐步记录里畸形的一行丢弃，有效的一行照折；会话累计里畸形的数丢弃，有效的照记
+  assert.deepEqual(
+    summary.sessions.map((s) => `${s.sessionID}=${s.purposes.map((p) => `${p.key}:${p.tokens}`).join(",")}`).sort(),
+    ["bad=user:7", "junk=history:900"],
+  )
   assert.equal(summary.steps, 2)
   assert.equal(summary.prompt.system, 700)
   assert.equal(summary.prompt.user, 0)
   assert.equal(summary.prompt.tool, 900)
-})
-
-test("启动清理：删旧版会话单；明细层超限时删最旧的会话", async () => {
-  const io = memoryIO()
-  const store = instance(io, "E:\\repo", { sessionsInStorage: 1 })
-
-  io.clock = 1000
-  step(store, "s1", "m1", "user", 10)
-  io.clock = 2000
-  step(store, "s2", "m2", "user", 20)
-  await settle()
-  io.data.set("meter:index", JSON.stringify(["s1", "s2"]))
-  await store.prune()
-
-  assert.equal(io.data.has("meter:index"), false)
-
-  const summary = await instance(io).summary()
-
-  assert.deepEqual(
-    summary.sessions.map((s) => s.sessionID),
-    ["s2"],
-  )
-  // 累计层是终身计数：明细被清理，账不减
-  assert.equal(summary.steps, 2)
 })

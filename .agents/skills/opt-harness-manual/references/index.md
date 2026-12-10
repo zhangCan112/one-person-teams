@@ -29,7 +29,7 @@
 | 插件体系（宿主、SDK、内置与自定义插件） | [plugins](features/plugins.md) | 会话侧栏、设置 › 扩展 | `apps/app/src/runtime/plugin`、`apps/plugin`、`apps/gui-plugins`、`plugins` |
 | 轨迹页签 | [trajectory](features/trajectory.md) | 会话顶部页面条 › 轨迹（对话旁） | `apps/gui-plugins/src/trajectory` |
 | 模式：极简模式、创造模式 | [modes](features/modes.md) | Agent 选择器 | `plugins/harness-modes`、`scripts/bundled-plugins.ts` |
-| 技能轨迹（skill-trail 插件） | [skill-trail](features/skill-trail.md) | 命令 `/skill-trail`、洞察页技能排行 | `plugins/skill-trail` |
+| 技能轨迹（skill-trail 插件） | [skill-trail](features/skill-trail.md) | 洞察页技能排行的取数 | `plugins/skill-trail` |
 | 词元去向（token-meter 插件） | [token-meter](features/token-meter.md) | 洞察页「词元去向」卡 | `plugins/token-meter` |
 | 上下文页签与上下文占用 | [context-panel](features/context-panel.md) | 会话侧栏 › Context | `apps/gui-plugins/src/context` |
 
@@ -66,7 +66,7 @@
 | 插件、plugin、GUI 插件、内置插件、插件开关、插件桥接、terminal、文件面板、会话详情、/btw、goal、sources、debug、Office、updater | [plugins](features/plugins.md) |
 | 轨迹、trajectory、请求、请求圆点、系统提示词、工具定义、step | [trajectory](features/trajectory.md) |
 | 模式、极简模式、创造模式、内置模式、Agent preset、对照基线、harness-modes | [modes](features/modes.md) |
-| 技能轨迹、skill-trail、技能统计、技能排行、技能报告、skill 报告 | [skill-trail](features/skill-trail.md) |
+| 技能轨迹、skill-trail、技能统计、技能排行 | [skill-trail](features/skill-trail.md) |
 | 词元去向、token-meter、词元统计、按用途归因、token 去向 | [token-meter](features/token-meter.md) |
 | 上下文、Context、上下文占用、token 统计、context usage、导出会话 | [context-panel](features/context-panel.md) |
 | 数据层、API 客户端、事件流、event stream、同步、缓存、持久化、localStorage、schema | [runtime](features/runtime.md) |

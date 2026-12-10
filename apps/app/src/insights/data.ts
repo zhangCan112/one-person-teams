@@ -237,28 +237,23 @@ export function skillUsage(stats: SessionStatsInfo | undefined): SkillUsage | un
 /**
  * skill-trail 插件（plugins/skill-trail，harness 自带）RPC summary 的载荷里
  * 页面用得着的字段。契约是 `opencode-skill-trail/rpc` 的 JSON Schema，两端都
- * 拿不到静态类型，取值一律过 sanitizeTrailSummary 收窄；改形状要两边一起改。 */
+ * 拿不到静态类型，取值一律过 sanitizeTrailSummary 收窄；改形状要两边一起改。
+ */
 export interface SkillTrailRow {
   skillID: string
   name?: string
-  /** 明细窗口内的调用次数（滚动窗口，最近若干会话）。 */
+  /** 加载次数（终身口径，含插件旧版记下的账）。 */
   total: number
-  /** 终身累计（不受窗口裁剪），排行与横条用它。 */
-  lifetimeTotal: number
-  userTriggers: number
-  modelTriggers: number
+  /** 加载失败次数（终身口径）。 */
   errors: number
-  sessions: number
-  /** 明细窗口内出现过的会话；排行行点击筛会话卡片用。 */
+  /** 这个技能出现过的会话，最近在前、有上限；排行行点击筛会话卡片用。 */
   sessionIDs: string[]
 }
 
 export interface SkillTrailSummary {
   generatedAt: number
-  recordCount: number
-  windowFrom?: number
-  windowTo?: number
-  lifetimeCoverage?: { from: number; to: number }
+  /** 统计起点：插件最早记下的一次加载。 */
+  since?: number
   /** 可见技能总数（unused 判定的分母；0 = 清单不可用）。 */
   availableCount: number
   /** agent 从未自行触发过的技能——描述可能没写好的信号。 */
@@ -268,7 +263,8 @@ export interface SkillTrailSummary {
 
 /**
  * 收窄 skill-trail RPC 的 unknown 载荷：结构不对就返回 undefined（页面回落到
- * 统计口径的技能卡片）。畸形行整行丢弃，字段缺失补默认值。 */
+ * 统计口径的技能卡片）。畸形行整行丢弃，字段缺失补默认值。
+ */
 export function sanitizeTrailSummary(v: unknown): SkillTrailSummary | undefined {
   const outer = box(v)
   const generatedAt = asNum(outer?.generatedAt)
@@ -280,23 +276,16 @@ export function sanitizeTrailSummary(v: unknown): SkillTrailSummary | undefined 
     const skillID = typeof s?.skillID === "string" ? s.skillID : ""
     const total = asNum(s?.total)
     if (!skillID || total === undefined) continue
-    const lifetime = box(s?.lifetime)
     skills.push({
       skillID,
       name: typeof s?.name === "string" && s.name ? s.name : undefined,
       total,
-      lifetimeTotal: asNum(lifetime?.total) ?? total,
-      userTriggers: asNum(s?.userTriggers) ?? 0,
-      modelTriggers: asNum(s?.modelTriggers) ?? 0,
       errors: asNum(s?.errors) ?? 0,
-      sessions: asNum(s?.sessions) ?? 0,
       sessionIDs: (Array.isArray(s?.sessionIDs) ? s.sessionIDs : []).filter((id): id is string => typeof id === "string"),
     })
   }
 
-  const coverage = box(outer.lifetimeCoverage)
-  const coverageFrom = asNum(coverage?.from) ?? 0
-  const coverageTo = asNum(coverage?.to) ?? 0
+  const since = asNum(outer.since)
   const unused = (Array.isArray(outer.unused) ? outer.unused : []).flatMap((raw) => {
     const u = box(raw)
     const id = typeof u?.id === "string" && u.id ? u.id : ""
@@ -304,22 +293,22 @@ export function sanitizeTrailSummary(v: unknown): SkillTrailSummary | undefined 
     return id ? [{ id, name: typeof u?.name === "string" && u.name ? u.name : undefined }] : []
   })
 
-  return {
+  const summary: SkillTrailSummary = {
     generatedAt,
-    recordCount: asNum(outer.recordCount) ?? 0,
-    windowFrom: asNum(outer.windowFrom),
-    windowTo: asNum(outer.windowTo),
-    lifetimeCoverage: coverageFrom > 0 && coverageTo >= coverageFrom ? { from: coverageFrom, to: coverageTo } : undefined,
     availableCount: asNum(outer.availableCount) ?? 0,
     unused,
     skills,
   }
+
+  if (since !== undefined && since > 0) summary.since = since
+
+  return summary
 }
 
 /**
  * skill-trail 插件的按技能细分。插件没装载（RPC 不存在）、聚合失败或载荷畸形
  * 都返回 undefined，页面回落到统计口径的技能卡片。注意：只有插件装载之后的
- * 技能调用才有记录，终身计数从装插件那天起算。
+ * 技能加载才有记录，统计起点就是插件最早记下的那一次。
  */
 export async function fetchSkillTrail(client: OpenCodeClient, signal: AbortSignal): Promise<SkillTrailSummary | undefined> {
   const res: unknown = await client.rpc(SkillTrail).summary({}, { signal })
@@ -342,7 +331,7 @@ export interface TokenMeterSummary {
   output: number
   firstAt?: number
   purposes: TokenMeterPurpose[]
-  /** 单会话用途构成（会话卡迷你环按 sessionID 取用；插件明细窗内的会话才有）。 */
+  /** 单会话用途构成（会话卡迷你环按 sessionID 取用；插件记过词元的会话才有，覆盖整个会话）。 */
   sessions: Array<{ sessionID: string; purposes: TokenMeterPurpose[] }>
 }
 

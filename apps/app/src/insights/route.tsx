@@ -222,8 +222,8 @@ export function InsightsScreen() {
                     <Rows
                       each={t().skills.slice(0, 10)}
                       label={(s) => s.name || s.skillID}
-                      bar={(s) => s.lifetimeTotal / maxOf(t().skills, (x) => x.lifetimeTotal)}
-                      value={(s) => `×${compact(s.lifetimeTotal)}`}
+                      bar={(s) => s.total / maxOf(t().skills, (x) => x.total)}
+                      value={(s) => `×${compact(s.total)}`}
                       flag={(s) => (s.errors > 0 ? language.plural("insights.tools.failed", s.errors) : undefined)}
                       empty={language.t("insights.state.empty")}
                       onSelect={(s) => controller.setSkillFilter(view.activeSkill()?.skillID === s.skillID ? undefined : s.skillID)}
@@ -414,7 +414,7 @@ function skillsNote(controller: ReturnType<typeof createInsightsController>): st
 
   if (!t) return language.t("insights.section.skills.note")
 
-  const from = t.lifetimeCoverage?.from ?? t.windowFrom
+  const from = t.since
 
   return t.skills.length > 0 && from
     ? language.t("insights.skills.since", { date: dayKey(from) })

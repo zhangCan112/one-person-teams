@@ -56,7 +56,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 
 - `plugins/harness-modes/` — OPT Harness 自带的两个模式（极简模式、创造模式），启动时自动同步到全局插件目录；见 [modes](modes.md)
 - `plugins/glm-quota-wakeup/` — 智谱额度耗尽后按重置时间创建自动化任务唤醒会话；判定逻辑在 `failure.ts`、`plan.ts`
-- `plugins/skill-trail/` — 技能激活的旁路明细账（`/skill-trail` 报告 + RPC），启动时自动同步到全局插件目录；见 [skill-trail](skill-trail.md)
+- `plugins/skill-trail/` — 技能加载的按技能合计（洞察页技能排行的 RPC 出口；TUI 侧栏视图只在上游仓库使用），启动时自动同步到全局插件目录；见 [skill-trail](skill-trail.md)
 - `plugins/token-meter/` — 按用途的词元归因（洞察页「词元去向」），启动时自动同步到全局插件目录；见 [token-meter](token-meter.md)
 
 ## 数据
@@ -66,6 +66,8 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - 插件存储键有命名空间：窗口 `plugin.<id>.<key>`，主进程 `plugin.<id>`；迁移用 `from` / `legacy`，不丢用户数据
 - 自定义插件跑在托管服务侧，存储和会话接口由官方 SDK 提供，都装在全局插件目录才生效。`plugins/harness-modes`、`plugins/skill-trail` 与 `plugins/token-meter` 由启动脚本自动同步（`scripts/bundled-plugins.ts`）；`plugins/glm-quota-wakeup` 要手动跑 `plugins/glm-quota-wakeup/scripts/sync-global.ts`。托管服务监听全局目录、同步落盘即热装载（2026-12-09 实证：落盘与 `loading plugin` 日志同秒），新实例接着记账，不用重启。
 - 服务端插件按 location 各建一套实例：托管服务为一个工作目录建一套（`Plugin.Context.location`），按需启动、闲置后回收；所有实例共用同一份插件 storage，插件 RPC 可能落在任意一个实例上（2026-12-09 实证，见 ADR 0003 的修订）。所以自定义插件的状态只能放 storage：读走 `ctx.storage.scan`，写按键分区保证单写者。
+- 实例之间的四条事实（2026-12-10 在官方 OpenCode 2.4.2 上实测，细节见 ADR 0003 的修订）：事件订阅送到**全部** location 的实例（同一个事件 7 个实例同毫秒收到），钩子只在会话所属的实例触发；事件自带 `location`；所有实例共用同一个 JS realm；热装载时同一目录的旧实例先销毁、新实例随后建立，不重叠。靠事件采集的插件必须自己保证同一条数据只记一次：按事件的 `location` 过滤、按天然身份在进程级去重表里只放行一次、同一个键的读-改-写全进程串行。`plugins/token-meter/coord.ts` 与 `plugins/skill-trail/coord.ts` 是同一份模式，新插件照抄。
+- 记录的形状由消费方倒推：合计在写入时累加，存储里只留界面要的数，不存没人读的明细——逐步明细会带来两头的上限（每会话最多几步、最多留几个会话），2026-12-10 两个插件都为此改过。
 
 ## 状态机
 
@@ -85,7 +87,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - 不在模块级放状态，不导入 `@opt-harness/app`、`@/` 或桌面包；窗口代码用 `uuid()`，不用 `crypto.randomUUID()`。
 - 面板、命令、设置页的文案用 `ctx.t`，带数量的用 `ctx.plural`；标签要能随语言更新。
 
-改自定义插件前读 ADR 0003 与插件自己的 README：只依赖官方公开 SDK，不引官方内部模块。全局目录是副本，以仓库为准，改了代码重新拷一次。界面要的数据先看官方公开接口给不给：给得了就不要写插件去记（轨迹页签就是这样，见 [trajectory](trajectory.md)）。写状态前先读 [token-meter](token-meter.md) 的 `plugins/token-meter/store.ts` 头注「多实例」：实例内存不是事实，跨实例共写一个键会互抹。
+改自定义插件前读 ADR 0003 与插件自己的 README：只依赖官方公开 SDK，不引官方内部模块。全局目录是副本，以仓库为准，改了代码重新拷一次。界面要的数据先看官方公开接口给不给：给得了就不要写插件去记（轨迹页签就是这样，见 [trajectory](trajectory.md)）。写状态或接事件之前先读 `plugins/skill-trail/track.ts` 与 `plugins/token-meter/store.ts` 的头注：合计在写入时累加；每条数据都要有天然身份、只记一次；状态只放 storage，实例内存不是事实。
 
 ## 官方对应
 

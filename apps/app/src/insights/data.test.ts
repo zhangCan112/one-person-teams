@@ -173,50 +173,25 @@ describe("插件清单收窄", () => {
 describe("skill-trail RPC 载荷收窄", () => {
   const payload = {
     generatedAt: 1000,
-    sessionCount: 2,
-    recordCount: 3,
-    windowFrom: 10,
-    windowTo: 30,
+    since: 10,
     availableCount: 5,
-    unusedBasis: "totals",
-    lifetimeCoverage: { from: 10, to: 30 },
     unused: [{ id: "ghost-skill", name: "Ghost" }, null, { id: "" }, { id: "ok" }],
     skills: [
       {
         skillID: "code-review",
         name: "Code Review",
-        total: 2,
-        userTriggers: 1,
-        modelTriggers: 1,
-        errors: 0,
-        sessions: 2,
+        total: 7,
+        errors: 1,
         sessionIDs: ["s1", "s2"],
-        lastUsedAt: 30,
-        firstUsedAt: 10,
-        agents: [{ agent: "build", count: 2 }],
-        contexts: ["review this"],
-        lifetime: { total: 7, userTriggers: 3, modelTriggers: 4, errors: 1, firstUsedAt: 10, lastUsedAt: 30 },
       },
     ],
   }
 
-  test("合法载荷保留排行字段，终身计数从嵌套的 lifetime 取", () => {
+  test("合法载荷保留排行字段", () => {
     const t = sanitizeTrailSummary(payload)
 
-    expect(t?.skills).toHaveLength(1)
-    expect(t?.skills[0]).toEqual({
-      skillID: "code-review",
-      name: "Code Review",
-      total: 2,
-      lifetimeTotal: 7,
-      userTriggers: 1,
-      modelTriggers: 1,
-      errors: 0,
-      sessions: 2,
-      sessionIDs: ["s1", "s2"],
-    })
-    expect(t?.windowFrom).toBe(10)
-    expect(t?.lifetimeCoverage).toEqual({ from: 10, to: 30 })
+    expect(t?.skills).toEqual([{ skillID: "code-review", name: "Code Review", total: 7, errors: 1, sessionIDs: ["s1", "s2"] }])
+    expect(t?.since).toBe(10)
     expect(t?.availableCount).toBe(5)
     expect(t?.unused).toEqual([{ id: "ghost-skill", name: "Ghost" }, { id: "ok", name: undefined }])
   })
@@ -229,17 +204,17 @@ describe("skill-trail RPC 载荷收窄", () => {
 
     const t = sanitizeTrailSummary({
       ...payload,
-      skills: [payload.skills[0], null, "junk", { skillID: "" }, { skillID: "ok", total: 1 }],
+      skills: [payload.skills[0], null, "junk", { skillID: "" }, { skillID: "no-total" }, { skillID: "ok", total: 1 }],
     })
 
+    // 没有加载次数的行留不得（排行与横条都靠它）
     expect(t?.skills.map((s) => s.skillID)).toEqual(["code-review", "ok"])
-    // 行里没有 lifetime 时终身计数回落到窗口计数（未知终身 ≥ 已知窗口）
-    expect(t?.skills[1]?.lifetimeTotal).toBe(1)
-    expect(t?.skills[1]?.sessionIDs).toEqual([])
+    expect(t?.skills[1]).toEqual({ skillID: "ok", total: 1, errors: 0, sessionIDs: [] })
   })
 
-  test("终身覆盖域起点非法时不给统计起点", () => {
-    expect(sanitizeTrailSummary({ ...payload, lifetimeCoverage: { from: 0, to: 0 } })?.lifetimeCoverage).toBeUndefined()
-    expect(sanitizeTrailSummary({ ...payload, lifetimeCoverage: { from: 30, to: 10 } })?.lifetimeCoverage).toBeUndefined()
+  test("统计起点非法时不给", () => {
+    expect(sanitizeTrailSummary({ ...payload, since: 0 })?.since).toBeUndefined()
+    expect(sanitizeTrailSummary({ ...payload, since: "x" })?.since).toBeUndefined()
+    expect(sanitizeTrailSummary({ ...payload, since: undefined })?.since).toBeUndefined()
   })
 })

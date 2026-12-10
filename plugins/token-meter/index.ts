@@ -8,11 +8,12 @@
 // 计量：prompt 总量（input+cacheRead+cacheWrite 真值）按各类别字符占比摊分；
 //   思考/回复取 usage 真值。字符占比跨语言/JSON 有畸变——总量真值、比例估算，
 //   界面文案要标注（见 GLOSSARY「计量模型」）。
-// 配对：context 钩子把计量按会话挂起（覆盖式），step 事件到达即配对入账；插件重载
-//   丢失挂起计量的步骤不入账（宁缺毋错）。
-// 实例：官方托管服务按工作目录（location）各建一套插件实例、共用同一份 storage——会话只由
-//   所在目录的实例计量，RPC 却可能落在任意一个实例上。取数必须走 storage，读写纪律见
-//   store.ts 头注「多实例」。
+// 配对：context 钩子把计量按会话挂起（覆盖式），step 事件取走即配对入账。挂起的计量挂在进程级
+//   键值表上（coord.shared），重载不丢；取走即删——同一个 step 事件被多个实例收到也只入账一次。
+// 实例：官方托管服务按工作目录（location）各建一套插件实例、共用 storage 和 JS realm。事件订阅
+//   送到全部实例，钩子只在会话所属的实例触发。取数走 storage，读写纪律见 store.ts 头注「多实例」。
+// 记录的形状由洞察页要什么倒推：每个会话一份用途累计、每个 location 一份终身累计，都是写时
+//   加好的数；不存逐步记录（没有谁读它），所以也没有「每会话最多几步」「最多留几个会话」的上限。
 // 纪律：全链 try/catch 降级，采集失败绝不影响会话；探针 SKILL_TRAIL_PROBE 同款——
 //   TOKEN_METER_PROBE=1 写 tmpdir JSONL。
 import { Plugin } from "@opencode/plugin"
@@ -20,6 +21,7 @@ import { appendFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { TokenMeter } from "./rpc.ts"
+import { coord } from "./coord.ts"
 import { measureContext, str, sumChars } from "./meter.ts"
 import { TokenStore, type TokenStoreIO } from "./store.ts"
 
@@ -47,11 +49,12 @@ export default Plugin.define({
       probe,
       now: () => Date.now(),
     }
-    // 累计层按 location 分桶（见 store.ts 头注「多实例」）：桶键取本实例所在的目录，带 workspace 时再接上
+    // 终身累计按 location 分桶（见 store.ts 头注）：桶键取本实例所在的目录，带 workspace 时再接上。
+    // 协调器按插件 id 取进程里那一份：所有实例共用。
     const location = ctx?.location
     const scope = [str(location?.directory), str(location?.workspaceID)].filter(Boolean).join("#")
-    const store = new TokenStore(io, scope)
-    void store.prune() // 启动清理（fire-and-forget）；窗口按需从 storage 水合，装载前无需整份恢复
+    const store = new TokenStore(io, scope, coord("token-meter"))
+    void store.prune() // 启动清理（fire-and-forget）：把旧版的逐步记录折成会话累计
     let registration: { readonly dispose: () => Promise<void> } | undefined
 
     // ① 主采集：每次请求发出前量一次分部字符（防御式 ?. ——钩子缺席只少采集面）
@@ -77,7 +80,9 @@ export default Plugin.define({
       probe({ hook: "context.register.failed" })
     }
 
-    // ② 真值锚：步结束（含失败）事件的 tokens 与挂起计量配对入账
+    // ② 真值锚：步结束（含失败）事件的 tokens 与挂起计量配对入账。
+    //    事件订阅会送到全部 location 的实例（2026-12-10 实证：同一个事件 7 个实例同毫秒收到），
+    //    不必按 location 过滤——挂起计量只有一份，谁先取到谁入账，其余实例取不到就不动。
     let cleanup: (() => void) | undefined
     try {
       const controller = new AbortController()
@@ -113,8 +118,7 @@ export default Plugin.define({
 
     // ③ RPC 出口：summary 暴露按用途的终身归因（契约见 rpc.ts，两端共用）。
     //    官方托管服务按工作目录各建一套插件实例、共用 storage，这次调用落在哪个实例上不一定——
-    //    所以取数走 storage（store.summary），不能读本实例内存（2026-12-09 线上实证：读内存的
-    //    实例报不出别的目录的新会话，洞察页会话环时有时无）。
+    //    所以取数走 storage（store.summary），任何实例都报得出全部会话。
     //    JSON 过一遍再返回：optional 字段在 wire 上本就不存在，免校验面歧义。
     try {
       registration = await ctx?.rpc?.register?.(TokenMeter, {
