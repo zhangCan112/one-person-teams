@@ -11,7 +11,7 @@ import { homedir } from "node:os"
 import { join, relative, resolve, sep } from "node:path"
 
 /** harness 自带的服务端插件，对应 `plugins/<名字>/`。 */
-export const BUNDLED_PLUGINS = ["harness-modes", "skill-trail", "token-meter"] as const
+export const BUNDLED_PLUGINS = ["harness-modes", "skill-trail", "token-meter", "goal-tool"] as const
 
 const STAMP = ".source-hash"
 /** 每个插件没装上时，用户会少什么。 */
@@ -19,6 +19,7 @@ const CONSEQUENCE: Record<(typeof BUNDLED_PLUGINS)[number], string> = {
   "harness-modes": "Agent 选择器里不会有「极简模式」和「创造模式」",
   "skill-trail": "洞察页的技能排行拿不到数据",
   "token-meter": "洞察页的「词元去向」卡没有数据",
+  "goal-tool": "模型不能自己给会话设目标（/goal 命令不受影响）",
 }
 
 const root = resolve(import.meta.dir, "..")

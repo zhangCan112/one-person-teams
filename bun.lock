@@ -239,6 +239,18 @@
         "@typescript/native": "catalog:",
       },
     },
+    "plugins/goal-tool": {
+      "name": "@opt-harness/plugin-goal-tool",
+      "version": "0.1.0",
+      "dependencies": {
+        "@opencode/plugin": "workspace:*",
+      },
+      "devDependencies": {
+        "@tsconfig/bun": "catalog:",
+        "@types/bun": "catalog:",
+        "@typescript/native": "catalog:",
+      },
+    },
     "plugins/harness-modes": {
       "name": "@opt-harness/plugin-harness-modes",
       "version": "0.1.0",
@@ -790,6 +802,8 @@
     "@opt-harness/patchmark": ["@opt-harness/patchmark@workspace:apps/patchmark"],
 
     "@opt-harness/plugin-glm-quota-wakeup": ["@opt-harness/plugin-glm-quota-wakeup@workspace:plugins/glm-quota-wakeup"],
+
+    "@opt-harness/plugin-goal-tool": ["@opt-harness/plugin-goal-tool@workspace:plugins/goal-tool"],
 
     "@opt-harness/plugin-harness-modes": ["@opt-harness/plugin-harness-modes@workspace:plugins/harness-modes"],
 
