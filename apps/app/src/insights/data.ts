@@ -1,11 +1,13 @@
-﻿/**
- * 缁熻椤电殑鏁版嵁璁块棶涓庤仛鍚堛€傚彇鏁板嚱鏁板悆鍚勬湇鍔″櫒鐨?API 瀹㈡埛绔笌涓柇淇″彿锛? * 鑱氬悎鍑芥暟鍏ㄦ槸绾嚱鏁般€傛暟鎹叏閮ㄦ潵鑷畼鏂瑰叕寮€鎺ュ彛锛岄〉闈笉鍐欎换浣曚笢瑗裤€? */
+/**
+ * 统计页的数据访问与聚合。取数函数吃各服务器的 API 客户端与中断信号；
+ * 聚合函数全是纯函数。数据全部来自官方公开接口，页面不写任何东西。
+ */
 import type { OpenCodeClient, SessionInfo, SessionStatsInfo } from "@opencode/client/promise"
 import { SkillTrail } from "opencode-skill-trail/rpc"
 import { TokenMeter } from "opencode-token-meter/rpc"
 import { dayKey } from "./format"
 
-/** 鍔ㄦ€佽浇鑽烽槻寰¤鍥撅細闈炲璞′竴寰嬬┖璁板綍/缂哄€笺€?*/
+/** 动态载荷防御视图：非对象一律空记录/缺值。 */
 function box(v: unknown): Record<string, unknown> | undefined {
   return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined
 }
@@ -17,7 +19,7 @@ function asNum(v: unknown): number | undefined {
 export type RangeKey = "today" | "7d" | "30d" | "all"
 export const RANGES: readonly RangeKey[] = ["today", "7d", "30d", "all"]
 
-/** 鏃堕棿鑼冨洿鐨勮捣鐐癸紙Unix 姣锛屽惈锛夛紱鍏ㄩ儴鏃堕棿涓?undefined銆?*/
+/** 时间范围的起点（Unix 毫秒，含）；全部时间为 undefined。 */
 export function rangeFrom(range: RangeKey, now = Date.now()): number | undefined {
   if (range === "all") return undefined
 
@@ -31,7 +33,7 @@ export function rangeFrom(range: RangeKey, now = Date.now()): number | undefined
   return now - (range === "7d" ? 7 : 30) * 86_400_000
 }
 
-/** 銆屾瘡鏃ョ敤閲忋€嶅浘瀵规瘡涓椂闂磋寖鍥寸敾鍑犲ぉ銆?*/
+/** 「每日用量」图对每个时间范围画几天。 */
 export function rangeDays(range: RangeKey): number {
   if (range === "today") return 1
   if (range === "7d") return 7
@@ -46,7 +48,7 @@ export function totalTokens(t: SessionInfo["tokens"]): number {
   return (t.input ?? 0) + (t.output ?? 0) + (t.reasoning ?? 0) + (t.cache?.read ?? 0) + (t.cache?.write ?? 0)
 }
 
-/** 缂撳瓨璇诲彇鍗犲叏閮ㄨ緭鍏?token 鐨勬瘮渚嬶紱娌℃湁杈撳叆鏃朵负 null銆?*/
+/** 缓存读取占全部输入 token 的比例；没有输入时为 null。 */
 export function cacheHit(t: SessionInfo["tokens"]): number | null {
   const read = t?.cache?.read ?? 0
   const whole = (t?.input ?? 0) + read + (t?.cache?.write ?? 0)
@@ -56,7 +58,7 @@ export function cacheHit(t: SessionInfo["tokens"]): number | null {
   return read / whole
 }
 
-/** 缁熻鑱氬悎鏄敮涓€鏉冨▉璋冪敤锛氬け璐ュ氨璁╂暣椤垫樉閿欓噸璇曘€備細璇濆垪琛ㄦ媺鍏ㄩ噺锛堝惈褰掓。锛夛紝涓埆澶辫触杞檷绾т负绌恒€?*/
+/** 统计聚合是唯一权威调用：失败就让整页显错重试。会话列表拉全量（含归档），个别失败软降级为空。 */
 export async function fetchCore(
   client: OpenCodeClient,
   from: number | undefined,
@@ -72,7 +74,7 @@ export async function fetchCore(
   return { stats, sessions: [...active, ...archived], archivedIds: new Set(archived.map((s) => s.id)) }
 }
 
-/** 鎸夋渶鍚庢椿鍔ㄦ椂闂村€掑簭鍒嗛〉鎷変細璇濆垪琛紝瓒婅繃 `from` 灏卞仠锛涘綊妗ｅ垪琛ㄥ崟鐙竴椤甸〉鎷夈€?*/
+/** 按最后活动时间倒序分页拉会话列表，越过 `from` 就停；归档列表单独一页页拉。 */
 export async function listSessions(
   client: OpenCodeClient,
   opts: { from?: number; archived?: boolean; maxPages?: number; signal: AbortSignal },
@@ -100,12 +102,12 @@ export async function listSessions(
   return out
 }
 
-/** 鑼冨洿鍐呫€佷笉鏄瓙浠ｇ悊浼氳瘽鐨勯《灞備細璇濄€?*/
+/** 范围内、不是子代理会话的顶层会话。 */
 export function topLevel(sessions: readonly SessionInfo[], from: number | undefined): SessionInfo[] {
   return sessions.filter((s) => !s.parentID && (from === undefined || s.time.updated >= from))
 }
 
-/** 鑼冨洿鍐呯殑瀛愪唬鐞嗕細璇濅釜鏁般€?*/
+/** 范围内的子代理会话个数。 */
 export function childCount(sessions: readonly SessionInfo[], from: number | undefined): number {
   return sessions.filter((s) => s.parentID && (from === undefined || s.time.updated >= from)).length
 }
@@ -117,7 +119,10 @@ export interface DayBucket {
 }
 
 /**
- * 缁欏畾浼氳瘽鐨?token 涓庤垂鐢紝鎸夊悇鑷渶鍚庝竴娆℃椿鍔ㄧ殑閭ｄ竴澶╁綊闆嗭紝閾哄嚭鏈€杩? * `days` 涓湰鍦版棩銆傜粺璁℃帴鍙ｅ彧缁欐寜澶╃殑姝ラ鏁帮紝涓嶇粰鎸夊ぉ璇嶅厓锛屾墍浠ユ寜澶╃敤閲? * 鍦ㄨ繖閲岀敱浼氳瘽鍒楄〃鎺ㄥ嚭鏉ャ€? */
+ * 给定会话的 token 与费用，按各自最后一次活动的那一天归集，铺出最近
+ * `days` 个本地日。统计接口只给按天的步骤数，不给按天词元，所以按天用量
+ * 在这里由会话列表推出来。
+ */
 export function dailyBuckets(sessions: readonly SessionInfo[], from: number | undefined, days: number, now = Date.now()): DayBucket[] {
   const keys: string[] = []
   for (let i = days - 1; i >= 0; i--) keys.push(dayKey(now - i * 86_400_000))
@@ -145,7 +150,7 @@ export interface ProjectRow {
   cost: number
 }
 
-/** 浼氳瘽鎸夐」鐩垎缁勶紝token 鎬婚噺澶х殑鍦ㄥ墠銆?*/
+/** 会话按项目分组，token 总量大的在前。 */
 export function projectRows(
   sessions: readonly SessionInfo[],
   from: number | undefined,
@@ -178,11 +183,11 @@ export interface ToolRow {
   name: string
   calls: number
   failed: number
-  /** 涓綅鎵ц鑰楁椂锛堟绉掞級锛沝etail 妯″紡鎵嶆湁锛屽彲鑳界己銆?*/
+  /** 中位执行耗时（毫秒）；detail 模式才有，可能缺。 */
   durationP50?: number
 }
 
-/** 鎸夊伐鍏风殑璋冪敤娆℃暟锛屾渶澶氱殑鍦ㄥ墠锛涘彧鏈?detail 妯″紡鎵嶆湁鏄庣粏銆?*/
+/** 按工具的调用次数，最多的在前；只有 detail 模式才有明细。 */
 export function toolRows(stats: SessionStatsInfo | undefined): ToolRow[] {
   const tools = stats?.tools
 
@@ -198,7 +203,7 @@ export interface ToolTotals {
   failed: number
 }
 
-/** 缁熻鑱氬悎閲岀殑璋冪敤鎬绘暟涓庡け璐ユ暟銆?*/
+/** 统计聚合里的调用总数与失败数。 */
 export function toolTotals(stats: SessionStatsInfo | undefined): ToolTotals | undefined {
   const tools = stats?.tools
 
@@ -207,7 +212,7 @@ export function toolTotals(stats: SessionStatsInfo | undefined): ToolTotals | un
   return { calls: tools.totals?.calls ?? 0, failed: tools.totals?.failed ?? 0 }
 }
 
-/** 缁熻鑱氬悎閲?skill 宸ュ叿閭ｄ竴琛屻€傜粏鍒嗗埌姣忎釜鎶€鑳藉悕闇€瑕佽鍏ㄩ噺鍔╂墜娑堟伅锛岃繖閲屽彧鏈夋€昏皟鐢ㄦ暟涓庢垚璐ャ€?*/
+/** 统计聚合里 skill 工具那一行。细分到每个技能名需要读全量助手消息，这里只有总调用数与成败。 */
 export interface SkillUsage {
   calls: number
   failed: number
@@ -227,24 +232,24 @@ export function skillUsage(stats: SessionStatsInfo | undefined): SkillUsage | un
   return { calls: row.calls ?? 0, failed: row.failed ?? 0, succeeded: row.succeeded ?? 0, durationP50: row.durationP50 }
 }
 
-// ---------- skill-trail 鎻掍欢鐨勬寜鎶€鑳界粏鍒?----------
+// ---------- skill-trail 插件的按技能细分 ----------
 
 /**
- * skill-trail 鎻掍欢锛坧lugins/skill-trail锛宧arness 鑷甫锛塕PC summary 鐨勮浇鑽烽噷
- * 椤甸潰鐢ㄥ緱鐫€鐨勫瓧娈点€傚绾︽槸 `opencode-skill-trail/rpc` 鐨?JSON Schema锛屼袱绔兘
- * 鎷夸笉鍒伴潤鎬佺被鍨嬶紝鍙栧€间竴寰嬭繃 sanitizeTrailSummary 鏀剁獎锛涙敼褰㈢姸瑕佷袱杈逛竴璧锋敼銆? */
+ * skill-trail 插件（plugins/skill-trail，harness 自带）RPC summary 的载荷里
+ * 页面用得着的字段。契约是 `opencode-skill-trail/rpc` 的 JSON Schema，两端都
+ * 拿不到静态类型，取值一律过 sanitizeTrailSummary 收窄；改形状要两边一起改。 */
 export interface SkillTrailRow {
   skillID: string
   name?: string
-  /** 鏄庣粏绐楀彛鍐呯殑璋冪敤娆℃暟锛堟粴鍔ㄧ獥鍙ｏ紝鏈€杩戣嫢骞蹭細璇濓級銆?*/
+  /** 明细窗口内的调用次数（滚动窗口，最近若干会话）。 */
   total: number
-  /** 缁堣韩绱锛堜笉鍙楃獥鍙ｈ鍓級锛屾帓琛屼笌妯潯鐢ㄥ畠銆?*/
+  /** 终身累计（不受窗口裁剪），排行与横条用它。 */
   lifetimeTotal: number
   userTriggers: number
   modelTriggers: number
   errors: number
   sessions: number
-  /** 鏄庣粏绐楀彛鍐呭嚭鐜拌繃鐨勪細璇濓紱鎺掕琛岀偣鍑荤瓫浼氳瘽鍗＄墖鐢ㄣ€?*/
+  /** 明细窗口内出现过的会话；排行行点击筛会话卡片用。 */
   sessionIDs: string[]
 }
 
@@ -254,16 +259,16 @@ export interface SkillTrailSummary {
   windowFrom?: number
   windowTo?: number
   lifetimeCoverage?: { from: number; to: number }
-  /** 鍙鎶€鑳芥€绘暟锛坲nused 鍒ゅ畾鐨勫垎姣嶏紱0 = 娓呭崟涓嶅彲鐢級銆?*/
+  /** 可见技能总数（unused 判定的分母；0 = 清单不可用）。 */
   availableCount: number
-  /** agent 浠庢湭鑷瑙﹀彂杩囩殑鎶€鑳解€斺€旀弿杩板彲鑳芥病鍐欏ソ鐨勪俊鍙枫€?*/
+  /** agent 从未自行触发过的技能——描述可能没写好的信号。 */
   unused: Array<{ id: string; name?: string }>
   skills: SkillTrailRow[]
 }
 
 /**
- * 鏀剁獎 skill-trail RPC 鐨?unknown 杞借嵎锛氱粨鏋勪笉瀵瑰氨杩斿洖 undefined锛堥〉闈㈠洖钀藉埌
- * 缁熻鍙ｅ緞鐨勬妧鑳藉崱鐗囷級銆傜暩褰㈣鏁磋涓㈠純锛屽瓧娈电己澶辫ˉ榛樿鍊笺€? */
+ * 收窄 skill-trail RPC 的 unknown 载荷：结构不对就返回 undefined（页面回落到
+ * 统计口径的技能卡片）。畸形行整行丢弃，字段缺失补默认值。 */
 export function sanitizeTrailSummary(v: unknown): SkillTrailSummary | undefined {
   const outer = box(v)
   const generatedAt = asNum(outer?.generatedAt)
@@ -312,8 +317,10 @@ export function sanitizeTrailSummary(v: unknown): SkillTrailSummary | undefined 
 }
 
 /**
- * skill-trail 鎻掍欢鐨勬寜鎶€鑳界粏鍒嗐€傛彃浠舵病瑁呰浇锛圧PC 涓嶅瓨鍦級銆佽仛鍚堝け璐ユ垨杞借嵎鐣稿舰
- * 閮借繑鍥?undefined锛岄〉闈㈠洖钀藉埌缁熻鍙ｅ緞鐨勬妧鑳藉崱鐗囥€傛敞鎰忥細鍙湁鎻掍欢瑁呰浇涔嬪悗鐨? * 鎶€鑳借皟鐢ㄦ墠鏈夎褰曪紝缁堣韩璁℃暟浠庤鎻掍欢閭ｅぉ璧风畻銆? */
+ * skill-trail 插件的按技能细分。插件没装载（RPC 不存在）、聚合失败或载荷畸形
+ * 都返回 undefined，页面回落到统计口径的技能卡片。注意：只有插件装载之后的
+ * 技能调用才有记录，终身计数从装插件那天起算。
+ */
 export async function fetchSkillTrail(client: OpenCodeClient, signal: AbortSignal): Promise<SkillTrailSummary | undefined> {
   const res: unknown = await client.rpc(SkillTrail).summary({}, { signal })
   return sanitizeTrailSummary(res)
@@ -435,13 +442,13 @@ export interface ModelRow {
   cost: number
 }
 
-/** 鎸夋ā鍨嬬殑姝ラ鏁帮紝鏈€澶氱殑鍦ㄥ墠锛涘悓妯″瀷鐨勪笉鍚屽彉浣撳悇鑷竴琛屻€?*/
+/** 按模型的步骤数，最多的在前；同模型的不同变体各自一行。 */
 export function modelRows(stats: SessionStatsInfo | undefined): ModelRow[] {
   const models = stats?.models ?? []
 
   return models
     .map((m) => ({
-      label: [m.model?.providerID, m.model?.id].filter(Boolean).join("/") + (m.model?.variant ? ` 路 ${m.model.variant}` : ""),
+      label: [m.model?.providerID, m.model?.id].filter(Boolean).join("/") + (m.model?.variant ? ` · ${m.model.variant}` : ""),
       steps: m.steps ?? 0,
       cost: m.cost ?? 0,
     }))
@@ -454,7 +461,7 @@ export interface TokenSlice {
   value: number
 }
 
-/** 璇嶅厓浜斾釜璁¤垂妗讹紙璇嶆潯褰㈢姸涓庣粺璁°€佷細璇濅袱澶勪竴鑷达級銆?*/
+/** 词元五个计费桶（词条形状与统计、会话两处一致）。 */
 export function tokenBuckets(t:
   | { input?: number; output?: number; reasoning?: number; cache?: { read?: number; write?: number } }
   | undefined): TokenSlice[] {
@@ -467,7 +474,7 @@ export function tokenBuckets(t:
   ]
 }
 
-/** 缁熻鍚堣閲屼簲涓畼鏂硅璐规《銆?*/
+/** 统计合计里五个官方计费桶。 */
 export function tokenSlices(stats: SessionStatsInfo | undefined): TokenSlice[] {
   return tokenBuckets(stats?.tokens)
 }
