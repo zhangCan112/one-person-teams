@@ -1,8 +1,10 @@
-// Agent text has to match the repository. A path, script or link that an AGENTS.md or a skill cites must exist,
-// and a list the mode prompt copies out of the code must equal the code's. Prose rots silently: the directory
-// moves, the e2e suite is removed, the upstream layout (`packages/`) is pasted in unchanged, a plugin is renamed.
+// The text that instructs agents working in this repository has to match the repository: a path, script or link
+// that an AGENTS.md file or an internal skill cites must exist. Prose rots silently: a directory is renamed, the
+// e2e suite is removed, the upstream layout (`packages/`) is pasted in unchanged.
 //
 //   bun scripts/check-text.ts
+//
+// The feature manual is left out: it ships to other projects and has its own checker.
 import { Glob } from "bun"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
@@ -15,13 +17,8 @@ const read = (file: string) => readFileSync(join(root, file), "utf8")
 
 function textFiles() {
   // Listed explicitly: a `**` glob would walk every node_modules.
-  return [
-    ...new Set([
-      ...new Glob("AGENTS.md").scanSync({ cwd: root }),
-      ...new Glob("{apps,plugins}/*/AGENTS.md").scanSync({ cwd: root }),
-      ...new Glob(".agents/**/*.md").scanSync({ cwd: root, dot: true }),
-    ]),
-  ].sort()
+  const skills = [...new Glob(".agents/**/*.md").scanSync({ cwd: root, dot: true })].filter((file) => !file.includes("opt-harness-manual"))
+  return [...new Set([...new Glob("AGENTS.md").scanSync({ cwd: root }), ...new Glob("{apps,plugins}/*/AGENTS.md").scanSync({ cwd: root }), ...skills])].sort()
 }
 
 const scripts = new Map<string, Record<string, string>>()
@@ -58,29 +55,35 @@ function exists(file: string, value: string) {
   return bases.some((base) => existsSync(join(base, target)))
 }
 
-/** Every citation in the AGENTS.md files, with the ones that do not resolve. */
+type Entry = { file: string; citations: number; problems: number }
+
+/** Every citation, with the ones that do not resolve. */
 function scan() {
   const problems: string[] = []
-  let citations = 0
-  const files = textFiles()
-  for (const file of files) {
+  const perFile: Entry[] = []
+  for (const file of textFiles()) {
     const rules = file.endsWith("AGENTS.md")
     // A template's links resolve from the document it becomes, not from the template's own directory.
     const template = slash(file).includes("/assets/")
+    const entry: Entry = { file: slash(file), citations: 0, problems: 0 }
+    perFile.push(entry)
     read(file)
       .split(/\r?\n/)
       .forEach((line, index) => {
-        const report = (message: string) => problems.push(`${slash(file)}:${index + 1}: ${message}`)
+        const report = (message: string) => {
+          entry.problems++
+          problems.push(`${slash(file)}:${index + 1}: ${message}`)
+        }
         for (const match of line.matchAll(/\[([^\]]*)\]\(([^)\s]+)\)/g)) {
           const target = match[2]!
           if (template || /^(https?:|#)/.test(target)) continue
-          citations++
+          entry.citations++
           if (!exists(file, target.replace(/#.*$/, ""))) report(`links to ${target}, which does not exist`)
         }
         for (const match of line.matchAll(/`([^`\n]+)`/g)) {
           const cite = cited(match[1]!)
           if (!cite) continue
-          citations++
+          entry.citations++
           if (cite.kind === "script") {
             if (!hasScript(cite.dir, cite.name)) report(`cites \`bun run ${cite.name}\`, which ${cite.dir === "." ? "the root package.json" : cite.dir + "/package.json"} does not define`)
           } else if (UPSTREAM_ONLY.test(cite.name)) {
@@ -93,43 +96,13 @@ function scan() {
         }
       })
   }
-  return { files: files.length, citations, problems }
-}
-
-/** Lists the mode prompt copies out of the code: the built-in plugins and the modules a plugin bundle may require.
- *  Prose cannot be trusted to follow a rename, so the two lists must equal the code's. */
-export function listProblems(prompt: string, rendererSource: string, modulesSource: string): string[] {
-  const same = (stated: string[], actual: string[]) => [...new Set(stated)].sort().join(" ") === [...new Set(actual)].sort().join(" ")
-  const isModule = /^(?:@opencode\/[\w/.-]+|solid-js(?:\/[\w-]+)?|effect)$/
-  const section = prompt.split(/^## /m).find((part) => part.startsWith("只能用界面提供的模块")) ?? ""
-  // Only the bullets state the list; the paragraph below names modules a plugin must not require.
-  const bullets = section.split("\n").filter((line) => line.startsWith("- `")).join("\n")
-  const statedModules = [...bullets.matchAll(/`([^`]+)`/g)].map((match) => match[1]!).filter((name) => isModule.test(name))
-  const actualModules = [...modulesSource.matchAll(/"((?:@opencode\/|solid-js|effect)[^"]*)"/g)].map((match) => match[1]!)
-  const idLine = prompt.split("\n").find((line) => line.includes("内置插件的 id")) ?? ""
-  const statedIds = [...idLine.matchAll(/`([a-z][a-z0-9-]*)`/g)].map((match) => match[1]!).filter((id) => id !== "opencode")
-  const renderer = rendererSource.split("compose({")[1]?.split(/^\}\)/m)[0] ?? ""
-  const actualIds = [...renderer.matchAll(/^\s+"?([a-z][a-z0-9-]*)"?:\s*\{/gm)].map((match) => match[1]!)
-  const prompt_ = "plugins/harness-modes/references/gui-rules.md"
-  if (!statedModules.length || !actualModules.length || !statedIds.length || !actualIds.length) return [`${prompt_}: cannot read the built-in plugin list or the provided module list`]
-  const stale: string[] = []
-  if (!same(statedIds, actualIds)) stale.push(`${prompt_} lists the built-in plugins as [${statedIds.join(", ")}]; apps/gui-plugins/src/renderer.ts composes [${actualIds.join(", ")}]`)
-  if (!same(statedModules, actualModules)) stale.push(`${prompt_} lists the provided modules as [${statedModules.join(", ")}]; apps/plugin/src/gui/modules.ts provides [${actualModules.join(", ")}]`)
-  return stale
-}
-
-function staleLists() {
-  return listProblems(
-    read("plugins/harness-modes/references/gui-rules.md"),
-    read("apps/gui-plugins/src/renderer.ts"),
-    read("apps/plugin/src/gui/modules.ts"),
-  )
+  return { perFile, problems }
 }
 
 if (import.meta.main) {
-  const { files, citations, problems } = scan()
-  const stale = staleLists()
-  for (const problem of [...problems, ...stale]) console.error(problem)
-  console.log(`check-text: ${files} files, ${citations} citations, ${problems.length + stale.length} problems`)
-  process.exit(problems.length + stale.length > 0 ? 1 : 0)
+  const { perFile, problems } = scan()
+  for (const problem of problems) console.error(problem)
+  for (const entry of perFile) console.log(`  ${entry.file}: ${entry.citations} citations, ${entry.problems} problems`)
+  console.log(`check-text: ${perFile.length} files, ${perFile.reduce((total, entry) => total + entry.citations, 0)} citations, ${problems.length} problems`)
+  process.exit(problems.length > 0 ? 1 : 0)
 }

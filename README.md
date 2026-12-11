@@ -63,4 +63,4 @@ docs/             ADR 与计划
 
 每个插件目录里有说明和选项。「轨迹」页签不需要插件：它读官方公开接口 `experimental.session.contextUsage`，任何项目的会话都有请求圆点和系统提示词。
 
-官方 API 客户端等 `@opencode/*` 包的版本只写在根 `package.json` 的 `catalog` 里，正文不重复。升级：先升级全局 OpenCode，再把这些版本改到同一版本，然后 `bun install && bun test`。
+官方 API 客户端等 `@opencode/*` 包的版本只写在根 `package.json` 的 `catalog` 里（`@opencode/client` 等均为 2.4.6）。升级：先升级全局 OpenCode，再把这些版本改到同一版本，然后 `bun install && bun test`。
