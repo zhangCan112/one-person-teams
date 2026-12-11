@@ -1,7 +1,6 @@
-// Agent text has to match the repository. A path, script or link that an AGENTS.md cites must exist, and a list
-// the mode prompt copies out of the code must equal the code's. Prose rots silently: the directory moves, the e2e
-// suite is removed, the upstream layout (`packages/`) is pasted in unchanged, a plugin is renamed.
-// The feature manual checks its own citations with .agents/skills/opt-harness-manual/scripts/check.ts.
+// Agent text has to match the repository. A path, script or link that an AGENTS.md or a skill cites must exist,
+// and a list the mode prompt copies out of the code must equal the code's. Prose rots silently: the directory
+// moves, the e2e suite is removed, the upstream layout (`packages/`) is pasted in unchanged, a plugin is renamed.
 //
 //   bun scripts/check-text.ts
 import { Glob } from "bun"
@@ -16,7 +15,13 @@ const read = (file: string) => readFileSync(join(root, file), "utf8")
 
 function textFiles() {
   // Listed explicitly: a `**` glob would walk every node_modules.
-  return [...new Set([...new Glob("AGENTS.md").scanSync({ cwd: root }), ...new Glob("{apps,plugins}/*/AGENTS.md").scanSync({ cwd: root })])].sort()
+  return [
+    ...new Set([
+      ...new Glob("AGENTS.md").scanSync({ cwd: root }),
+      ...new Glob("{apps,plugins}/*/AGENTS.md").scanSync({ cwd: root }),
+      ...new Glob(".agents/**/*.md").scanSync({ cwd: root, dot: true }),
+    ]),
+  ].sort()
 }
 
 const scripts = new Map<string, Record<string, string>>()
@@ -32,7 +37,7 @@ function hasScript(dir: string, name: string) {
 function cited(span: string): { kind: "path" | "script"; dir: string; name: string } | undefined {
   const value = span.trim().replace(/:\d+(-\d+)?$/, "").replace(/#.*$/, "").replace(/[.,;:]+$/, "")
   const script = /^bun run --cwd (\S+) ([-\w:]+)$/.exec(span.trim())
-  if (script) return { kind: "script", dir: script[1]!, name: script[2]! }
+  if (script) return /[<>]/.test(script[1]!) ? undefined : { kind: "script", dir: script[1]!, name: script[2]! }
   const rootScript = /^bun run ([-\w:]+)$/.exec(span.trim())
   if (rootScript) return { kind: "script", dir: ".", name: rootScript[1]! }
   if (!value || /[\s()<>{}|$]/.test(value)) return undefined
@@ -42,8 +47,9 @@ function cited(span: string): { kind: "path" | "script"; dir: string; name: stri
   return { kind: "path", dir: "", name: value }
 }
 
-/** Whether `value` exists. A relative value is tried against the citing file's directory, the package the file
- *  sits in (`apps/app/AGENTS.md` cites `src/…`) and the repository root. */
+/** Whether `value` exists. A relative value is tried against the citing file's directory, the directory above it
+ *  (`apps/app/AGENTS.md` cites `src/…`; a skill's references link to each other from the skill root) and the
+ *  repository root. */
 function exists(file: string, value: string) {
   const here = join(root, dirname(file))
   const target = value.replace(/\/+$/, "")
@@ -58,13 +64,16 @@ function scan() {
   let citations = 0
   const files = textFiles()
   for (const file of files) {
+    const rules = file.endsWith("AGENTS.md")
+    // A template's links resolve from the document it becomes, not from the template's own directory.
+    const template = slash(file).includes("/assets/")
     read(file)
       .split(/\r?\n/)
       .forEach((line, index) => {
         const report = (message: string) => problems.push(`${slash(file)}:${index + 1}: ${message}`)
         for (const match of line.matchAll(/\[([^\]]*)\]\(([^)\s]+)\)/g)) {
           const target = match[2]!
-          if (/^(https?:|#)/.test(target)) continue
+          if (template || /^(https?:|#)/.test(target)) continue
           citations++
           if (!exists(file, target.replace(/#.*$/, ""))) report(`links to ${target}, which does not exist`)
         }
@@ -74,8 +83,13 @@ function scan() {
           citations++
           if (cite.kind === "script") {
             if (!hasScript(cite.dir, cite.name)) report(`cites \`bun run ${cite.name}\`, which ${cite.dir === "." ? "the root package.json" : cite.dir + "/package.json"} does not define`)
-          } else if (UPSTREAM_ONLY.test(cite.name)) report(`cites ${cite.name}: this repository has no packages/ directory (its apps/ came from upstream's packages/; see THIRD_PARTY_NOTICES.md)`)
-          else if (!exists(file, cite.name)) report(`cites ${cite.name}, which does not exist`)
+          } else if (UPSTREAM_ONLY.test(cite.name)) {
+            // A skill about upstream cites upstream's layout on purpose. A rule for this repository must not.
+            if (rules) report(`cites ${cite.name}: this repository has no packages/ directory (its apps/ came from upstream's packages/; see THIRD_PARTY_NOTICES.md)`)
+          } else if (ROOTED.test(cite.name) || rules) {
+            if (!exists(file, cite.name)) report(`cites ${cite.name}, which does not exist`)
+          }
+          // A path a skill writes without a repository root (`settings/secrets/`) may sit in upstream's tree.
         }
       })
   }

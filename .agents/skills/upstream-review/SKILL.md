@@ -1,6 +1,6 @@
 ---
 name: 上游更新评审
-description: Use when 官方 OpenCode 发布新版本、需要评审这次上游更新对 OPT Harness 的影响、用户要求"跑上游评审 / 看看上游有什么新的 / 对比我们的版本到最新版更新了什么"、或升级本机 OpenCode 后要检查适配。不适合：搬运某个已经评审定下的功能（用评审文档与 opt-harness-manual）、与上游无关的普通开发、官方 OpenCode 自身的开发。
+description: Use when 官方 OpenCode 发布新版本、需要评审这次上游更新对 OPT Harness 的影响、用户要求"跑上游评审 / 看看上游有什么新的 / 对比我们的版本到最新版更新了什么"、或升级本机 OpenCode 后要检查适配。不适合：搬运某个已经评审定下的功能（用评审文档）、与上游无关的普通开发、官方 OpenCode 自身的开发。
 ---
 
 # 上游更新评审
