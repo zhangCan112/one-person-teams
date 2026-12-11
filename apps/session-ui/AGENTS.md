@@ -10,11 +10,11 @@
 
 ## State
 
-- Lifecycles follow the State Machines section of `packages/app/AGENTS.md`: one union, a pure `transition`, buttons and panels derived from selectors, and every action settling its attempt whether the host call returns, rejects or throws. Precedent: `src/message/action-machine.ts`.
+- Lifecycles follow the State Machines section of `apps/app/AGENTS.md`: one union, a pure `transition`, buttons and panels derived from selectors, and every action settling its attempt whether the host call returns, rejects or throws. Precedent: `src/message/action-machine.ts`.
 
 ## Timeline stability
 
-- Everything here renders in timeline rows. Follow the Timeline stability section of `packages/app/AGENTS.md`: a `:has()` selector on anything that can contain rows ends at the `:has()` element, `:has()` never selects on `style`, and code that moves focus in a row passes `preventScroll: true` unless the reader must see that control next.
+- Everything here renders in timeline rows. Follow the Timeline stability section of `apps/app/AGENTS.md`: a `:has()` selector on anything that can contain rows ends at the `:has()` element, `:has()` never selects on `style`, and code that moves focus in a row passes `preventScroll: true` unless the reader must see that control next.
 
 ## Typography
 
@@ -22,4 +22,4 @@
 - Never copy Figma's generated `leading-none` onto text. Inter descenders clip when a solid `13px` line box meets `overflow: hidden`, `overflow: clip`, or truncation.
 - Keep fixed row dimensions explicit; correct inner line metrics do not require transforms, negative margins, or paint-space compensation.
 - `TextShimmer` inherits font metrics, so put typography overrides on its parent.
-- Fonts follow the Fonts section of `packages/app/AGENTS.md`. Commands, code and paths shown as code use the code font with the timeline shell metrics; never write a literal family or add font files here.
+- Fonts follow the Fonts section of `apps/app/AGENTS.md`. Commands, code and paths shown as code use the code font with the timeline shell metrics; never write a literal family or add font files here.

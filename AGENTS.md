@@ -6,7 +6,7 @@
 
 ## Done
 
-Before you finish, `bun run typecheck`, `bun run lint` and the tests of every package you touched (`bun run --cwd <package> test`) pass. The lint rules carry the code conventions; their messages say what to do instead.
+Before you finish, `bun run typecheck` and `bun run test` pass in every package you touched, and so does `bun run lint` from the repository root. The lint rules carry the code conventions; their messages say what to do instead.
 
 ## Safety
 
