@@ -1,0 +1,56 @@
+# 目标（`/goal`、目标胶囊、模型自设目标）
+
+会话可以带一个目标：设了之后，会话空闲时由评审模型对照会话里的证据判断是否达成，未达成就自动再发一轮续行。用户用 `/goal <objective>` 设，输入框上方的目标胶囊显示状态并能暂停、恢复、清除；模型也能用 `create_goal` 工具自己设。业务逻辑全在官方 goal 插件里，我们只有入口和界面。调研结论在 `docs/goal.md`，决定见 ADR 0005。
+
+## 入口
+
+- 命令：`/goal <objective>` 设定并立即开工；`/goal pause`、`/goal resume`、`/goal clear`；空的 `/goal` 回显当前目标
+- 目标胶囊：输入框上方的活动胶囊行，有目标时出现；点开是目标、已用轮数、最近的原因和操作按钮
+- 工具：`create_goal`，由自定义插件 `plugins/goal-tool` 向模型注册
+- 时间线：设定目标的消息显示成带 `/goal` 徽章的用户消息；每轮续行显示成一行 “Continuing goal · 评审意见”
+
+## 代码地图
+
+- `apps/gui-plugins/src/goal/renderer.tsx` — 胶囊与弹出面板：订阅目标、取快照、发命令
+- `apps/gui-plugins/src/goal/machine.ts` — 胶囊的纯状态机：每个会话一条目标、快照失败后的重试、命令去重
+- `plugins/goal-tool/index.ts` — 插件入口：注册 `create_goal`，把官方接口接到判定逻辑上
+- `plugins/goal-tool/goal.ts` — 四步检查与给模型的说明，纯逻辑
+- `plugins/goal-tool/rpc.ts` — 官方 goal 插件 RPC 的调用契约，只调用
+- `apps/session-ui/src/timeline/place.ts` — 判定目标消息、续行消息，取评审意见；两套时间线共用
+- `apps/session-ui/src/timeline/session-timeline-row.tsx`、`apps/session-ui/src/timeline-next/row.tsx` — 目标消息与续行消息在各自时间线里的渲染
+- `scripts/bundled-plugins.ts` — `goal-tool` 随启动同步到全局插件目录
+
+## 数据
+
+- 官方 goal 插件（id `opencode.goal`）拥有目标：状态是 `{ id, objective, status, reason?, rounds, maxRounds, stalls?, boot, updatedAt }`，`status` 取 `active`、`paused`、`complete`
+- RPC `opencode.goal` 只有一个方法 `get`（返回目标或 null）和一个事件 `changed`。改目标只能走 `/goal` 命令：界面用 `client.session.command({ name: "goal", text })`
+- 胶囊读快照带 15 秒超时，失败后按 1、2、4 秒重试三次，仍失败就不显示胶囊
+- `rounds` 是已发出的续行数，上限 `maxRounds` 是 50；恢复目标时计数回到 1
+- 目标是会话私有的：子会话和分叉不继承；托管服务重启后，进行中的目标变成已暂停
+- `create_goal` 不存任何数据，每次调用现读官方目标
+
+## 状态机
+
+- `apps/gui-plugins/src/goal/machine.ts` — 窗口对每个会话目标的认知：取快照、重试、订阅、切换会话、命令在途
+- 目标本身的状态在官方 goal 插件里：评审判定达成即完成；用户暂停、用户停止、会话失败、轮数用完、连续 3 轮没有进展、等待后台工作超时都会暂停
+
+## 规则
+
+- 改内置 GUI 插件前读 `apps/gui-plugins/AGENTS.md`；改时间线前读 `apps/app/AGENTS.md` 的「Timeline stability」和 `apps/session-ui/AGENTS.md`
+- 官方命令把暂停、恢复的原因写死成“用户操作”。不要让模型调用这两个命令，界面上会错误归因。
+- `create_goal` 在已有进行中或已暂停的目标时拒绝：官方命令会直接覆盖并重置轮数预算。
+- 续行消息没有 `description`，设定目标的消息有。时间线靠这一点区分两者；评审意见靠官方续行提示词里的两处标记取出来，标记变了只是不再显示意见。
+- 全局副本以仓库为准，不要直接改副本。改了 `plugins/goal-tool` 跑 `bun run plugins:sync`。要关掉：在全局配置的 `plugins` 里加 `-goal-tool`。
+
+## 官方对应
+
+- 官方 `packages/core/src/plugin/goal.ts`（v2.4.5 与 v2.5.1 相同）：`/goal`、评审、续行、上限、存储。我们不修改它，只调用它的命令和 RPC。
+- 官方 `packages/gui-plugins/src/goal/`（初始快照）：胶囊。本仓库差异：弹出面板多一行已用轮数；续行消息在时间线里有了自己的标签。
+- 模型自设目标无官方对应：官方没有面向模型的目标工具，`create_goal` 的思路来自 DSH。
+
+## 测试
+
+- `plugins/goal-tool/goal.test.ts` — 四步检查的放行与拒绝、给模型的说明、官方应答的收窄
+- `apps/gui-plugins/src/goal/machine.test.ts` — 胶囊状态机的快照、重试、订阅、命令
+- `apps/session-ui/src/timeline/place.test.ts` — 续行消息的判定与评审意见的提取
+- 实测记录在 `docs/goal.md` 的「五、实测记录」

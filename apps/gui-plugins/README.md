@@ -8,7 +8,7 @@ Every feature of the desktop and web app that is not the core shell is a built-i
 - Main-process SDK: `@opencode/plugin/gui/main` ([`main.ts`](../plugin/src/gui/main.ts))
 - Host-only, never published: `@opencode/plugin/gui/host` ([`host.ts`](../plugin/src/gui/host.ts)): `compose`, the bridge protocol and the plugin bundle evaluator
 - Built-ins only, never published: `@opencode/plugin/gui/builtin` ([`builtin.ts`](../plugin/src/gui/builtin.ts)): `onIdle`, store migrations, lazily loaded locales (`builtinCatalog`), and the registry fields and host abilities no third-party plugin needs (see [Built-in only](#built-in-only))
-- Rules for agents: upstream keeps them in [`packages/gui-plugins/AGENTS.md`](https://github.com/anomalyco/opencode/blob/dev/packages/gui-plugins/AGENTS.md). Here, `bun run lint` enforces the part a machine can check.
+- Rules for agents: [`AGENTS.md`](AGENTS.md)
 
 ```mermaid
 flowchart LR

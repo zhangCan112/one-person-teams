@@ -13,9 +13,9 @@
 
 ## 写代码的规范入口
 
-- 写法规范由 `bun run lint` 强制执行，规则消息里写了替代做法；动手前跑一遍，不另读规则文档。
+- `apps/app/AGENTS.md`、`apps/session-ui/AGENTS.md`、`apps/ui/AGENTS.md`：状态机、时间线稳定性、Suspense、字体、加载指示器等规则的唯一来源，动手前读。
 - 本地化：**只加英文源键**（`apps/app/src/runtime/i18n/en.ts`、`apps/ui/src/i18n/en.ts`），其他语言文件不动走英文回退；共享的 `en.ts` 只许 `edit` 定点插入。
-- 界面行为怎么定位：从路由（`apps/app/src/shell/routes/routes.tsx`）沿屏幕、数据、状态机往里读，不从全仓搜索开始。
+- 界面行为怎么定位：用 `opt-harness-manual` 的功能条目，不从全仓搜索开始。
 - 验收：我看不到界面，UI 行为要请用户过或用 agent-browser 自测（起自己的托管进程，`opencode pair` 拿配对链接；托管进程按请求读 `dist`，重 build 后正在跑的实例自动供新版，不用重启）。
 
 ## 落账

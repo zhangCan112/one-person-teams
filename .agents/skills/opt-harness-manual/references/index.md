@@ -1,0 +1,78 @@
+# 功能索引
+
+先在这里找落点，再读条目。条目是地图级：给出入口、代码所有权、数据契约、状态机、坑和测试；深挖时按条目里的路径读代码。
+
+## 页面与流程
+
+| 功能 | 条目 | 主要入口 | 主要代码 |
+| --- | --- | --- | --- |
+| 首页：项目与会话列表 | [home](features/home.md) | 路由 `/` | `apps/app/src/home` |
+| 新建会话（草稿） | [new-session](features/new-session.md) | 路由 `/new-session` | `apps/app/src/new-session` |
+| 会话页骨架与会话操作 | [session](features/session.md) | 路由 `/server/:serverKey/session/:id` | `apps/app/src/session` |
+| 会话时间线 | [timeline](features/timeline.md) | 会话主区域 | `apps/app/src/session/timeline`、`apps/session-ui` |
+| 输入区（编辑器、附件、@提及、队列） | [composer](features/composer.md) | 会话页底部、草稿页 | `apps/app/src/composer`、`apps/app/src/session/composer` |
+| 提问、权限与审批浮层 | [requests](features/requests.md) | 会话页输入区上方 | `apps/app/src/session/requests` |
+| 设置窗口 | [settings](features/settings.md) | 路由 `/settings` | `apps/app/src/settings` |
+| 供应商连接与模型选择 | [providers-models](features/providers-models.md) | 模型选择器、设置 › 供应商/模型 | `apps/app/src/providers` |
+| 自动化任务 | [automations](features/automations.md) | 路由 `/automations` | `apps/app/src/automations` |
+| 洞察页（上下文洞察） | [insights](features/insights.md) | 路由 `/insights`、左侧栏顶部行 | `apps/app/src/insights` |
+| 工作区、worktree 与文件 | [workspaces-files](features/workspaces-files.md) | 新建会话选择器、文件/审查面板 | `apps/app/src/workspaces`、`apps/gui-plugins/src/file` |
+| 服务器连接与切换 | [servers](features/servers.md) | 连接页、设置 › 服务器、服务器切换器 | `apps/app/src/servers`、`apps/app/src/runtime/server` |
+| 用量与额度 | [usage](features/usage.md) | 模型选择器、命令 `usage.view` | `apps/app/src/usage` |
+| 语音助手 | [voice](features/voice.md) | 语音命令与悬浮层 | `apps/app/src/voice` |
+| 外壳：标签页、侧栏、命令面板、通知 | [shell](features/shell.md) | 全应用 | `apps/app/src/shell` |
+
+## 插件与内置面板
+
+| 功能 | 条目 | 主要入口 | 主要代码 |
+| --- | --- | --- | --- |
+| 插件体系（宿主、SDK、内置与自定义插件） | [plugins](features/plugins.md) | 会话侧栏、设置 › 扩展 | `apps/app/src/runtime/plugin`、`apps/plugin`、`apps/gui-plugins`、`plugins` |
+| 轨迹页签 | [trajectory](features/trajectory.md) | 会话顶部页面条 › 轨迹（对话旁） | `apps/gui-plugins/src/trajectory` |
+| 模式：极简模式、创造模式 | [modes](features/modes.md) | Agent 选择器 | `plugins/harness-modes`、`scripts/bundled-plugins.ts` |
+| 技能轨迹（skill-trail 插件） | [skill-trail](features/skill-trail.md) | 洞察页技能排行的取数 | `plugins/skill-trail` |
+| 词元去向（token-meter 插件） | [token-meter](features/token-meter.md) | 洞察页「词元去向」卡 | `plugins/token-meter` |
+| 目标：`/goal`、目标胶囊、模型自设目标 | [goal](features/goal.md) | 输入框上方胶囊、命令 `/goal`、工具 `create_goal` | `apps/gui-plugins/src/goal`、`plugins/goal-tool` |
+| 上下文页签与上下文占用 | [context-panel](features/context-panel.md) | 会话侧栏 › Context | `apps/gui-plugins/src/context` |
+
+## 跨区能力
+
+| 能力 | 条目 | 主要代码 |
+| --- | --- | --- |
+| 数据层：公开 HTTP API、事件流、缓存、持久化 | [runtime](features/runtime.md) | `apps/app/src/runtime/server`、`apps/app/src/runtime/persistence` |
+| 多语言与文案 | [localization](features/localization.md) | `apps/app/src/runtime/i18n`、各包 `i18n/` |
+| 组件库、主题、字体、动效 | [ui-kit](features/ui-kit.md) | `apps/ui` |
+| UI 托管进程、开发服务器、构建 | [hosting](features/hosting.md) | `scripts` |
+
+## 别名
+
+按用户可能说的词找条目；一个词命中多个时，用路由或界面位置确认。
+
+| 别名 | 条目 |
+| --- | --- |
+| 首页、Home、项目列表、会话列表、归档、删除会话 | [home](features/home.md) |
+| 新建会话、草稿、draft、New session、worktree 选择 | [new-session](features/new-session.md) |
+| 会话、session、会话头部、分叉、fork、回退、revert、handoff、复制会话 | [session](features/session.md) |
+| 时间线、timeline、消息渲染、工具调用、分组、折叠、消息搜索、图片预览、压缩摘要 | [timeline](features/timeline.md) |
+| 输入框、composer、提示词、编辑器、附件、上传、@提及、mention、斜杠命令、队列、todo、活动胶囊、占位文字、placeholder | [composer](features/composer.md) |
+| 提问、问题卡片、权限、permission、审批、plan、自动批准、elicitation、websearch 授权 | [requests](features/requests.md) |
+| 设置、Settings、偏好、外观、主题设置、快捷键、keybind、通知、扩展、实验性、关于 | [settings](features/settings.md) |
+| 供应商、provider、模型、model、模型选择器、登录、API key、OAuth、模型变体、effort | [providers-models](features/providers-models.md) |
+| 自动化、automation、定时任务、Run now、cron | [automations](features/automations.md) |
+| 洞察、上下文洞察、统计、用量统计、技能统计、insights | [insights](features/insights.md) |
+| 工作区、workspace、worktree、分支、文件树、文件预览、artifact、代码审查、Review | [workspaces-files](features/workspaces-files.md) |
+| 服务器、server、配对、pairing、二维码、连接、切换服务器、健康检查 | [servers](features/servers.md) |
+| 用量、额度、limits、Go、Go meter、订阅、余额 | [usage](features/usage.md) |
+| 语音、voice、通话、麦克风、语音助手 | [voice](features/voice.md) |
+| 标签页、tab、侧栏、sidebar、命令面板、Command palette、快捷键提示、通知、toast、移动端抽屉、深链 | [shell](features/shell.md) |
+| 插件、plugin、GUI 插件、内置插件、插件开关、插件桥接、terminal、文件面板、会话详情、/btw、sources、debug、Office、updater | [plugins](features/plugins.md) |
+| 目标、goal、/goal、续行、goal round、自动继续、评审、轮数、create_goal、goal-tool | [goal](features/goal.md) |
+| 轨迹、trajectory、请求、请求圆点、系统提示词、工具定义、step | [trajectory](features/trajectory.md) |
+| 模式、极简模式、创造模式、内置模式、Agent preset、对照基线、harness-modes | [modes](features/modes.md) |
+| 技能轨迹、skill-trail、技能统计、技能排行 | [skill-trail](features/skill-trail.md) |
+| 词元去向、token-meter、词元统计、按用途归因、token 去向 | [token-meter](features/token-meter.md) |
+| 上下文、Context、上下文占用、token 统计、context usage、导出会话 | [context-panel](features/context-panel.md) |
+| 数据层、API 客户端、事件流、event stream、同步、缓存、持久化、localStorage、schema | [runtime](features/runtime.md) |
+| 多语言、i18n、翻译、语言、locale、文案 | [localization](features/localization.md) |
+| 组件库、design tokens、主题、theme、字体、font、Spinner、Loader、滚动条、动效、Lab | [ui-kit](features/ui-kit.md) |
+| 托管进程、host、dev server、构建、局域网、二维码、端口、转发 | [hosting](features/hosting.md) |
+| 官方对应、官方版本、初始快照、搬运官方功能 | [upstream](upstream.md) |
