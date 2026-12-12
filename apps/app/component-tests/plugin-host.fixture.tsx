@@ -119,6 +119,8 @@ const servers: Servers = { list: () => [], get: () => undefined }
 
 const workspaces: Workspaces = { on: () => () => undefined }
 
+const pricing = { get: () => undefined, all: () => ({}) }
+
 /** Every HostApi faked at its boundary, with the given storage; `ui` is the app's own components, which have none. */
 function fakeApis(storage: (plugin: string) => Storage): HostApiFactories {
   return {
@@ -129,6 +131,7 @@ function fakeApis(storage: (plugin: string) => Storage): HostApiFactories {
     keybinds: () => keybinds,
     servers: () => servers,
     workspaces: () => workspaces,
+    pricing: () => pricing,
     desktop: () => undefined,
     sessions: () => ({ list: () => [], current: () => undefined }),
     screen: () => ({ current: () => undefined }),

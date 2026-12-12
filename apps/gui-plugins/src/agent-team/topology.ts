@@ -1,4 +1,5 @@
 import type { SessionInfo, SessionMessageInfo, TokenUsageInfo } from "@opencode/client/promise"
+import { resolveCost, type ModelPrice, type ModelPriceRef, type ResolvedCost } from "@opencode/plugin/gui"
 
 export type NodeStatus = "running" | "succeeded" | "failed" | "interrupted" | "idle"
 export type LayoutDirection = "lr" | "tb"
@@ -13,15 +14,13 @@ export type TokenShare = {
 }
 
 /**
- * How a session's cost should be displayed from the fields official OpenCode reports (`cost` in USD and `tokens`).
- * - `metered`: non-zero USD cost recorded (`cost > 0`).
- * - `plan`: zero cost while tokens were consumed (subscription plans such as `zhipuai-coding-plan` and `opencode-go`).
- * - `unknown`: zero cost and no tokens used yet (nothing to show).
- *
- * Known limit: official OpenCode session data has no explicit "plan" flag, so a free model, or a pay-per-use model
- * whose price is missing from the catalog, also reads as `plan` once it has consumed tokens.
+ * How a session's cost should be displayed under the unified pricing rules:
+ * - `actual`: official OpenCode recorded a positive USD cost (`cost > 0`).
+ * - `reference`: official cost is zero, tokens were consumed, and the model has a configured reference price.
+ * - `plan`: official cost is zero, tokens were consumed, and no active reference price is configured.
+ * - `none`: zero official cost and no tokens used yet (nothing to show).
  */
-export type BillingKind = "metered" | "plan" | "unknown"
+export type BillingKind = ResolvedCost["kind"]
 
 export type CommKind = "delegate" | "followup" | "report" | "handoff"
 
@@ -78,6 +77,7 @@ export type TopologyNode = {
   readonly isCurrent: boolean
   readonly title: string
   readonly agent: string | undefined
+  readonly providerID: string | undefined
   readonly model: string | undefined
   /** The session's reasoning effort: the model variant official OpenCode stores on the session (`low`, `high`, …). */
   readonly variant: string | undefined
@@ -130,7 +130,10 @@ export type TopologyGraph = {
     readonly succeeded: number
     readonly failed: number
     readonly maxDepth: number
-    readonly totalCost: number
+    /** Sum of official actual USD costs across nodes billed as `actual`. */
+    readonly actualCost: number
+    /** Sum of configured reference USD costs across nodes billed as `reference`. Never overlaps `actualCost`. */
+    readonly referenceCost: number
     readonly totalTokens: number
   }
 }
@@ -161,8 +164,8 @@ export type TopologyLayout = {
   readonly edges: readonly PositionedEdge[]
 }
 
-export const NODE_WIDTH = 276
-export const NODE_HEIGHT = 144
+export const NODE_WIDTH = 292
+export const NODE_HEIGHT = 164
 
 const SUBCALL_WINDOW_MS = 2_500
 const CANVAS_PAD = 48
@@ -507,6 +510,16 @@ function inferAgentFromMessages(messages: readonly SessionMessageInfo[]): string
   return undefined
 }
 
+function inferModelFromMessages(
+  messages: readonly SessionMessageInfo[],
+): { readonly providerID: string; readonly id: string; readonly variant?: string } | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (message?.type === "assistant" && message.model) return message.model
+  }
+  return undefined
+}
+
 function resolveStatus(info: SessionInfo | undefined, liveStatus: "idle" | "running"): NodeStatus {
   if (liveStatus === "running") return "running"
   if (info?.outcome === "failed") return "failed"
@@ -526,11 +539,13 @@ function resolveDuration(info: SessionInfo | undefined, status: NodeStatus): num
   return undefined
 }
 
-/** Derive whether a session shows a metered USD cost, a subscription plan label, or nothing. */
-export function resolveBilling(cost: number, totalTokens: number): BillingKind {
-  if (Number.isFinite(cost) && cost > 0) return "metered"
-  if (Number.isFinite(totalTokens) && totalTokens > 0) return "plan"
-  return "unknown"
+/** Derive whether a session shows an actual USD cost, a reference USD cost, a subscription plan label, or nothing. */
+export function resolveBilling(
+  cost: number,
+  tokens: TokenUsageInfo | undefined,
+  price?: ModelPrice,
+): ResolvedCost {
+  return resolveCost({ officialCost: cost, tokens, price })
 }
 
 /**
@@ -590,6 +605,8 @@ export type BuildTopologyInput = {
   readonly messagesOf: (sessionID: string) => readonly SessionMessageInfo[]
   /** Resolves a project ID to its canonical repository directory so re-hashed project IDs of the same repo still match. */
   readonly projectCanonicalOf?: (projectID: string) => string | undefined
+  /** Active user-configured reference unit prices for a model; omitted or undefined means no reference price applies. */
+  readonly priceOf?: (model: ModelPriceRef) => ModelPrice | undefined
   readonly untitledLabel: string
 }
 
@@ -676,7 +693,8 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
   let succeeded = 0
   let failed = 0
   let maxDepth = 0
-  let totalCost = 0
+  let actualCost = 0
+  let referenceCost = 0
   let totalTokens = 0
 
   // Where each session runs, against the root's directory. The root's own working tree needs no marker; every
@@ -743,7 +761,9 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       .map((child) => child.id)
 
     const nodeTokens = ownTokensById.get(id) ?? 0
-    const cost = info?.cost ?? 0
+    const modelRef = info?.model ?? inferModelFromMessages(input.messagesOf(id))
+    const price = modelRef ? input.priceOf?.({ providerID: modelRef.providerID, modelID: modelRef.id }) : undefined
+    const resolved = resolveBilling(info?.cost ?? 0, info?.tokens, price)
 
     const node: TopologyNode = {
       id,
@@ -753,15 +773,16 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       isCurrent: id === input.currentSessionID,
       title,
       agent,
-      model: info?.model?.id,
-      variant: reasoningVariant(info?.model?.variant),
+      providerID: modelRef?.providerID,
+      model: modelRef?.id,
+      variant: reasoningVariant(modelRef?.variant),
       workspace: workspaceOf(info),
       status,
       created: info?.time.created ?? 0,
       updated: info?.time.updated ?? 0,
       durationMs: resolveDuration(info, status),
-      cost,
-      billing: resolveBilling(cost, nodeTokens),
+      cost: resolved.amount,
+      billing: resolved.kind,
       tokens: info?.tokens,
       totalTokens: nodeTokens,
       subtreeTokens: subtreeTokensById.get(id) ?? nodeTokens,
@@ -777,7 +798,8 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
     else if (status === "succeeded") succeeded += 1
     else if (status === "failed") failed += 1
     if (depth > maxDepth) maxDepth = depth
-    totalCost += node.cost
+    if (resolved.kind === "actual") actualCost += resolved.amount
+    else if (resolved.kind === "reference") referenceCost += resolved.amount
     totalTokens += nodeTokens
 
     if (parentID && nodes.has(parentID)) {
@@ -817,7 +839,8 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       succeeded,
       failed,
       maxDepth,
-      totalCost,
+      actualCost,
+      referenceCost,
       totalTokens,
     },
   }
@@ -1072,6 +1095,98 @@ export function computeFitTransform(
     x: (viewport.width - contentW * zoom) / 2 - minX * zoom,
     y: (viewport.height - contentH * zoom) / 2 - minY * zoom,
     zoom,
+  }
+}
+
+/**
+ * Compute the next viewport pan & zoom for a zoom step.
+ * - With an explicit pointer `anchor` (wheel zoom), keeps that pointer point fixed on screen.
+ * - Without an anchor (toolbar `+`/`-` buttons), anchors on the tree itself (its top-left corner while visible in
+ *   `top-left` alignment, else the center of its visible portion) and keeps a fitting tree inside the viewport so
+ *   repeated zoom-in clicks never slide the tree off-screen.
+ */
+export function computeZoomTransform(input: {
+  readonly layout: TopologyLayout
+  readonly viewport: { readonly width: number; readonly height: number }
+  readonly current: ViewportTransform
+  readonly align: ViewportAlign
+  readonly factor: number
+  readonly anchor?: { readonly x: number; readonly y: number }
+  readonly minZoom?: number
+  readonly maxZoom?: number
+  readonly pad?: number
+}): ViewportTransform {
+  const minZoom = input.minZoom ?? 0.35
+  const maxZoom = input.maxZoom ?? 1.8
+  const pad = input.pad ?? 28
+  const prev = input.current.zoom
+  const next = Math.min(maxZoom, Math.max(minZoom, prev * input.factor))
+  if (next === prev) return input.current
+
+  const ratio = next / prev
+  if (input.anchor !== undefined) {
+    return {
+      x: input.anchor.x - (input.anchor.x - input.current.x) * ratio,
+      y: input.anchor.y - (input.anchor.y - input.current.y) * ratio,
+      zoom: next,
+    }
+  }
+
+  const { layout, viewport, current, align } = input
+  if (layout.nodes.length === 0 || viewport.width <= 0 || viewport.height <= 0) {
+    const cx = viewport.width / 2
+    const cy = viewport.height / 2
+    return {
+      x: cx - (cx - current.x) * ratio,
+      y: cy - (cy - current.y) * ratio,
+      zoom: next,
+    }
+  }
+
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  for (const item of layout.nodes) {
+    if (item.x < minX) minX = item.x
+    if (item.y < minY) minY = item.y
+    if (item.x + item.width > maxX) maxX = item.x + item.width
+    if (item.y + item.height > maxY) maxY = item.y + item.height
+  }
+
+  const zoomAxis = (pan: number, min: number, max: number, vpSize: number): number => {
+    const sStart = pan + min * prev
+    const sEnd = pan + max * prev
+    const overlaps = sEnd > 0 && sStart < vpSize
+    let anchor = vpSize / 2
+    if (align === "top-left" && sStart >= 0 && sStart < vpSize) {
+      anchor = sStart
+    } else if (overlaps) {
+      anchor = (Math.max(0, sStart) + Math.min(vpSize, sEnd)) / 2
+    }
+
+    let nextPan = anchor - (anchor - pan) * ratio
+    if (!overlaps) return nextPan
+
+    const nStart = nextPan + min * next
+    const nEnd = nextPan + max * next
+    const nSpan = nEnd - nStart
+    const margin = Math.min(pad, vpSize / 4)
+
+    if (nSpan <= vpSize - margin * 2) {
+      if (nStart < margin) nextPan += margin - nStart
+      else if (nEnd > vpSize - margin) nextPan -= nEnd - (vpSize - margin)
+    } else {
+      if (nEnd < margin) nextPan += margin - nEnd
+      else if (nStart > vpSize - margin) nextPan -= nStart - (vpSize - margin)
+    }
+    return nextPan
+  }
+
+  return {
+    x: zoomAxis(current.x, minX, maxX, viewport.width),
+    y: zoomAxis(current.y, minY, maxY, viewport.height),
+    zoom: next,
   }
 }
 

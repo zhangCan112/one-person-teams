@@ -27,6 +27,8 @@ import {
   type NotifyResult,
   type PanelSidebar,
   type PanelState,
+  type Pricing,
+  type PricingLookupOptions,
   type ServerRef,
   type SessionRef,
   type SessionScreen,
@@ -52,6 +54,7 @@ import { showToast } from "@/shell/notifications/toast"
 import { useCurrentRoute, useLayout } from "@/shell/state/layout"
 import { sessionPaneTab, sessionTabPane, type SessionPane } from "@/shell/state/session-tabs"
 import { terminalFontFamily, useSettings } from "@/settings/model"
+import { activeReferencePrices, officialPriceSet, resolveActiveReferencePrice } from "@/settings/pricing/model"
 import { useSettingsSurface } from "@/settings/surface"
 import { fitsSidePane } from "@/session/session-panel-width"
 import { formatKeybindParts, useCommand } from "@/shell/commands/command"
@@ -127,6 +130,7 @@ type Attached = {
   matches: (command: string, event: KeyboardEvent) => boolean
   servers: Accessor<readonly string[]>
   server: (id: string) => ServerRef | undefined
+  pricing: Pricing
 }
 
 /**
@@ -390,6 +394,10 @@ export function createHostApis() {
           removed.delete(handler)
         })
       },
+    }),
+    pricing: () => ({
+      get: (model, options) => current()?.pricing.get(model, options),
+      all: (options) => current()?.pricing.all(options) ?? {},
     }),
     sessions: () => ({
       list: () => current()?.sessions() ?? [],
@@ -1177,6 +1185,33 @@ export function createPluginAttachment(apis: HostApis) {
     return result
   }
 
+  const officialKeysFor = (options?: PricingLookupOptions): ReadonlySet<string> => {
+    if (options?.server) {
+      const ctx = global.serverCtx(ServerConnection.Key.make(options.server))
+      const list =
+        (options.directory ? ctx?.data.location.model.list({ directory: options.directory }) : undefined) ??
+        ctx?.data.location.model.list()
+
+      return officialPriceSet(list)
+    }
+
+    const combined = new Set<string>()
+    for (const conn of global.servers.list()) {
+      const ctx = global.serverCtx(ServerConnection.key(conn))
+      const list = ctx?.data.location.model.list()
+
+      if (!list) continue
+      for (const key of officialPriceSet(list)) combined.add(key)
+    }
+
+    return combined
+  }
+
+  const pricing: Pricing = {
+    get: (model, options) => resolveActiveReferencePrice(settings.modelPricing.raw(), officialKeysFor(options), model),
+    all: (options) => activeReferencePrices(settings.modelPricing.raw(), officialKeysFor(options)),
+  }
+
   const mounted: Attached = {
     sessions,
     current,
@@ -1187,6 +1222,7 @@ export function createPluginAttachment(apis: HostApis) {
     screen,
     scope,
     scoped: layout.sessionState.track,
+    pricing,
     project: (server, title) =>
       dispatchProject({ type: "request", server, title, listed: !!untrack(() => listedServer(server)) }),
     draft: (input) => {

@@ -25,6 +25,8 @@ export default {
   "toolbar.locate": "定位当前会话",
   "toolbar.refresh": "刷新拓扑",
   "toolbar.syncing": "同步中...",
+  "toolbar.cost.actual": "实际 {{amount}}",
+  "toolbar.cost.reference": "参考 {{amount}}",
 
   "node.root": "主 Agent",
   "node.subagentFallback": "子 Agent",
@@ -107,5 +109,8 @@ export default {
   "comm.state.running": "执行中",
   "comm.state.streaming": "输出中",
   "unit.tokens": "{{value}} tok",
+  "cost.actual": "实际",
+  "cost.reference": "参考",
+  "cost.reference.tip": "按已配置的模型参考价与当前会话模型折算的参考金额",
   "cost.plan": "套餐内",
 }

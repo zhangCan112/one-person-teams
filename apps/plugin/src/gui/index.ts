@@ -4,6 +4,8 @@ export * from "./registries.js"
 
 export * from "./host-apis.js"
 
+export * from "./pricing.js"
+
 export * from "./solid.js"
 
 export * from "./reactive.js"

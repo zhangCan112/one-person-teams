@@ -3,11 +3,13 @@ import { createEffect, createMemo } from "solid-js"
 import { createMediaQuery } from "@solid-primitives/media"
 import { Effect, Option, Predicate, Schema, SchemaGetter } from "effect"
 import { createSimpleContext } from "@opt-harness/ui/context"
+import { modelPriceKey, type ModelPrice, type ModelPriceRef } from "@opencode/plugin/gui"
 import { timelinePresets, type TimelineCategory, type TimelineDetail } from "@opt-harness/session-ui/timeline/detail"
 import { persisted } from "@/runtime/persistence/storage"
 import { Persistence } from "@/runtime/persistence/schema"
 import { usePlatform } from "@/runtime/platform/platform"
 import { ScopedKey, type ServerScope } from "@/runtime/server/scope"
+import { cleanStoredPrice, normalizeStoredPrice, type StoredModelPrice } from "./pricing/model"
 import {
   AUTO_ARCHIVES,
   DEFAULT_NAVIGATION,
@@ -243,6 +245,15 @@ const soundsSchema = Persistence.struct({
   interfaceEnabled: Schema.optional(Schema.Boolean),
 })
 
+const nonNegativePriceSchema = Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0))
+
+const modelPriceEntrySchema = Persistence.struct({
+  input: Persistence.optional(nonNegativePriceSchema),
+  output: Persistence.optional(nonNegativePriceSchema),
+  cacheRead: Persistence.optional(nonNegativePriceSchema),
+  cacheWrite: Persistence.optional(nonNegativePriceSchema),
+})
+
 export const settingsSchema = Persistence.struct({
   general: generalSchema,
   // Owned by the details plugin, which copies it out once; kept so settings rewrites cannot drop it first.
@@ -256,6 +267,10 @@ export const settingsSchema = Persistence.struct({
   notifications: notificationsSchema,
   sounds: soundsSchema,
   navigation: Persistence.optional(navigationSchema),
+  // User-configured reference prices (USD per 1M tokens) keyed by `${providerID}/${modelID}`.
+  modelPricing: Persistence.optional(
+    Persistence.record(modelPriceEntrySchema.pipe(Schema.catchDecoding(() => Effect.succeed(Option.none())))),
+  ),
 })
 
 function storedTimelineCategory(category: TimelineCategory) {
@@ -796,6 +811,30 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         ),
         setInterfaceEnabled(value: boolean) {
           setStore("sounds", "interfaceEnabled", value)
+        },
+      },
+      modelPricing: {
+        /** Raw stored reference entries, including ones later superseded by official catalog prices. */
+        raw: (): Readonly<Record<string, StoredModelPrice | undefined>> => store.modelPricing ?? {},
+        getRaw: (ref: ModelPriceRef): StoredModelPrice | undefined => store.modelPricing?.[modelPriceKey(ref)],
+        get: (ref: ModelPriceRef): ModelPrice | undefined =>
+          normalizeStoredPrice(store.modelPricing?.[modelPriceKey(ref)]),
+        set(ref: ModelPriceRef, value: StoredModelPrice | undefined) {
+          const key = modelPriceKey(ref)
+          const cleaned = cleanStoredPrice(value)
+          const next = { ...store.modelPricing }
+
+          if (!cleaned) delete next[key]
+          else next[key] = cleaned
+          setStore("modelPricing", reconcile(next))
+        },
+        clear(ref: ModelPriceRef) {
+          const key = modelPriceKey(ref)
+
+          if (!store.modelPricing || !(key in store.modelPricing)) return
+          const next = { ...store.modelPricing }
+          delete next[key]
+          setStore("modelPricing", reconcile(next))
         },
       },
     }

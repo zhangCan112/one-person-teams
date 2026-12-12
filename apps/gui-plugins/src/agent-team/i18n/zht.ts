@@ -25,6 +25,8 @@ export default {
   "toolbar.locate": "定位目前工作階段",
   "toolbar.refresh": "重新整理拓撲",
   "toolbar.syncing": "同步中...",
+  "toolbar.cost.actual": "實際 {{amount}}",
+  "toolbar.cost.reference": "參考 {{amount}}",
 
   "node.root": "主 Agent",
   "node.subagentFallback": "子 Agent",
@@ -107,5 +109,8 @@ export default {
   "comm.state.running": "執行中",
   "comm.state.streaming": "輸出中",
   "unit.tokens": "{{value}} tok",
+  "cost.actual": "實際",
+  "cost.reference": "參考",
+  "cost.reference.tip": "依已設定的模型參考價與目前工作階段模型折算的參考金額",
   "cost.plan": "方案內",
 }

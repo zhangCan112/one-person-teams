@@ -25,6 +25,8 @@ export default {
   "toolbar.locate": "Focus current session",
   "toolbar.refresh": "Refresh topology",
   "toolbar.syncing": "Syncing...",
+  "toolbar.cost.actual": "Actual {{amount}}",
+  "toolbar.cost.reference": "Ref {{amount}}",
 
   "node.root": "Main",
   "node.subagentFallback": "subagent",
@@ -107,5 +109,8 @@ export default {
   "comm.state.running": "Running",
   "comm.state.streaming": "Streaming",
   "unit.tokens": "{{value}} tok",
+  "cost.actual": "Actual",
+  "cost.reference": "Ref",
+  "cost.reference.tip": "Reference cost estimated from configured model pricing and this session's current model",
   "cost.plan": "Plan",
 }

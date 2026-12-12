@@ -356,6 +356,11 @@ export const serverSettings: Entry<SettingsServerTab | "servers">[] = [
     description: "settings.models.titleModel.description",
     keywords: "title name thread regenerate ai model automatic small",
   },
+  {
+    tab: "pricing",
+    label: "settings.pricing.title",
+    keywords: "price pricing cost usd rate token reference",
+  },
   { tab: "extensions", label: "settings.tab.extensions" },
   {
     tab: "extensions",

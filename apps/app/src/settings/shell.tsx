@@ -15,6 +15,7 @@ import { SettingsKeybinds } from "./keybinds/keybinds"
 import { SettingsNotifications } from "./notifications/notifications"
 import { SettingsProviders } from "./providers/providers"
 import { SettingsModels } from "./models/models"
+import { SettingsPricing } from "./pricing/pricing"
 import { SettingsServerGeneral, SettingsServerList } from "./servers/servers"
 import { SettingsServerUnavailable } from "./servers/unavailable"
 import { useSettingsServers, useSettingsServersLoaded } from "./servers/inventory"
@@ -44,6 +45,7 @@ const rootClientTabs = [
 const serverTabs = [
   { value: "providers", icon: pageIcons.providers, label: "settings.providers.title" },
   { value: "models", icon: pageIcons.models, label: "settings.models.title" },
+  { value: "pricing", icon: pageIcons.pricing, label: "settings.pricing.title" },
   { value: "extensions", icon: pageIcons.extensions, label: "settings.tab.extensions" },
   { value: "projects", icon: pageIcons.projects, label: "settings.tab.projects" },
   { value: "workspaces", icon: pageIcons.workspaces, label: "settings.tab.workspaces" },
@@ -53,6 +55,7 @@ const serverTabs = [
 const serverPages = {
   providers: { title: "settings.providers.title", description: "settings.providers.description" },
   models: { title: "settings.models.title", description: "settings.models.description" },
+  pricing: { title: "settings.pricing.title", description: "settings.pricing.description" },
   extensions: { title: "settings.tab.extensions", description: "settings.extensions.description" },
   projects: { title: "settings.projects.title", description: "settings.projects.description" },
   workspaces: { title: "settings.tab.workspaces", description: "settings.workspaces.description" },
@@ -308,6 +311,9 @@ function RootSettings() {
                 provider={state.modelProvider}
                 onConsumeTarget={() => setState("modelProvider", undefined)}
               />
+            </SettingsPanel>
+            <SettingsPanel value="pricing">
+              <SettingsPricing active={surface.view().tab === "pricing"} />
             </SettingsPanel>
             <SettingsPanel value="extensions">
               <SettingsExtensions

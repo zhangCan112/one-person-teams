@@ -329,3 +329,23 @@ describe("New navigation settings", () => {
     expect(newNavigationAvailable(undefined)).toBe(false)
   })
 })
+
+describe("model pricing settings", () => {
+  test("reads as undefined until configured and round-trips valid entries while dropping invalid fields", () => {
+    expect(decode({}).modelPricing).toBeUndefined()
+
+    const settings = decode({
+      modelPricing: {
+        "zhipuai-coding-plan/glm-5.4": { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
+        "partial/model": { input: 1, output: -5, cacheRead: "bad" },
+        "corrupt/entry": "not-an-object",
+      },
+    })
+
+    expect(settings.modelPricing).toEqual({
+      "zhipuai-coding-plan/glm-5.4": { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
+      "partial/model": { input: 1 },
+    })
+    expect(decode(encode(settings)).modelPricing).toEqual(settings.modelPricing)
+  })
+})

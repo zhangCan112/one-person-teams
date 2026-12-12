@@ -1,0 +1,271 @@
+.settings-pricing {
+  gap: 12px;
+}
+
+.settings-pricing-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.settings-pricing-filter {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--v2-background-bg-layer-02);
+  box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted);
+}
+
+.settings-pricing-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--v2-text-text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: var(--line-height-compact);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.settings-pricing-filter-btn:hover {
+  color: var(--v2-text-text-base);
+}
+
+.settings-pricing-filter-btn[data-active="true"] {
+  background: var(--v2-background-bg-base);
+  color: var(--v2-text-text-base);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--v2-text-text-base) 8%, transparent);
+}
+
+.settings-pricing-unit {
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+}
+
+.settings-pricing .settings-section {
+  gap: 10px;
+}
+
+.settings-pricing .settings-section[data-expanded] {
+  padding-bottom: 10px;
+}
+
+.settings-pricing [data-component="provider-icon"] {
+  color: var(--v2-icon-icon-base);
+}
+
+.settings-pricing-list {
+  border-radius: 8px;
+  background-color: var(--v2-background-bg-layer-01);
+  padding-inline: 16px;
+  box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted);
+}
+
+.settings-pricing-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-block: 14px;
+  border-bottom: 0.5px solid var(--v2-border-border-base);
+}
+
+.settings-pricing-row:last-child {
+  border-bottom: none;
+}
+
+.settings-pricing-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.settings-pricing-row-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.settings-pricing-model-name {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 530;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-base);
+  overflow-wrap: anywhere;
+}
+
+.settings-pricing-model-id {
+  min-width: 0;
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+  overflow-wrap: anywhere;
+}
+
+.settings-pricing-row-actions {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-pricing-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: var(--line-height-compact);
+  white-space: nowrap;
+}
+
+.settings-pricing-badge[data-status="official"] {
+  background: var(--v2-background-bg-layer-02);
+  color: var(--v2-text-text-muted);
+}
+
+.settings-pricing-badge[data-status="reference"] {
+  background: color-mix(in oklab, var(--v2-state-fg-info) 14%, transparent);
+  color: var(--v2-state-fg-info);
+}
+
+.settings-pricing-badge[data-status="superseded"] {
+  background: color-mix(in oklab, var(--v2-state-fg-warning) 16%, transparent);
+  color: var(--v2-state-fg-warning);
+}
+
+.settings-pricing-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@container settings-panel (max-width: 520px) {
+  .settings-pricing-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.settings-pricing-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.settings-pricing-field-label {
+  font-size: 11px;
+  font-weight: 440;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-pricing-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  background: var(--v2-background-bg-base);
+  box-shadow: inset 0 0 0 0.5px var(--v2-border-border-base);
+  transition:
+    box-shadow 120ms ease,
+    background-color 120ms ease;
+}
+
+.settings-pricing-input-wrap:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--v2-border-border-focus);
+}
+
+.settings-pricing-input-wrap[data-readonly="true"] {
+  background: color-mix(in oklab, var(--v2-background-bg-layer-02) 70%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted);
+}
+
+.settings-pricing-input-wrap[data-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--v2-state-fg-danger);
+}
+
+.settings-pricing-currency {
+  flex: none;
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+  user-select: none;
+}
+
+.settings-pricing-input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-text-text-base);
+  font-family: var(--font-family-mono);
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.settings-pricing-input::placeholder {
+  color: var(--v2-text-text-faint);
+}
+
+.settings-pricing-input:read-only {
+  color: var(--v2-text-text-muted);
+  cursor: default;
+}
+
+.settings-pricing-superseded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--v2-state-fg-warning) 10%, transparent);
+  color: var(--v2-text-text-muted);
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+}
+
+.settings-pricing-other-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-pricing-other-desc {
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-muted);
+}

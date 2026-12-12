@@ -16,6 +16,7 @@ import type {
   Token,
   TokenValue,
 } from "./core.js"
+import type { Pricing } from "./pricing.js"
 import type {
   Appearance,
   Attention,
@@ -289,6 +290,16 @@ export interface Context extends BaseContext {
    * ```
    */
   readonly workspaces: Workspaces
+  /**
+   * Read-only view of the user's configured model reference prices (Settings › Model pricing).
+   * Excludes models that already have an official price in the server's catalog.
+   *
+   * @example
+   * ```ts
+   * const rate = ctx.pricing.get({ providerID: "zhipuai-coding-plan", modelID: "glm-5.4" })
+   * ```
+   */
+  readonly pricing: Pricing
 }
 
 type Handle<S> =

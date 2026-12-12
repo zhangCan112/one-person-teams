@@ -13,10 +13,12 @@ import {
   type IconName,
   type IpcClient,
   type Live,
+  type ModelPrice,
   type MountedSession,
   type Panel,
   type PanelProps,
   type PanelTab,
+  type Pricing,
   type SessionScreen,
   type SlotMap,
 } from "./index.js"
@@ -74,6 +76,11 @@ export const setup: Plugin.Setup<typeof Consumer> = (ctx) => {
   ctx.stores.view.update(() => ({ open: true }))
   // @ts-expect-error replacement values match the schema
   ctx.stores.view.set({ open: "wrong" })
+  // Pricing is read-only on the window context.
+  equal<typeof ctx.pricing, Pricing>(true)
+  equal<ReturnType<typeof ctx.pricing.get>, ModelPrice | undefined>(true)
+  // @ts-expect-error pricing is read-only and has no mutator
+  ctx.pricing.set({ providerID: "p", modelID: "m" }, { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 })
 }
 
 equal<ReturnType<Plugin.Setup<typeof Consumer>>, Cleanup | void>(true)

@@ -14,6 +14,7 @@ import {
   WORKSPACE_HUES,
   buildTopology,
   computeFitTransform,
+  computeZoomTransform,
   directoryLabel,
   discoverMentionedChildIDs,
   filterTopology,
@@ -48,10 +49,6 @@ const MIN_ZOOM = 0.35
 const MAX_ZOOM = 1.8
 const MAX_ANCESTOR_HOPS = 32
 const MAX_TREE_SYNC_NODES = 200
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
-}
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -133,6 +130,10 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
       if (force || serverData.project.list().length === 0) {
         await serverData.project.sync().catch(() => undefined)
         if (isAborted(signal)) return
+      }
+      const loc = props.session.directory ? { directory: props.session.directory } : undefined
+      if (serverData.location.model.list(loc) === undefined) {
+        void serverData.location.model.sync(loc).catch(() => undefined)
       }
 
       const lookup = (id: string): SessionInfo | undefined =>
@@ -220,12 +221,14 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     if (!id) return null
     void clockTick()
     const serverData = data()
+    const scope = { server: serverID(), directory: props.session.directory }
     return buildTopology({
       currentSessionID: id,
       sessions: serverData.session.list(),
       statusOf: (sid) => serverData.session.status(sid),
       messagesOf: (sid) => serverData.session.message.list(sid),
       projectCanonicalOf: (projectID) => serverData.project.get(projectID)?.canonical,
+      priceOf: (model) => ctx.pricing.get(model, scope),
       untitledLabel: ctx.t("node.untitled"),
     })
   })
@@ -390,25 +393,28 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
   }
 
   const zoomAt = (factor: number, clientX?: number, clientY?: number) => {
-    const prev = zoom()
-    const next = clamp(prev * factor, MIN_ZOOM, MAX_ZOOM)
-    if (next === prev) return
-
-    const size = canvasSize()
-    let anchorX = size.width / 2
-    let anchorY = size.height / 2
+    const lay = layout()
+    if (!lay) return
+    let anchor: { readonly x: number; readonly y: number } | undefined
     if (canvasEl && clientX !== undefined && clientY !== undefined) {
       const rect = canvasEl.getBoundingClientRect()
-      anchorX = clientX - rect.left
-      anchorY = clientY - rect.top
+      anchor = { x: clientX - rect.left, y: clientY - rect.top }
     }
     const currentPan = pan()
-    const ratio = next / prev
-    setPan({
-      x: anchorX - (anchorX - currentPan.x) * ratio,
-      y: anchorY - (anchorY - currentPan.y) * ratio,
+    const next = computeZoomTransform({
+      layout: lay,
+      viewport: canvasSize(),
+      current: { x: currentPan.x, y: currentPan.y, zoom: zoom() },
+      align: align(),
+      factor,
+      anchor,
+      minZoom: MIN_ZOOM,
+      maxZoom: MAX_ZOOM,
+      pad: 28,
     })
-    setZoom(next)
+    if (next.zoom === zoom() && next.x === currentPan.x && next.y === currentPan.y) return
+    setPan({ x: next.x, y: next.y })
+    setZoom(next.zoom)
   }
 
   const handleCanvasPointerDown = (event: PointerEvent) => {
@@ -591,10 +597,13 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
   const shareRatio = (share: TokenShare | undefined): string | undefined =>
     share ? `${formatTokenCount(share.numerator)} / ${formatTokenCount(share.denominator)}` : undefined
 
-  /** A node's displayed cost: USD when metered, plan label on a subscription, nothing when unknown. */
-  const nodeCostLabel = (node: TopologyNode): string | undefined => {
-    if (node.billing === "metered") return formatCost(node.cost)
-    if (node.billing === "plan") return ctx.t("cost.plan")
+  /** Whether a node has any cost information to show (`actual`, `reference`, or `plan`). */
+  const hasNodeCost = (node: TopologyNode): boolean => node.billing !== "none"
+
+  /** Short tag accompanying a dollar amount (`Actual` / `Ref`), undefined for `plan` / `none`. */
+  const billingTagLabel = (node: TopologyNode): string | undefined => {
+    if (node.billing === "actual") return ctx.t("cost.actual")
+    if (node.billing === "reference") return ctx.t("cost.reference")
     return undefined
   }
 
@@ -687,9 +696,19 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                     {ctx.t("unit.tokens", { value: formatTokenCount(graph().stats.totalTokens) })}
                   </span>
                 </Show>
-                <Show when={graph().stats.totalCost > 0}>
-                  <span class="at-stat" data-mono="true">
-                    {formatCost(graph().stats.totalCost)}
+                <Show when={graph().stats.actualCost > 0}>
+                  <span class="at-stat" data-mono="true" data-billing="actual">
+                    {ctx.t("toolbar.cost.actual", { amount: formatCost(graph().stats.actualCost) })}
+                  </span>
+                </Show>
+                <Show when={graph().stats.referenceCost > 0}>
+                  <span
+                    class="at-stat"
+                    data-mono="true"
+                    data-billing="reference"
+                    title={ctx.t("cost.reference.tip")}
+                  >
+                    {ctx.t("toolbar.cost.reference", { amount: formatCost(graph().stats.referenceCost) })}
                   </span>
                 </Show>
                 <Show when={syncing()}>
@@ -1012,7 +1031,7 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                       {(item: PositionedNode) => {
                         const node = () => item.node
                         const nodeShare = () => shares().get(node().id)
-                        const nodeCost = () => nodeCostLabel(node())
+                        const showNodeCost = () => hasNodeCost(node())
                         const isSelected = () => {
                           const sel = selection()
                           return sel?.kind === "node" && sel.id === node().id
@@ -1092,29 +1111,27 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                             </div>
 
                             <div class="at-node-lower">
-                              <Show when={modelLabel(node()) || node().workspace.kind !== "main"}>
-                                <div class="at-node-meta-line">
-                                  <Show when={modelLabel(node())} fallback={<span />}>
-                                    {(label) => (
-                                      <div class="at-node-model" title={label()}>
-                                        <ctx.ui.Icon name="models" size="small" />
-                                        <span class="at-node-model-name">{label()}</span>
-                                      </div>
-                                    )}
-                                  </Show>
-                                  <Show when={node().workspace.kind !== "main"}>
-                                    <span
-                                      class={`at-ws-chip${hueClass(node().workspace.tone)}`}
-                                      title={workspaceTitle(node().workspace.kind, node().workspace.directory)}
-                                    >
-                                      <ctx.ui.Icon name={workspaceIcon(node().workspace.kind)} size="small" />
-                                      <span>{node().workspace.label}</span>
-                                    </span>
-                                  </Show>
+                              <Show when={modelLabel(node())}>
+                                {(label) => (
+                                  <div class="at-node-model" title={label()}>
+                                    <ctx.ui.Icon name="models" size="small" />
+                                    <span class="at-node-model-name">{label()}</span>
+                                  </div>
+                                )}
+                              </Show>
+                              <Show when={node().workspace.kind !== "main"}>
+                                <div class="at-node-workspace">
+                                  <span
+                                    class={`at-ws-chip${hueClass(node().workspace.tone)}`}
+                                    title={workspaceTitle(node().workspace.kind, node().workspace.directory)}
+                                  >
+                                    <ctx.ui.Icon name={workspaceIcon(node().workspace.kind)} size="small" />
+                                    <span>{node().workspace.label}</span>
+                                  </span>
                                 </div>
                               </Show>
 
-                              <Show when={node().totalTokens > 0 || nodeShare() || nodeCost()}>
+                              <Show when={node().totalTokens > 0 || nodeShare() || showNodeCost()}>
                                 <div class="at-node-usage">
                                   <Show when={node().totalTokens > 0 || nodeShare()} fallback={<span />}>
                                     <span class="at-node-tokens" title={shareRatio(nodeShare())}>
@@ -1133,12 +1150,30 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                                       </Show>
                                     </span>
                                   </Show>
-                                  <Show when={nodeCost()}>
-                                    {(cost) => (
-                                      <span class="at-node-cost" data-billing={node().billing}>
-                                        {cost()}
-                                      </span>
-                                    )}
+                                  <Show when={showNodeCost()}>
+                                    <span
+                                      class="at-node-cost"
+                                      data-billing={node().billing}
+                                      title={node().billing === "reference" ? ctx.t("cost.reference.tip") : undefined}
+                                    >
+                                      <Show
+                                        when={node().billing === "plan"}
+                                        fallback={
+                                          <>
+                                            <span class="at-node-cost-amount">{formatCost(node().cost)}</span>
+                                            <Show when={billingTagLabel(node())}>
+                                              {(tag) => (
+                                                <span class="at-cost-tag" data-billing={node().billing}>
+                                                  {tag()}
+                                                </span>
+                                              )}
+                                            </Show>
+                                          </>
+                                        }
+                                      >
+                                        {ctx.t("cost.plan")}
+                                      </Show>
+                                    </span>
                                   </Show>
                                 </div>
                               </Show>
@@ -1290,13 +1325,30 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                               <dt>{ctx.t("inspector.meta.created")}</dt>
                               <dd class="at-kv-mono">{formatClock(node().created, ctx.locale.locale())}</dd>
 
-                              <Show when={nodeCostLabel(node())}>
-                                {(costText) => (
-                                  <>
-                                    <dt>{ctx.t("inspector.meta.cost")}</dt>
-                                    <dd class={node().billing === "metered" ? "at-kv-mono" : undefined}>{costText()}</dd>
-                                  </>
-                                )}
+                              <Show when={hasNodeCost(node())}>
+                                <dt>{ctx.t("inspector.meta.cost")}</dt>
+                                <dd
+                                  class={node().billing === "plan" ? undefined : "at-kv-cost"}
+                                  title={node().billing === "reference" ? ctx.t("cost.reference.tip") : undefined}
+                                >
+                                  <Show
+                                    when={node().billing === "plan"}
+                                    fallback={
+                                      <>
+                                        <span class="at-kv-mono">{formatCost(node().cost)}</span>
+                                        <Show when={billingTagLabel(node())}>
+                                          {(tag) => (
+                                            <span class="at-cost-tag" data-billing={node().billing}>
+                                              {tag()}
+                                            </span>
+                                          )}
+                                        </Show>
+                                      </>
+                                    }
+                                  >
+                                    {ctx.t("cost.plan")}
+                                  </Show>
+                                </dd>
                               </Show>
 
                               <Show when={formatTokens(node().tokens) !== "—"}>

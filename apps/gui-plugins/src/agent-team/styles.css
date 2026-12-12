@@ -175,6 +175,11 @@
   font-size: 11px;
 }
 
+.at-stat[data-billing="reference"] {
+  background: color-mix(in srgb, var(--text-interactive-base) 10%, var(--background-weak));
+  color: var(--text-base);
+}
+
 .at-segmented {
   display: inline-flex;
   align-items: center;
@@ -586,6 +591,9 @@
 }
 
 .at-node-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex: none;
   white-space: nowrap;
   font-size: 11px;
@@ -593,9 +601,45 @@
   color: var(--text-weak);
 }
 
-.at-node-cost[data-billing="metered"] {
+.at-node-cost-amount {
   font-family: var(--font-family-mono);
+}
+
+.at-node-cost[data-billing="actual"] .at-node-cost-amount {
   color: var(--text-base);
+}
+
+.at-node-cost[data-billing="reference"] .at-node-cost-amount {
+  color: var(--text-base);
+}
+
+.at-cost-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-family: var(--font-family-sans);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.at-cost-tag[data-billing="actual"] {
+  background: var(--background-weak);
+  color: var(--text-weak);
+}
+
+.at-cost-tag[data-billing="reference"] {
+  background: var(--at-running-bg);
+  color: var(--at-running);
+}
+
+.at-kv-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .at-node-foot {
@@ -608,17 +652,7 @@
   color: var(--text-weak);
 }
 
-/* The model on the left and, when the session runs elsewhere, its workspace on the right. */
-.at-node-meta-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  min-height: 18px;
-}
-
-/* The model and its thinking effort. */
+/* The model and its thinking effort, on its own row so it never competes with the workspace chip. */
 .at-node-model {
   display: flex;
   align-items: center;
@@ -637,12 +671,20 @@
   white-space: nowrap;
 }
 
+/* Dedicated row for non-main workspaces so the workspace name uses the full card width without premature truncation. */
+.at-node-workspace {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
 /* The workspace chip on a card outside the root's directory. A subfolder takes no hue, so it never looks isolated. */
 .at-ws-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 128px;
+  max-width: 100%;
+  min-width: 0;
   height: 18px;
   padding: 0 6px;
   border-radius: 5px;

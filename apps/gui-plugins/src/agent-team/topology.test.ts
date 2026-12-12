@@ -3,6 +3,7 @@ import type { SessionInfo, SessionMessageInfo } from "@opencode/client/promise"
 import {
   buildTopology,
   computeFitTransform,
+  computeZoomTransform,
   directoryLabel,
   discoverMentionedChildIDs,
   extractParentCommunications,
@@ -203,7 +204,8 @@ describe("agent-team topology", () => {
     expect(graph.stats.total).toBe(4)
     expect(graph.stats.running).toBe(1)
     expect(graph.stats.maxDepth).toBe(2)
-    expect(graph.stats.totalCost).toBeCloseTo(0.11, 5)
+    expect(graph.stats.actualCost).toBeCloseTo(0.11, 5)
+    expect(graph.stats.referenceCost).toBe(0)
     expect(graph.stats.totalTokens).toBe(600)
 
     const nodeGrand = graph.nodes.get("ses_grand")!
@@ -646,34 +648,126 @@ describe("agent-team topology", () => {
     expect(tokenShares(detached, "nested").get("ses_child")).toBeUndefined()
   })
 
-  test("derives metered, plan, and unknown billing kinds from cost and token usage", () => {
-    expect(resolveBilling(0.067, 7_968_505)).toBe("metered")
-    expect(resolveBilling(0.0001, 0)).toBe("metered")
-    expect(resolveBilling(0, 6_232_897)).toBe("plan")
-    expect(resolveBilling(0, 0)).toBe("unknown")
-    expect(resolveBilling(Number.NaN, 100)).toBe("plan")
-    expect(resolveBilling(-1, 0)).toBe("unknown")
-
+  test("derives actual, reference, plan, and none billing kinds and separates actual/reference totals", () => {
+    const tokens = { input: 1_000_000, output: 200_000, reasoning: 300_000, cache: { read: 500_000, write: 100_000 } }
     const zero = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
+    const refPrice = { input: 1, output: 4, cacheRead: 0.2, cacheWrite: 0.5 }
+    // 1M * $1 + (0.2M + 0.3M) * $4 + 0.5M * $0.2 + 0.1M * $0.5 = 1 + 2 + 0.1 + 0.05 = 3.15
+    expect(resolveBilling(0.067, tokens, refPrice)).toEqual({ kind: "actual", amount: 0.067 })
+    expect(resolveBilling(0.0001, zero, refPrice)).toEqual({ kind: "actual", amount: 0.0001 })
+    const refResult = resolveBilling(0, tokens, refPrice)
+    expect(refResult.kind).toBe("reference")
+    expect(refResult.amount).toBeCloseTo(3.15, 6)
+    expect(resolveBilling(0, tokens, undefined)).toEqual({ kind: "plan", amount: 0 })
+    expect(resolveBilling(0, zero, refPrice)).toEqual({ kind: "none", amount: 0 })
+    expect(resolveBilling(Number.NaN, tokens, undefined)).toEqual({ kind: "plan", amount: 0 })
+    expect(resolveBilling(-1, zero, undefined)).toEqual({ kind: "none", amount: 0 })
+
     const graph = buildTopology({
       currentSessionID: "ses_root",
       sessions: [
-        makeSession("ses_root", { created: 1_000, cost: 0.067 }),
-        makeSession("ses_plan", { parentID: "ses_root", created: 2_000, cost: 0 }),
-        makeSession("ses_empty", { parentID: "ses_root", created: 3_000, cost: 0, tokens: zero }),
-        makeSession("ses_metered", { parentID: "ses_root", created: 4_000, cost: 0.133 }),
+        makeSession("ses_root", {
+          created: 1_000,
+          cost: 0.067,
+          model: { providerID: "anthropic", id: "claude-sonnet-4" },
+          tokens,
+        }),
+        makeSession("ses_ref", {
+          parentID: "ses_root",
+          created: 1_500,
+          cost: 0,
+          model: { providerID: "zhipuai-coding-plan", id: "glm-5.4" },
+          tokens,
+        }),
+        makeSession("ses_plan", {
+          parentID: "ses_root",
+          created: 2_000,
+          cost: 0,
+          model: { providerID: "opencode-go", id: "free-plan" },
+          tokens,
+        }),
+        makeSession("ses_empty", {
+          parentID: "ses_root",
+          created: 3_000,
+          cost: 0,
+          model: { providerID: "zhipuai-coding-plan", id: "glm-5.4" },
+          tokens: zero,
+        }),
+        makeSession("ses_metered", {
+          parentID: "ses_root",
+          created: 4_000,
+          cost: 0.133,
+          model: { providerID: "zhipuai-coding-plan", id: "glm-5.4" },
+          tokens,
+        }),
+      ],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      priceOf: (model) =>
+        model.providerID === "zhipuai-coding-plan" && model.modelID === "glm-5.4" ? refPrice : undefined,
+      untitledLabel: "Untitled",
+    })
+
+    expect(graph.nodes.get("ses_root")?.billing).toBe("actual")
+    expect(graph.nodes.get("ses_ref")?.billing).toBe("reference")
+    expect(graph.nodes.get("ses_ref")?.cost).toBeCloseTo(3.15, 6)
+    expect(graph.nodes.get("ses_plan")?.billing).toBe("plan")
+    expect(graph.nodes.get("ses_empty")?.billing).toBe("none")
+    // Official cost > 0 wins over a configured reference price, never double-counted.
+    expect(graph.nodes.get("ses_metered")?.billing).toBe("actual")
+    expect(graph.nodes.get("ses_metered")?.cost).toBeCloseTo(0.133, 6)
+    expect(graph.stats.actualCost).toBeCloseTo(0.2, 5)
+    expect(graph.stats.referenceCost).toBeCloseTo(3.15, 5)
+  })
+
+  test("computeZoomTransform keeps a top-left tree on screen across repeated toolbar zoom-in clicks", () => {
+    const graph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [
+        makeSession("ses_root", { created: 1_000 }),
+        makeSession("ses_child", { parentID: "ses_root", created: 2_000 }),
       ],
       statusOf: () => "idle",
       messagesOf: () => [],
       untitledLabel: "Untitled",
     })
+    const layout = layoutTopology(graph, "lr")
+    const viewport = { width: 1200, height: 700 }
+    let view = computeFitTransform(layout, viewport, "top-left", { minZoom: 0.35, maxZoom: 1, pad: 28 })
 
-    expect(graph.nodes.get("ses_root")?.billing).toBe("metered")
-    expect(graph.nodes.get("ses_plan")?.billing).toBe("plan")
-    expect(graph.nodes.get("ses_empty")?.billing).toBe("unknown")
-    expect(graph.nodes.get("ses_metered")?.billing).toBe("metered")
-    // Toolbar total keeps summing metered costs only.
-    expect(graph.stats.totalCost).toBeCloseTo(0.2, 5)
+    // Repeated toolbar zoom-in clicks without a pointer anchor must keep the tree anchored at top-left, never sliding it off-screen.
+    for (let step = 0; step < 4; step++) {
+      view = computeZoomTransform({
+        layout,
+        viewport,
+        current: view,
+        align: "top-left",
+        factor: 1.2,
+      })
+      const minX = Math.min(...layout.nodes.map((n) => view.x + n.x * view.zoom))
+      const minY = Math.min(...layout.nodes.map((n) => view.y + n.y * view.zoom))
+      const maxX = Math.max(...layout.nodes.map((n) => view.x + (n.x + n.width) * view.zoom))
+      const maxY = Math.max(...layout.nodes.map((n) => view.y + (n.y + n.height) * view.zoom))
+      expect(minX).toBeGreaterThanOrEqual(27.5)
+      expect(minY).toBeGreaterThanOrEqual(27.5)
+      expect(maxX).toBeGreaterThan(0)
+      expect(maxY).toBeGreaterThan(0)
+    }
+
+    // Wheel zoom with an explicit pointer anchor keeps the anchored point fixed on screen.
+    const anchor = { x: 400, y: 180 }
+    const stageX = (anchor.x - view.x) / view.zoom
+    const stageY = (anchor.y - view.y) / view.zoom
+    const wheeled = computeZoomTransform({
+      layout,
+      viewport,
+      current: view,
+      align: "top-left",
+      factor: 1 / 1.2,
+      anchor,
+    })
+    expect(wheeled.x + stageX * wheeled.zoom).toBeCloseTo(anchor.x, 5)
+    expect(wheeled.y + stageY * wheeled.zoom).toBeCloseTo(anchor.y, 5)
   })
 
   test("formatClock keeps the fixed HH:mm:ss clock without a locale and formats with one when given", () => {
