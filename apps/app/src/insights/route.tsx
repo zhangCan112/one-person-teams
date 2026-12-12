@@ -176,7 +176,11 @@ export function InsightsScreen() {
               steps: language.plural("insights.kpi.steps", stepsCount(), { value: compact(stepsCount()) }),
             })}
           />
-          <Kpi label={language.t("insights.kpi.cost")} value={money(controller.stats.data()?.cost ?? 0)} />
+          <Kpi
+            label={language.t("insights.kpi.cost")}
+            value={money(view.costSummary().total)}
+            sub={costSub(controller)}
+          />
           <Kpi
             label={language.t("insights.kpi.interrupted")}
             value={String(view.interrupted())}
@@ -269,7 +273,13 @@ export function InsightsScreen() {
                 label={(m) => m.label}
                 bar={(m) => m.steps / maxOf(view.models(), (x) => x.steps)}
                 value={(m) => compact(m.steps)}
-                flag={(m) => (m.cost > 0 ? money(m.cost) : undefined)}
+                flag={(m) =>
+                  m.costKind === "reference"
+                    ? language.t("insights.cost.reference", { amount: money(m.cost) })
+                    : m.cost > 0
+                      ? money(m.cost)
+                      : undefined
+                }
                 empty={language.t("insights.state.empty")}
                 tones
                 toneOffset={2}
@@ -395,35 +405,49 @@ export function InsightsScreen() {
             <Show when={view.cards().length > 0} fallback={<div class="ins-empty">{language.t("insights.sessions.empty")}</div>}>
               <div class="ins-cards">
                 <For each={view.cards()}>
-                  {(s) => (
-                    <button type="button" class="ins-session" onClick={() => controller.openSession(s.id)} title={s.title ?? s.id}>
-                      <Show when={view.meterBySession()?.get(s.id)}>
-                        {(purposes) => (
-                          <MiniDonut
-                            slices={sessionSlices(purposes())}
-                            title={sessionRingTitle(purposes(), language)}
-                          />
-                        )}
-                      </Show>
-                      <span class="ins-session-body">
-                        <span class="ins-s-title">{s.title || s.id}</span>
-                        <span class="ins-s-meta">
-                          <Show when={s.time.archived !== undefined}>
-                            <span class="ins-chip">{language.t("insights.sessions.archived")}</span>
-                          </Show>
-                          <span class="ins-chip">{view.projectOf(s.projectID)}</span>
-                          <span class="ins-s-time">{stamp(s.time.updated)}</span>
+                  {(s) => {
+                    const resolvedCost = createMemo(() => view.sessionCostOf(s))
+
+                    return (
+                      <button type="button" class="ins-session" onClick={() => controller.openSession(s.id)} title={s.title ?? s.id}>
+                        <Show when={view.meterBySession()?.get(s.id)}>
+                          {(purposes) => (
+                            <MiniDonut
+                              slices={sessionSlices(purposes())}
+                              title={sessionRingTitle(purposes(), language)}
+                            />
+                          )}
+                        </Show>
+                        <span class="ins-session-body">
+                          <span class="ins-s-title">{s.title || s.id}</span>
+                          <span class="ins-s-meta">
+                            <Show when={s.time.archived !== undefined}>
+                              <span class="ins-chip">{language.t("insights.sessions.archived")}</span>
+                            </Show>
+                            <span class="ins-chip">{view.projectOf(s.projectID)}</span>
+                            <span class="ins-s-time">{stamp(s.time.updated)}</span>
+                          </span>
+                          <span class="ins-s-stats">
+                            <span title={language.t("insights.kpi.tokens")}>{compact(view.totalTokensOf(s.tokens))}</span>
+                            <span
+                              title={
+                                resolvedCost().kind === "reference"
+                                  ? language.t("insights.cost.reference.tip")
+                                  : language.t("insights.kpi.cost")
+                              }
+                            >
+                              {resolvedCost().kind === "reference"
+                                ? language.t("insights.cost.reference", { amount: money(resolvedCost().amount) })
+                                : money(resolvedCost().amount)}
+                            </span>
+                            <Show when={outcomeChip(s.outcome)} keyed>
+                              {(key) => <span class={`ins-chip ins-chip-${s.outcome}`}>{language.t(key)}</span>}
+                            </Show>
+                          </span>
                         </span>
-                        <span class="ins-s-stats">
-                          <span title={language.t("insights.kpi.tokens")}>{compact(view.totalTokensOf(s.tokens))}</span>
-                          <span title={language.t("insights.kpi.cost")}>{money(s.cost ?? 0)}</span>
-                          <Show when={outcomeChip(s.outcome)} keyed>
-                            {(key) => <span class={`ins-chip ins-chip-${s.outcome}`}>{language.t(key)}</span>}
-                          </Show>
-                        </span>
-                      </span>
-                    </button>
-                  )}
+                      </button>
+                    )
+                  }}
                 </For>
               </div>
             </Show>
@@ -468,6 +492,21 @@ function sessionsSub(controller: ReturnType<typeof createInsightsController>): s
   if (archived > 0) parts.push(controller.language.plural("insights.kpi.archived", archived))
 
   return parts.length > 0 ? parts.join(" · ") : undefined
+}
+
+function costSub(controller: ReturnType<typeof createInsightsController>): string | undefined {
+  const summary = controller.view.costSummary()
+
+  if (summary.reference <= 0) return undefined
+
+  if (summary.actual > 0) {
+    return controller.language.t("insights.kpi.cost.breakdown", {
+      actual: money(summary.actual),
+      reference: money(summary.reference),
+    })
+  }
+
+  return controller.language.t("insights.kpi.cost.referenceOnly")
 }
 
 /** 技能卡的说明行：插件起点落在所选范围内（数据只覆盖范围的后段）时标统计起点，

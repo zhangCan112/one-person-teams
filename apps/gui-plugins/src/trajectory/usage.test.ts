@@ -29,7 +29,57 @@ describe("stepUsage", () => {
       prompt: 61387,
       output: 626,
       cost: 0,
+      costKind: "plan",
     })
+  })
+
+  test("按每一步各自的模型计算实际或参考费用，推理词元按输出价计算", () => {
+    const glm = assistant({
+      id: "msg_glm",
+      type: "assistant",
+      model: { providerID: "zhipuai-coding-plan", id: "glm-5.4" },
+      time: { created: 1000, firstToken: 1500, streamed: 2500 },
+      content: [],
+      tokens: { input: 1_000_000, output: 200_000, reasoning: 300_000, cache: { read: 500_000, write: 0 } },
+      cost: 0,
+    })
+    const claude = assistant({
+      id: "msg_claude",
+      type: "assistant",
+      model: { providerID: "anthropic", id: "claude-sonnet-4" },
+      time: { created: 3000, firstToken: 3500, streamed: 4500 },
+      content: [],
+      tokens: { input: 10_000, output: 1_000, reasoning: 0, cache: { read: 0, write: 0 } },
+      cost: 0.045,
+    })
+    const unpriced = assistant({
+      id: "msg_plan",
+      type: "assistant",
+      model: { providerID: "opencode-go", id: "free" },
+      time: { created: 5000, firstToken: 5500, streamed: 6500 },
+      content: [],
+      tokens: { input: 1_000, output: 200, reasoning: 0, cache: { read: 0, write: 0 } },
+      cost: 0,
+    })
+
+    const priceOf = (ref: { providerID: string; modelID: string }) =>
+      ref.providerID === "zhipuai-coding-plan" && ref.modelID === "glm-5.4"
+        ? { input: 1, output: 4, cacheRead: 0.2, cacheWrite: 0 }
+        : undefined
+
+    const rows = usageRows([glm, claude, unpriced], priceOf)
+    // GLM: 1M*$1 + (0.2M+0.3M)*$4 + 0.5M*$0.2 = 1 + 2 + 0.1 = 3.1
+    expect(rows[0]?.costKind).toBe("reference")
+    expect(rows[0]?.cost).toBeCloseTo(3.1, 6)
+    expect(rows[1]?.costKind).toBe("actual")
+    expect(rows[1]?.cost).toBeCloseTo(0.045, 6)
+    expect(rows[2]?.costKind).toBe("plan")
+    expect(rows[2]?.cost).toBe(0)
+
+    const summary = summarizeUsage(rows)
+    expect(summary.actualCost).toBeCloseTo(0.045, 6)
+    expect(summary.referenceCost).toBeCloseTo(3.1, 6)
+    expect(summary.hasReference).toBe(true)
   })
 
   test("出错或中断的消息没有首 token 和流结束时间：这四个数都没有，词元照给", () => {
@@ -64,6 +114,9 @@ describe("summarizeUsage", () => {
       cacheHit: 9000 / 10000,
       output: 400,
       cost: 0.75,
+      actualCost: 0.75,
+      referenceCost: 0,
+      hasReference: false,
     })
   })
 

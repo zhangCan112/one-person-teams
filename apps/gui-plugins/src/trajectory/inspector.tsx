@@ -6,12 +6,12 @@ import { Button } from "@opt-harness/ui/button"
 import { useI18n } from "@opt-harness/ui/context/i18n"
 import { Markdown } from "@opt-harness/session-ui/markdown"
 import { File } from "@opt-harness/session-ui/file"
-import { usePlugin, type MountedSession } from "@opencode/plugin/gui"
+import { usePlugin, type ModelPriceRef, type MountedSession } from "@opencode/plugin/gui"
 import type definition from "./index"
 import { createTrajectoryFormatter } from "./format"
 import { stepKind, type Row } from "./rows"
 import { toolDefinition, type PromptInfo } from "./prompt"
-import { MIN_GENERATION_MS, summarizeUsage, usageRows, type StepUsage } from "./usage"
+import { MIN_GENERATION_MS, stepUsage, summarizeUsage, usageRows, type PriceLookup, type StepUsage } from "./usage"
 import type { RowSection } from "./machine"
 
 type StepRow = Extract<Row, { kind: "step" }>
@@ -828,16 +828,29 @@ function OptionsContent(props: { prompt: PromptInfo | undefined; promptFailed: b
   )
 }
 
-/** 「本次请求」一组的清单：这条助手消息上报的词元。 */
-function RequestUsageContent(props: { tokens: Tokens | undefined }) {
+/** 「本次请求」一组的清单：这条助手消息上报的词元，以及有实际或参考价时的单步费用。 */
+function RequestUsageContent(props: { message: SessionMessageAssistant | undefined; priceOf: PriceLookup }) {
   const ctx = usePlugin<typeof definition>()
+  const i18n = useI18n()
+  const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
+  const step = createMemo(() => (props.message ? stepUsage(props.message, props.priceOf) : undefined))
+  const costText = createMemo(() => {
+    const value = step()
+    if (!value) return undefined
+    if (value.costKind === "actual") return fmt().cost(value.cost)
+    if (value.costKind === "reference") return ctx.t("usage.cost.reference", { amount: fmt().cost(value.cost) })
+    return undefined
+  })
   return (
-    <Show when={props.tokens} keyed fallback={<NoteText>{ctx.t("usage.notReported")}</NoteText>}>
+    <Show when={props.message?.tokens} keyed fallback={<NoteText>{ctx.t("usage.notReported")}</NoteText>}>
       {(tokens) => (
         <DetailList>
           <For each={tokenUsageRows(tokens, ctx.t)}>
             {(row) => <DetailRow label={row.label} value={row.value} indent={row.indent} />}
           </For>
+          <Show when={costText()} keyed>
+            {(text) => <DetailRow label={ctx.t("usage.cost")} value={text} />}
+          </Show>
         </DetailList>
       )}
     </Show>
@@ -847,14 +860,27 @@ function RequestUsageContent(props: { tokens: Tokens | undefined }) {
 /** 「会话累计」一组的清单：只算到这次请求为止的已加载步骤合计。 */
 function CumulativeUsageContent(props: { rows: readonly StepUsage[] }) {
   const ctx = usePlugin<typeof definition>()
+  const i18n = useI18n()
+  const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
   const summary = createMemo(() => (props.rows.length > 0 ? summarizeUsage(props.rows) : undefined))
   const prompt = createMemo(() => props.rows.reduce((sum, row) => sum + row.prompt, 0))
+  const costText = createMemo(() => {
+    const value = summary()
+    if (!value) return undefined
+    const total = value.actualCost + value.referenceCost
+    if (value.hasReference) return ctx.t("usage.cost.reference", { amount: fmt().cost(total) })
+    if (value.actualCost > 0) return fmt().cost(value.actualCost)
+    return undefined
+  })
   return (
     <Show when={summary()} keyed fallback={<NoteText>{ctx.t("usage.notReported")}</NoteText>}>
       {(value) => (
         <DetailList>
           <DetailRow label={ctx.t("usage.input")} value={ctx.t("unit.tokens", { value: prompt() })} />
           <DetailRow label={ctx.t("usage.output")} value={ctx.t("unit.tokens", { value: value.output })} />
+          <Show when={costText()} keyed>
+            {(text) => <DetailRow label={ctx.t("usage.cost")} value={text} />}
+          </Show>
         </DetailList>
       )}
     </Show>
@@ -869,25 +895,28 @@ function GroupHeading(props: { label: string }) {
 
 function UsageBody(props: { row: StepRow; message: SessionMessageInfo | undefined; session: () => MountedSession }) {
   const ctx = usePlugin<typeof definition>()
+  const priceOf: PriceLookup = (model: ModelPriceRef) =>
+    ctx.pricing.get(model, { server: props.session().server.id, directory: props.session().directory })
   const messages = createMemo(() => {
     const id = props.session().id
     return id ? props.session().server.data.session.message.list(id) : []
   })
+  const allRows = createMemo(() => usageRows(messages(), priceOf))
   // 累计到这一步为止（含它）：这一步就是那次请求，它的助手消息创建之前的每一步都算进来。
   const cumulative = createMemo(() => {
     const upto = props.row.created
-    return usageRows(messages()).filter((row) => row.created <= upto)
+    return allRows().filter((row) => row.created <= upto)
   })
   return (
     <div class="flex flex-col pb-3">
       <GroupHeading label={ctx.t("usage.thisRequest")} />
-      <RequestUsageContent tokens={tokensOf(props.message)} />
+      <RequestUsageContent message={assistantOf(props.message)} priceOf={priceOf} />
       <div class="pt-1">
         <GroupHeading label={ctx.t("usage.sessionCumulative")} />
         <CumulativeUsageContent rows={cumulative()} />
       </div>
       <div class="px-2 pt-1 pb-2">
-        <UsageTable rows={usageRows(messages())} />
+        <UsageTable rows={allRows()} />
       </div>
     </div>
   )
@@ -936,6 +965,7 @@ function RawOutputBody(props: { message: SessionMessageInfo | undefined }) {
 function RequestSummary(props: {
   row: StepRow
   message: SessionMessageInfo | undefined
+  session: () => MountedSession
   prompt: PromptInfo | undefined
   promptFailed: boolean
   onOpenTab: (id: TabID) => void
@@ -947,6 +977,8 @@ function RequestSummary(props: {
   const assistant = createMemo(() => assistantOf(props.message))
   const error = createMemo(() => assistant()?.error?.message)
   const retry = createMemo(() => assistant()?.retry)
+  const priceOf: PriceLookup = (model: ModelPriceRef) =>
+    ctx.pricing.get(model, { server: props.session().server.id, directory: props.session().directory })
   return (
     <div class="flex flex-col pb-3">
       <DetailList>
@@ -975,7 +1007,7 @@ function RequestSummary(props: {
           <OptionsContent prompt={props.prompt} promptFailed={props.promptFailed} />
         </Section>
         <Section label={ctx.t("tab.usage")} onOpen={() => props.onOpenTab("usage")}>
-          <RequestUsageContent tokens={tokensOf(props.message)} />
+          <RequestUsageContent message={assistant()} priceOf={priceOf} />
         </Section>
         <Section label={ctx.t("tab.timing")} onOpen={() => props.onOpenTab("timing")}>
           <AssistantTimingRows created={props.row.created} timing={timing()} />
@@ -1047,6 +1079,7 @@ function SummaryBody(props: {
   row: Row | undefined
   view: InspectorProps["view"]
   message: SessionMessageInfo | undefined
+  session: () => MountedSession
   prompt: PromptInfo | undefined
   promptFailed: boolean
   onOpenTab: (id: TabID) => void
@@ -1059,6 +1092,7 @@ function SummaryBody(props: {
           <RequestSummary
             row={row}
             message={props.message}
+            session={props.session}
             prompt={props.prompt}
             promptFailed={props.promptFailed}
             onOpenTab={props.onOpenTab}
@@ -1109,6 +1143,7 @@ function TabBody(props: {
           row={props.row}
           view={props.view}
           message={props.message}
+          session={props.session}
           prompt={props.prompt}
           promptFailed={props.promptFailed}
           onOpenTab={props.onOpenTab}
@@ -1325,6 +1360,21 @@ function UsageTable(props: { rows: readonly StepUsage[] }) {
   const i18n = useI18n()
   const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
   const total = createMemo(() => summarizeUsage(props.rows))
+  const showCost = createMemo(() =>
+    props.rows.some((row) => row.costKind === "actual" || row.costKind === "reference"),
+  )
+  const formatStepCost = (row: StepUsage): string => {
+    if (row.costKind === "actual") return fmt().cost(row.cost)
+    if (row.costKind === "reference") return ctx.t("usage.cost.reference", { amount: fmt().cost(row.cost) })
+    return "—"
+  }
+  const formatTotalCost = (): string => {
+    const value = total()
+    const sum = value.actualCost + value.referenceCost
+    if (value.hasReference) return ctx.t("usage.cost.reference", { amount: fmt().cost(sum) })
+    if (value.actualCost > 0) return fmt().cost(value.actualCost)
+    return "—"
+  }
   const cell = "whitespace-nowrap px-1 py-0.5 text-right tabular-nums"
 
   return (
@@ -1341,6 +1391,9 @@ function UsageTable(props: { rows: readonly StepUsage[] }) {
               <th class={`${cell} font-normal`}>{ctx.t("inspector.field.throughput")}</th>
               <th class={`${cell} font-normal`}>{ctx.t("inspector.field.cacheHit")}</th>
               <th class={`${cell} font-normal`}>{ctx.t("usage.column.output")}</th>
+              <Show when={showCost()}>
+                <th class={`${cell} font-normal`}>{ctx.t("usage.column.cost")}</th>
+              </Show>
             </tr>
           </thead>
           <tbody>
@@ -1351,6 +1404,9 @@ function UsageTable(props: { rows: readonly StepUsage[] }) {
               <td class={cell}>{fmt().perSecond(total().throughput)}</td>
               <td class={cell}>{fmt().rate(total().cacheHit)}</td>
               <td class={cell}>{fmt().tokensExact(total().output)}</td>
+              <Show when={showCost()}>
+                <td class={cell}>{formatTotalCost()}</td>
+              </Show>
             </tr>
             <For each={props.rows}>
               {(row) => (
@@ -1361,6 +1417,9 @@ function UsageTable(props: { rows: readonly StepUsage[] }) {
                   <td class={cell}>{fmt().perSecond(row.throughput)}</td>
                   <td class={cell}>{fmt().rate(row.cacheHit)}</td>
                   <td class={cell}>{fmt().tokensExact(row.output)}</td>
+                  <Show when={showCost()}>
+                    <td class={cell}>{formatStepCost(row)}</td>
+                  </Show>
                 </tr>
               )}
             </For>

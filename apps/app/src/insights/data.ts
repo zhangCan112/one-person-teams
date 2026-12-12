@@ -3,9 +3,52 @@
  * 聚合函数全是纯函数。数据全部来自官方公开接口，页面不写任何东西。
  */
 import type { OpenCodeClient, SessionInfo, SessionStatsInfo } from "@opencode/client/promise"
+import { resolveCost, type ModelPrice, type ModelPriceRef, type ResolvedCost } from "@opencode/plugin/gui"
 import { SkillTrail } from "opencode-skill-trail/rpc"
 import { TokenMeter } from "opencode-token-meter/rpc"
 import { dayKey } from "./format"
+
+/** Looks up active user-configured reference unit prices for a model. */
+export type PriceLookup = (model: ModelPriceRef) => ModelPrice | undefined
+
+/** Resolves one session's USD cost using official cost first, then configured reference pricing for its current model. */
+export function sessionResolvedCost(
+  session: Pick<SessionInfo, "cost" | "tokens" | "model">,
+  priceOf?: PriceLookup,
+): ResolvedCost {
+  const price = session.model
+    ? priceOf?.({ providerID: session.model.providerID, modelID: session.model.id })
+    : undefined
+
+  return resolveCost({ officialCost: session.cost, tokens: session.tokens, price })
+}
+
+export interface CostSummary {
+  /** Combined estimated USD total: `actual + reference`. */
+  readonly total: number
+  /** Official USD cost total reported by the stats API. */
+  readonly actual: number
+  /** Sum of reference USD costs for models whose official cost is zero (computed from per-model token counts). */
+  readonly reference: number
+}
+
+/**
+ * Total estimated cost for the Insights KPI card: official `stats.cost` plus reference costs for zero-cost models in
+ * `stats.models`. Because `resolveCost` returns `"actual"` whenever `m.cost > 0`, no model is ever counted twice.
+ */
+export function statsCostSummary(stats: SessionStatsInfo | undefined, priceOf?: PriceLookup): CostSummary {
+  const actual = typeof stats?.cost === "number" && Number.isFinite(stats.cost) && stats.cost > 0 ? stats.cost : 0
+  let reference = 0
+
+  for (const m of stats?.models ?? []) {
+    const price = m.model ? priceOf?.({ providerID: m.model.providerID, modelID: m.model.id }) : undefined
+    const resolved = resolveCost({ officialCost: m.cost, tokens: m.tokens, price })
+
+    if (resolved.kind === "reference") reference += resolved.amount
+  }
+
+  return { total: actual + reference, actual, reference }
+}
 
 /** 动态载荷防御视图：非对象一律空记录/缺值。 */
 function box(v: unknown): Record<string, unknown> | undefined {
@@ -123,7 +166,13 @@ export interface DayBucket {
  * `days` 个本地日。统计接口只给按天的步骤数，不给按天词元，所以按天用量
  * 在这里由会话列表推出来。
  */
-export function dailyBuckets(sessions: readonly SessionInfo[], from: number | undefined, days: number, now = Date.now()): DayBucket[] {
+export function dailyBuckets(
+  sessions: readonly SessionInfo[],
+  from: number | undefined,
+  days: number,
+  now = Date.now(),
+  priceOf?: PriceLookup,
+): DayBucket[] {
   const keys: string[] = []
   for (let i = days - 1; i >= 0; i--) keys.push(dayKey(now - i * 86_400_000))
   const map = new Map(keys.map((k) => [k, { key: k, tokens: 0, cost: 0 }]))
@@ -136,7 +185,7 @@ export function dailyBuckets(sessions: readonly SessionInfo[], from: number | un
     if (!b) continue
 
     b.tokens += totalTokens(s.tokens)
-    b.cost += s.cost ?? 0
+    b.cost += sessionResolvedCost(s, priceOf).amount
   }
 
   return keys.map((k) => map.get(k)!)
@@ -155,6 +204,7 @@ export function projectRows(
   sessions: readonly SessionInfo[],
   from: number | undefined,
   projects: readonly { id: string; name: string }[],
+  priceOf?: PriceLookup,
 ): ProjectRow[] {
   const names = new Map(projects.map((p) => [p.id, p.name]))
   const map = new Map<string, ProjectRow>()
@@ -172,7 +222,7 @@ export function projectRows(
 
     if (!s.parentID) row.sessions++
     row.tokens += totalTokens(s.tokens)
-    row.cost += s.cost ?? 0
+    row.cost += sessionResolvedCost(s, priceOf).amount
     map.set(s.projectID, row)
   }
 
@@ -440,18 +490,25 @@ export interface ModelRow {
   label: string
   steps: number
   cost: number
+  costKind: ResolvedCost["kind"]
 }
 
-/** 按模型的步骤数，最多的在前；同模型的不同变体各自一行。 */
-export function modelRows(stats: SessionStatsInfo | undefined): ModelRow[] {
+/** 按模型的步骤数，最多的在前；同模型的不同变体各自一行。费用按统计接口的分模型 Token 数精确折算。 */
+export function modelRows(stats: SessionStatsInfo | undefined, priceOf?: PriceLookup): ModelRow[] {
   const models = stats?.models ?? []
 
   return models
-    .map((m) => ({
-      label: [m.model?.providerID, m.model?.id].filter(Boolean).join("/") + (m.model?.variant ? ` · ${m.model.variant}` : ""),
-      steps: m.steps ?? 0,
-      cost: m.cost ?? 0,
-    }))
+    .map((m) => {
+      const price = m.model ? priceOf?.({ providerID: m.model.providerID, modelID: m.model.id }) : undefined
+      const resolved = resolveCost({ officialCost: m.cost, tokens: m.tokens, price })
+
+      return {
+        label: [m.model?.providerID, m.model?.id].filter(Boolean).join("/") + (m.model?.variant ? ` · ${m.model.variant}` : ""),
+        steps: m.steps ?? 0,
+        cost: resolved.amount,
+        costKind: resolved.kind,
+      }
+    })
     .filter((m) => m.label)
     .sort((a, b) => b.steps - a.steps)
 }

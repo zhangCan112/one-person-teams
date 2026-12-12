@@ -98,7 +98,10 @@ export default function TrajectoryTab(props: {
   const inspectorWidth = () => clampInspectorWidth(dragging() ?? props.inspector.value.width, containerWidth())
 
   // 会话消息是一个原地追加的数组：先存进 memo 再读，memo 一直是同一个引用，下游不会跟着变。
-  const base = createMemo(() => buildRows(loadedMessages(props.session)))
+  const base = createMemo(() => {
+    const scope = { server: props.session.server.id, directory: props.session.directory }
+    return buildRows(loadedMessages(props.session), (model) => ctx.pricing.get(model, scope))
+  })
 
   // 子会话：先把这个会话的子会话清单读进来（`session.sync` 的 `children`），再把配上的子会话的消息各读一页。
   // 读过之后子会话的事件照常跟进，正在跑的子会话也是实时的。读失败只记日志：表照常显示，只是没有子调用行。

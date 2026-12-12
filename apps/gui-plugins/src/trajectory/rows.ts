@@ -1,4 +1,5 @@
 import type { SessionMessageInfo } from "@opencode/client/promise"
+import { resolveCost, type ModelPrice, type ModelPriceRef } from "@opencode/plugin/gui"
 
 /**
  * 轨迹表的一行。表是平的，轮次靠 `turn` 行分组；`step` 和 `tool` 行各自带它要显示的数，
@@ -259,7 +260,10 @@ function contextSource(
  *   留着重试记录的消息还带它是第几次尝试。
  * - 表里有至少一个步骤时，最前面放一行 `system`（官方接口当前给的系统提示词和工具定义）。
  */
-export function buildRows(messages: readonly SessionMessageInfo[]): Row[] {
+export function buildRows(
+  messages: readonly SessionMessageInfo[],
+  priceOf?: (model: ModelPriceRef) => ModelPrice | undefined,
+): Row[] {
   const rows: Row[] = []
   let requests = 0
   let turn = 0
@@ -307,6 +311,10 @@ export function buildRows(messages: readonly SessionMessageInfo[]): Row[] {
           : undefined
       const replied = message.time.streamed !== undefined ? message.time.streamed - created : undefined
 
+      const price = message.model ? priceOf?.({ providerID: message.model.providerID, modelID: message.model.id }) : undefined
+      const resolved = resolveCost({ officialCost: message.cost, tokens: message.tokens, price })
+      const stepCost = resolved.kind === "actual" || resolved.kind === "reference" ? resolved.amount : message.cost
+
       stepInTurn++
       rows.push({
         kind: "step",
@@ -319,7 +327,7 @@ export function buildRows(messages: readonly SessionMessageInfo[]): Row[] {
         duration,
         replied,
         tokens: message.tokens ? totalTokens(message.tokens) : undefined,
-        cost: message.cost,
+        cost: stepCost,
         error: errorText(message.error),
         /** 没写文字只调了工具时为空，界面拿思考的文字当标题。 */
         text: preview(stepText(message.content)),

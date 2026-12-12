@@ -7,6 +7,7 @@ import { useI18n } from "@opt-harness/ui/context/i18n"
 import { lastAssistantWithUsage } from "@opencode/client/solid"
 import { usePlugin, type MountedSession } from "@opencode/plugin/gui"
 import { catalogModel, syncCatalog } from "./catalog"
+import { resolveSessionFamilyCost } from "./cost"
 
 export function SessionContextUsage(props: {
   session: MountedSession
@@ -70,13 +71,37 @@ export function SessionContextUsage(props: {
       .toLocaleLowerCase(i18n.locale()),
   )
 
-  // A root session's cost includes its subagent sessions, as in the TUI.
-  const spent = createMemo(() => (props.session.id ? props.session.server.data.session.cost(props.session.id) : 0))
+  // A root session's cost includes its subagent sessions, as in the TUI, falling back to configured reference pricing
+  // per member when official cost is zero.
+  const spent = createMemo(() => {
+    const id = props.session.id
 
-  const cost = createMemo(() => usd().format(spent()))
+    if (!id) return resolveSessionFamilyCost({ session: undefined, family: [], priceOf: () => undefined })
+    const data = props.session.server.data
+    const current = info()
+    const familyIDs = current?.parentID ? [id] : data.session.family(id)
+    const family = familyIDs.map((memberID) => data.session.get(memberID))
+    const fallbackModel = messages().findLast((item) => item.type === "assistant")?.model
+    const scope = { server: props.session.server.id, directory: props.session.directory }
+
+    return resolveSessionFamilyCost({
+      session: current,
+      family,
+      fallbackModel,
+      priceOf: (model) => ctx.pricing.get(model, scope),
+    })
+  })
+
+  const cost = createMemo(() => {
+    const formatted = usd().format(spent().total)
+
+    return spent().hasReference ? ctx.t("usage.cost.reference", { amount: formatted }) : formatted
+  })
 
   const showCost = createMemo(() => {
-    if (spent() > 0) return true
+    const value = spent()
+
+    if (value.total > 0 || value.hasReference || value.hasConfiguredModel) return true
     const ref = info()?.model ?? messages().findLast((item) => item.type === "assistant")?.model
 
     if (ref?.providerID === "opencode-go") return false

@@ -4,6 +4,7 @@ export default {
   "usage.tokens": "Token",
   "usage.usage": "使用量",
   "usage.cost": "成本",
+  "usage.cost.reference": "{{amount}} 參考",
   "usage.view": "檢視上下文用量",
   "rawMessages.title": "原始訊息",
   "export.session": "匯出工作階段",

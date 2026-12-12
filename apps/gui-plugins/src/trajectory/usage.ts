@@ -1,12 +1,17 @@
 import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client/promise"
+import { resolveCost, type ModelPrice, type ModelPriceRef, type ResolvedCost } from "@opencode/plugin/gui"
+
+/** Looks up active user-configured reference unit prices for a model. */
+export type PriceLookup = (model: ModelPriceRef) => ModelPrice | undefined
 
 /**
  * 一步的用量，全部从这条助手消息上算：
  * - 首 token 延迟：`firstToken - created`，发出请求到第一个字出来；
  * - 生成耗时：`streamed - firstToken`，模型往外吐字的时间；
  * - 吞吐量：生成的词元（输出加思考）除以生成耗时，每秒几个；
- * - 缓存命中率：提示词元里从缓存读来的占比，`cache.read / (input + cache.read + cache.write)`。
- * 出错或中断的消息没有 `firstToken`、`streamed`，这四个数就没有。
+ * - 缓存命中率：提示词元里从缓存读来的占比，`cache.read / (input + cache.read + cache.write)`；
+ * - 费用：按这一步自身的模型算（官方 > 0 用实际，否则配了参考价用参考，精确到每一步）。
+ * 出错或中断的消息没有 `firstToken`、`streamed`，前四个数就没有。
  */
 export type StepUsage = {
   readonly id: string
@@ -22,6 +27,7 @@ export type StepUsage = {
   /** 生成的词元：输出加思考。 */
   readonly output: number
   readonly cost: number | undefined
+  readonly costKind: ResolvedCost["kind"]
 }
 
 /**
@@ -30,13 +36,16 @@ export type StepUsage = {
  */
 export const MIN_GENERATION_MS = 50
 
-export function stepUsage(message: SessionMessageAssistant): StepUsage {
+export function stepUsage(message: SessionMessageAssistant, priceOf?: PriceLookup): StepUsage {
   const time = message.time
   const firstToken = time.firstToken !== undefined ? time.firstToken - time.created : undefined
   const generation = time.firstToken !== undefined && time.streamed !== undefined ? time.streamed - time.firstToken : undefined
   const tokens = message.tokens
   const prompt = tokens ? tokens.input + tokens.cache.read + tokens.cache.write : 0
   const output = tokens ? tokens.output + tokens.reasoning : 0
+  const price = message.model ? priceOf?.({ providerID: message.model.providerID, modelID: message.model.id }) : undefined
+  const resolved = resolveCost({ officialCost: message.cost, tokens, price })
+  const cost = resolved.kind === "actual" || resolved.kind === "reference" ? resolved.amount : message.cost
   return {
     id: message.id,
     created: time.created,
@@ -46,15 +55,16 @@ export function stepUsage(message: SessionMessageAssistant): StepUsage {
     cacheHit: tokens && prompt > 0 ? tokens.cache.read / prompt : undefined,
     prompt,
     output,
-    cost: message.cost,
+    cost,
+    costKind: resolved.kind,
   }
 }
 
 /** 每步用量表要列的步骤：带词元的助手消息，按时间先后。 */
-export function usageRows(messages: readonly SessionMessageInfo[]): StepUsage[] {
+export function usageRows(messages: readonly SessionMessageInfo[], priceOf?: PriceLookup): StepUsage[] {
   const rows: StepUsage[] = []
   for (const message of messages) {
-    if (message.type === "assistant" && message.tokens) rows.push(stepUsage(message))
+    if (message.type === "assistant" && message.tokens) rows.push(stepUsage(message, priceOf))
   }
   return rows.sort((a, b) => a.created - b.created)
 }
@@ -70,6 +80,9 @@ export function summarizeUsage(rows: readonly StepUsage[]) {
   let prompt = 0
   let cost = 0
   let costs = 0
+  let actualCost = 0
+  let referenceCost = 0
+  let hasReference = false
   for (const row of rows) {
     if (row.firstToken !== undefined) {
       firstToken += row.firstToken
@@ -83,6 +96,11 @@ export function summarizeUsage(rows: readonly StepUsage[]) {
       cost += row.cost
       costs++
     }
+    if (row.costKind === "actual") actualCost += row.cost ?? 0
+    else if (row.costKind === "reference") {
+      referenceCost += row.cost ?? 0
+      hasReference = true
+    }
     output += row.output
     read += row.cacheHit !== undefined ? row.cacheHit * row.prompt : 0
     prompt += row.cacheHit !== undefined ? row.prompt : 0
@@ -95,5 +113,8 @@ export function summarizeUsage(rows: readonly StepUsage[]) {
     cacheHit: prompt > 0 ? read / prompt : undefined,
     output,
     cost: costs > 0 ? cost : undefined,
+    actualCost,
+    referenceCost,
+    hasReference,
   }
 }

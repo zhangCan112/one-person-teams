@@ -40,6 +40,7 @@ export default {
   "usage.steps.other": "{{count}} 個帶詞元數的步驟",
   "usage.column.time": "時間",
   "usage.column.output": "輸出詞元",
+  "usage.column.cost": "費用",
   "usage.total": "合計",
   "toolbar.aria": "軌跡工具列",
   "toolbar.duration": "時長",
@@ -155,4 +156,6 @@ export default {
   "column.model": "模型",
   "column.tools": "工具",
   "usage.tokens": "Token",
+  "usage.cost": "費用",
+  "usage.cost.reference": "{{amount}} 參考",
 }

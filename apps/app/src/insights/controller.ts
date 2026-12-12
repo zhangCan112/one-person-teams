@@ -4,15 +4,17 @@
  */
 import { displayName } from "@opt-harness/ui/project-avatar"
 import { useQueries } from "@tanstack/solid-query"
-import { createMemo, startTransition } from "solid-js"
+import { createEffect, createMemo, startTransition } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Schema } from "effect"
-import type { SessionStatsInfo } from "@opencode/client/promise"
+import type { SessionInfo, SessionStatsInfo } from "@opencode/client/promise"
 import { useLanguage } from "@/runtime/i18n/language"
 import { Persistence } from "@/runtime/persistence/schema"
 import { persisted } from "@/runtime/persistence/storage"
 import { ServerConnection, serverLabel, useServers } from "@/runtime/server/registry"
 import { useGlobal } from "@/runtime/server/runtime"
+import { useSettings } from "@/settings/model"
+import { officialPriceSet, resolveActiveReferencePrice } from "@/settings/pricing/model"
 import { useTabs } from "@/shell/tabs/tabs"
 import {
   RANGES,
@@ -26,14 +28,16 @@ import {
   projectRows,
   rangeDays,
   rangeFrom,
+  sessionResolvedCost,
   skillUsage,
+  statsCostSummary,
   tokenSlices,
   toolRows,
   toolTotals,
   topLevel,
   totalTokens,
 } from "./data"
-import type { RangeKey, SkillTrailSummary, TokenMeterSummary } from "./data"
+import type { PriceLookup, RangeKey, SkillTrailSummary, TokenMeterSummary } from "./data"
 
 const prefsSchema = Persistence.struct({ range: Schema.Literals(["today", "7d", "30d", "all"]) })
 
@@ -41,6 +45,7 @@ export function createInsightsController() {
   const language = useLanguage()
   const global = useGlobal()
   const servers = useServers()
+  const settings = useSettings()
   const tabs = useTabs()
 
   const [prefs, setPrefs] = persisted("insights.prefs", prefsSchema, { range: "7d" })
@@ -80,6 +85,22 @@ export function createInsightsController() {
   }
 
   const selected = createMemo(() => connections().find((item) => item.key === serverKey()))
+
+  // Ensure the selected server's model catalog is loaded so models that now carry official pricing automatically
+  // disable any previously saved reference price.
+  createEffect(() => {
+    const data = selected()?.ctx.data
+
+    if (!data || data.location.model.list() !== undefined) return
+    void data.location
+      .syncInfo()
+      .then(() => data.location.model.sync(data.location.default()))
+      .catch(() => undefined)
+  })
+
+  const officialKeys = createMemo(() => officialPriceSet(selected()?.ctx.data.location.model.list()))
+  const priceOf: PriceLookup = (model) =>
+    resolveActiveReferencePrice(settings.modelPricing.raw(), officialKeys(), model)
 
   const from = () => rangeFrom(range())
 
@@ -196,14 +217,16 @@ export function createInsightsController() {
   const projectOf = (id: string) => projectNames().get(id) ?? id.slice(0, 12)
 
   const projectList = createMemo(() => [...projectNames()].map(([id, name]) => ({ id, name })))
-  const projects = createMemo(() => projectRows(sessions(), from(), projectList()))
+  const projects = createMemo(() => projectRows(sessions(), from(), projectList(), priceOf))
 
-  const days = createMemo(() => dailyBuckets(sessions(), from(), rangeDays(range())))
+  const days = createMemo(() => dailyBuckets(sessions(), from(), rangeDays(range()), undefined, priceOf))
 
   const tools = createMemo(() => toolRows(stats()))
   const totals = createMemo(() => toolTotals(stats()))
   const skill = createMemo(() => skillUsage(stats()))
-  const models = createMemo(() => modelRows(stats()))
+  const models = createMemo(() => modelRows(stats(), priceOf))
+  const costSummary = createMemo(() => statsCostSummary(stats(), priceOf))
+  const sessionCostOf = (s: SessionInfo) => sessionResolvedCost(s, priceOf)
   const slices = createMemo(() => tokenSlices(stats()))
   const heat = () => stats()?.activity ?? []
 
@@ -286,7 +309,7 @@ export function createInsightsController() {
         ? b.time.updated - a.time.updated
         : mode === "tokens"
           ? totalTokens(b.tokens) - totalTokens(a.tokens)
-          : (b.cost ?? 0) - (a.cost ?? 0),
+          : sessionCostOf(b).amount - sessionCostOf(a).amount,
     )
   })
 
@@ -316,6 +339,8 @@ export function createInsightsController() {
       slowTools,
       unusedSkills,
       models,
+      costSummary,
+      sessionCostOf,
       projects,
       slices,
       tokensTotal,

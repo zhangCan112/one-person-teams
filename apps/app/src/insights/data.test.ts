@@ -10,6 +10,8 @@ import {
   rangeFrom,
   sanitizePluginIds,
   sanitizeTrailSummary,
+  sessionResolvedCost,
+  statsCostSummary,
   tokenSlices,
   toolRows,
   toolTotals,
@@ -139,10 +141,59 @@ describe("项目与工具、模型排行", () => {
     expect(toolTotals(summary)).toEqual({ calls: 5, failed: 1 })
   })
 
-  test("模型行拼 provider/model，按步骤数排序", () => {
-    const stats = { models: [{ model: { providerID: "p", id: "b" }, steps: 2, cost: 0 }, { model: { providerID: "p", id: "a" }, steps: 9, cost: 1.5 }] } as Parameters<typeof modelRows>[0]
+  test("模型行拼 provider/model，按步骤数排序，并按分模型 Token 精确折算参考价", () => {
+    const stats = {
+      cost: 1.5,
+      models: [
+        {
+          model: { providerID: "zhipuai-coding-plan", id: "glm-5.4" },
+          steps: 2,
+          cost: 0,
+          tokens: { input: 1_000_000, output: 200_000, reasoning: 300_000, cache: { read: 500_000, write: 0 } },
+        },
+        {
+          model: { providerID: "anthropic", id: "claude-sonnet-4" },
+          steps: 9,
+          cost: 1.5,
+          tokens: { input: 100_000, output: 50_000, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+        {
+          model: { providerID: "opencode-go", id: "free" },
+          steps: 1,
+          cost: 0,
+          tokens: { input: 50_000, output: 10_000, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+      ],
+    } as Parameters<typeof modelRows>[0]
 
-    expect(modelRows(stats).map((m) => [m.label, m.steps])).toEqual([["p/a", 9], ["p/b", 2]])
+    const priceOf = (ref: { providerID: string; modelID: string }) =>
+      ref.providerID === "zhipuai-coding-plan" && ref.modelID === "glm-5.4"
+        ? { input: 1, output: 4, cacheRead: 0.2, cacheWrite: 0 }
+        : { input: 99, output: 99, cacheRead: 99, cacheWrite: 99 } // ignored for claude because official cost > 0
+
+    const rows = modelRows(stats, (ref) => (ref.providerID === "opencode-go" ? undefined : priceOf(ref)))
+    expect(rows.map((m) => [m.label, m.steps, m.costKind])).toEqual([
+      ["anthropic/claude-sonnet-4", 9, "actual"],
+      ["zhipuai-coding-plan/glm-5.4", 2, "reference"],
+      ["opencode-go/free", 1, "plan"],
+    ])
+    expect(rows[0]?.cost).toBeCloseTo(1.5, 6)
+    // 1M*$1 + (0.2M+0.3M)*$4 + 0.5M*$0.2 = 3.1
+    expect(rows[1]?.cost).toBeCloseTo(3.1, 6)
+    expect(rows[2]?.cost).toBe(0)
+
+    const summary = statsCostSummary(stats, (ref) => (ref.providerID === "opencode-go" ? undefined : priceOf(ref)))
+    expect(summary.actual).toBeCloseTo(1.5, 6)
+    expect(summary.reference).toBeCloseTo(3.1, 6)
+    expect(summary.total).toBeCloseTo(4.6, 6)
+
+    const refSession = session({
+      ...base,
+      cost: 0,
+      model: { providerID: "zhipuai-coding-plan", id: "glm-5.4" },
+      tokens: { input: 1_000_000, output: 200_000, reasoning: 300_000, cache: { read: 500_000, write: 0 } },
+    })
+    expect(sessionResolvedCost(refSession, priceOf)).toEqual({ kind: "reference", amount: 3.1 })
   })
 })
 

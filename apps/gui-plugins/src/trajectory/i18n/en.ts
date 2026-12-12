@@ -40,6 +40,7 @@ export default {
   "usage.steps.other": "{{count}} steps with token counts",
   "usage.column.time": "Time",
   "usage.column.output": "Output",
+  "usage.column.cost": "Cost",
   "usage.total": "Overall",
   "toolbar.aria": "Trajectory toolbar",
   "toolbar.duration": "Duration",
@@ -156,4 +157,6 @@ export default {
   "column.model": "Model",
   "column.tools": "Tools",
   "usage.tokens": "Tokens",
+  "usage.cost": "Cost",
+  "usage.cost.reference": "{{amount}} Ref",
 }
