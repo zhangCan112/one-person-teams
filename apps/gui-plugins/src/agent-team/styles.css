@@ -29,18 +29,16 @@
   line-height: var(--line-height-compact, 16px);
 }
 
-@media (prefers-color-scheme: dark) {
-  .at-root {
-    --at-running-bg: color-mix(in srgb, var(--text-interactive-base) 22%, transparent);
-    --at-success: var(--v2-green-400, var(--icon-success-active));
-    --at-success-bg: color-mix(in srgb, var(--at-success) 20%, transparent);
-    --at-error-bg: color-mix(in srgb, var(--icon-critical-base) 22%, transparent);
-    --at-warn: var(--v2-orange-400, var(--icon-warning-active));
-    --at-warn-bg: color-mix(in srgb, var(--at-warn) 22%, transparent);
-    --at-purple: var(--v2-purple-400, var(--text-interactive-base));
-    --at-purple-bg: color-mix(in srgb, var(--at-purple) 22%, transparent);
-    --at-card: color-mix(in srgb, var(--background-weak) 55%, var(--background-base));
-  }
+[data-color-scheme="dark"] .at-root {
+  --at-running-bg: color-mix(in srgb, var(--text-interactive-base) 22%, transparent);
+  --at-success: var(--v2-green-400, var(--icon-success-active));
+  --at-success-bg: color-mix(in srgb, var(--at-success) 20%, transparent);
+  --at-error-bg: color-mix(in srgb, var(--icon-critical-base) 22%, transparent);
+  --at-warn: var(--v2-orange-400, var(--icon-warning-active));
+  --at-warn-bg: color-mix(in srgb, var(--at-warn) 22%, transparent);
+  --at-purple: var(--v2-purple-400, var(--text-interactive-base));
+  --at-purple-bg: color-mix(in srgb, var(--at-purple) 22%, transparent);
+  --at-card: color-mix(in srgb, var(--background-weak) 55%, var(--background-base));
 }
 
 /* --- Workspaces --- */
@@ -49,7 +47,7 @@
  * One hue per directory outside the root's working tree, in order of first appearance (`WORKSPACE_HUES` in
  * topology.ts). Red and orange are left to the status language (failed, stopped), so a hue never reads as a state.
  * Each family takes the step that keeps 11px text legible on its own tint; dark schemes take the lighter step,
- * as the trajectory's labels do.
+ * as the app's color-scheme token does.
  */
 .at-hue-0 {
   --at-ws: var(--v2-purple-700);
@@ -71,32 +69,30 @@
   --at-ws: var(--v2-green-800);
 }
 
-@media (prefers-color-scheme: dark) {
-  .at-hue-0 {
-    --at-ws: var(--v2-purple-400);
-  }
+[data-color-scheme="dark"] .at-hue-0 {
+  --at-ws: var(--v2-purple-400);
+}
 
-  .at-hue-1 {
-    --at-ws: var(--v2-cyan-400);
-  }
+[data-color-scheme="dark"] .at-hue-1 {
+  --at-ws: var(--v2-cyan-400);
+}
 
-  .at-hue-2 {
-    --at-ws: var(--v2-pink-400);
-  }
+[data-color-scheme="dark"] .at-hue-2 {
+  --at-ws: var(--v2-pink-400);
+}
 
-  .at-hue-3 {
-    --at-ws: var(--v2-blue-400);
-  }
+[data-color-scheme="dark"] .at-hue-3 {
+  --at-ws: var(--v2-blue-400);
+}
 
-  .at-hue-4 {
-    --at-ws: var(--v2-green-400);
-  }
+[data-color-scheme="dark"] .at-hue-4 {
+  --at-ws: var(--v2-green-400);
 }
 
 /* A workspace in the toolbar's legend: the root's directory once, then one chip per other directory. */
 .at-ws-legend {
   min-width: 0;
-  max-width: 200px;
+  max-width: min(200px, 100%);
   color: var(--text-base);
 }
 
@@ -144,6 +140,7 @@
 
 .at-toolbar-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-width: 0;

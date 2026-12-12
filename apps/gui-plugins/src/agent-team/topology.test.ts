@@ -471,4 +471,61 @@ describe("agent-team topology", () => {
       { directory: "E:\\repo-wt\\b", label: "b", kind: "worktree", tone: 0, count: 1 },
     ])
   })
+
+  test("treats another projectID with the same canonical repository directory as a worktree, while keeping global and other repos as other", () => {
+    const at = (directory: string) => ({ directory }) as unknown as SessionInfo["location"]
+    const canonical = new Map<string, string>([
+      ["proj_new", "E:\\my-craft-demo"],
+      ["proj_old", "e:/my-craft-demo/"],
+      ["proj_other", "E:\\another-repo"],
+      ["global", "/"],
+    ])
+    const graph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [
+        makeSession("ses_root", { created: 1_000, projectID: "proj_new", location: at("E:\\my-craft-demo") }),
+        makeSession("ses_wt_old", {
+          parentID: "ses_root",
+          created: 2_000,
+          projectID: "proj_old",
+          location: at("C:\\Users\\user\\.local\\share\\opencode\\worktree\\a00b78\\focus-revamp-spec"),
+        }),
+        makeSession("ses_other", {
+          parentID: "ses_root",
+          created: 2_100,
+          projectID: "proj_other",
+          location: at("E:\\another-repo"),
+        }),
+        makeSession("ses_global", {
+          parentID: "ses_root",
+          created: 2_200,
+          projectID: "global",
+          location: at("D:\\scratch"),
+        }),
+      ],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      projectCanonicalOf: (id) => canonical.get(id),
+      untitledLabel: "Untitled",
+    })
+
+    expect(graph.nodes.get("ses_wt_old")!.workspace).toMatchObject({
+      kind: "worktree",
+      label: "focus-revamp-spec",
+      tone: 0,
+    })
+    expect(graph.nodes.get("ses_other")!.workspace).toMatchObject({ kind: "other", label: "another-repo", tone: 1 })
+    expect(graph.nodes.get("ses_global")!.workspace).toMatchObject({ kind: "other", label: "scratch", tone: 2 })
+    expect(graph.workspaces).toEqual([
+      {
+        directory: "C:\\Users\\user\\.local\\share\\opencode\\worktree\\a00b78\\focus-revamp-spec",
+        label: "focus-revamp-spec",
+        kind: "worktree",
+        tone: 0,
+        count: 1,
+      },
+      { directory: "E:\\another-repo", label: "another-repo", kind: "other", tone: 1, count: 1 },
+      { directory: "D:\\scratch", label: "scratch", kind: "other", tone: 2, count: 1 },
+    ])
+  })
 })

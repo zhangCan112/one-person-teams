@@ -127,6 +127,11 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
 
     setSyncing(true)
     try {
+      if (force || serverData.project.list().length === 0) {
+        await serverData.project.sync().catch(() => undefined)
+        if (isAborted(signal)) return
+      }
+
       const lookup = (id: string): SessionInfo | undefined =>
         serverData.session.list().find((item) => item.id === id)
 
@@ -217,6 +222,7 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
       sessions: serverData.session.list(),
       statusOf: (sid) => serverData.session.status(sid),
       messagesOf: (sid) => serverData.session.message.list(sid),
+      projectCanonicalOf: (projectID) => serverData.project.get(projectID)?.canonical,
       untitledLabel: ctx.t("node.untitled"),
     })
   })
@@ -922,13 +928,15 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                           const sel = selection()
                           return sel?.kind === "edge" && sel.childID === item.edge.childID
                         }
-                        const parentTitle = () => graph().nodes.get(item.edge.parentID)?.title ?? item.edge.parentID
-                        const childTitle = () => graph().nodes.get(item.edge.childID)?.title ?? item.edge.childID
+                        const childNode = () => layout()?.nodeById.get(item.edge.childID)?.node
+                        const parentTitle = () =>
+                          layout()?.nodeById.get(item.edge.parentID)?.node.title ?? item.edge.parentID
+                        const childTitle = () => childNode()?.title ?? item.edge.childID
                         return (
                           <button
                             type="button"
                             class={`at-edge-badge${
-                              item.edge.changesWorkspace ? hueClass(graph().nodes.get(item.edge.childID)?.workspace.tone ?? -1) : ""
+                              item.edge.changesWorkspace ? hueClass(childNode()?.workspace.tone ?? -1) : ""
                             }`}
                             data-interactive="true"
                             data-ws={item.edge.changesWorkspace ? "true" : undefined}
@@ -943,7 +951,7 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                           >
                             <Show when={item.edge.changesWorkspace}>
                               <ctx.ui.Icon
-                                name={workspaceIcon(graph().nodes.get(item.edge.childID)?.workspace.kind ?? "other")}
+                                name={workspaceIcon(childNode()?.workspace.kind ?? "other")}
                                 size="small"
                               />
                             </Show>

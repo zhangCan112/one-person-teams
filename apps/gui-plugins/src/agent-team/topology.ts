@@ -520,6 +520,8 @@ export type BuildTopologyInput = {
   readonly sessions: readonly SessionInfo[]
   readonly statusOf: (sessionID: string) => "idle" | "running"
   readonly messagesOf: (sessionID: string) => readonly SessionMessageInfo[]
+  /** Resolves a project ID to its canonical repository directory so re-hashed project IDs of the same repo still match. */
+  readonly projectCanonicalOf?: (projectID: string) => string | undefined
   readonly untitledLabel: string
 }
 
@@ -607,7 +609,20 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
   const mainDirectory = directoryOf(rootInfo)
   const mainKey = mainDirectory === undefined ? undefined : normalizeDirectory(mainDirectory)
   const mainProject = rootInfo?.projectID
+  const mainCanonicalRaw =
+    mainProject !== undefined && mainProject !== "global" ? input.projectCanonicalOf?.(mainProject) : undefined
+  const mainCanonical = mainCanonicalRaw ? normalizeDirectory(mainCanonicalRaw) : undefined
   const toneByKey = new Map<string, number>()
+
+  const isSameProject = (projectID: string | undefined): boolean => {
+    if (mainProject === undefined || mainProject === "global" || projectID === undefined || projectID === "global") {
+      return false
+    }
+    if (projectID === mainProject) return true
+    if (!mainCanonical) return false
+    const canonical = input.projectCanonicalOf?.(projectID)
+    return canonical !== undefined && normalizeDirectory(canonical) === mainCanonical
+  }
 
   const workspaceOf = (info: SessionInfo | undefined): WorkspaceInfo => {
     const directory = directoryOf(info)
@@ -621,8 +636,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       const relative = directory.slice(mainDirectory.length).replace(/^[\\/]+/, "")
       return { kind: "subfolder", directory, label: relative || directoryLabel(directory), tone: -1 }
     }
-    const kind: WorkspaceKind =
-      mainProject !== undefined && mainProject !== "global" && info?.projectID === mainProject ? "worktree" : "other"
+    const kind: WorkspaceKind = isSameProject(info?.projectID) ? "worktree" : "other"
     let tone = toneByKey.get(key)
     if (tone === undefined) {
       tone = toneByKey.size
