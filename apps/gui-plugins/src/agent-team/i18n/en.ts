@@ -61,6 +61,8 @@ export default {
   "inspector.meta.levelRoot": "Root (L0)",
   "inspector.meta.levelChild": "Level {{depth}}",
   "inspector.meta.model": "Model",
+  "inspector.meta.effort": "Thinking effort",
+  "inspector.meta.effortDefault": "Model default",
   "inspector.meta.duration": "Duration",
   "inspector.meta.created": "Created",
   "inspector.meta.cost": "Cost",

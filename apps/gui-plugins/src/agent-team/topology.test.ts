@@ -7,7 +7,9 @@ import {
   extractParentCommunications,
   filterTopology,
   findRootSessionID,
+  formatVariant,
   layoutTopology,
+  reasoningVariant,
 } from "./topology"
 
 function makeSession(
@@ -112,13 +114,20 @@ describe("agent-team topology", () => {
   })
 
   test("builds multi-level root -> child -> grandchild topology with native communications", () => {
-    const root = makeSession("ses_root", { title: "Implement topology", agent: "build", created: 1_000, cost: 0.05 })
+    const root = makeSession("ses_root", {
+      title: "Implement topology",
+      agent: "build",
+      created: 1_000,
+      cost: 0.05,
+      model: { providerID: "p1", id: "glm-5.4" },
+    })
     const childA = makeSession("ses_child_a", {
       parentID: "ses_root",
       title: "Inspect API",
       outcome: "succeeded",
       created: 2_000,
       cost: 0.02,
+      model: { providerID: "p1", id: "glm-5.4", variant: "low" },
     })
     const childB = makeSession("ses_child_b", {
       parentID: "ses_root",
@@ -196,6 +205,14 @@ describe("agent-team topology", () => {
     expect(nodeGrand.isCurrent).toBe(true)
     expect(nodeGrand.depth).toBe(2)
     expect(nodeGrand.totalTokens).toBe(150)
+
+    // The thinking effort is the session's model variant; unset and `default` both read as no effort.
+    expect(graph.nodes.get("ses_root")?.variant).toBeUndefined()
+    expect(graph.nodes.get("ses_child_a")?.variant).toBe("low")
+    expect(reasoningVariant("default")).toBeUndefined()
+    expect(reasoningVariant("  ")).toBeUndefined()
+    expect(reasoningVariant("high")).toBe("high")
+    expect(formatVariant("high")).toBe("High")
 
     const nodeChildA = graph.nodes.get("ses_child_a")!
     expect(nodeChildA.agent).toBe("explore")

@@ -29,6 +29,8 @@ export type TopologyNode = {
   readonly title: string
   readonly agent: string | undefined
   readonly model: string | undefined
+  /** The session's reasoning effort: the model variant official OpenCode stores on the session (`low`, `high`, …). */
+  readonly variant: string | undefined
   readonly status: NodeStatus
   readonly created: number
   readonly updated: number
@@ -99,7 +101,7 @@ export type TopologyLayout = {
 }
 
 export const NODE_WIDTH = 264
-export const NODE_HEIGHT = 96
+export const NODE_HEIGHT = 118
 
 const SUBCALL_WINDOW_MS = 2_500
 const CANVAS_PAD = 48
@@ -427,6 +429,16 @@ function resolveDuration(info: SessionInfo | undefined, status: NodeStatus): num
   return undefined
 }
 
+/**
+ * The reasoning effort a session is set to. Official OpenCode stores it as the model's variant; an unset variant
+ * and the placeholder `default` both mean the model's own default, which has nothing to show.
+ */
+export function reasoningVariant(variant: string | undefined): string | undefined {
+  const value = variant?.trim()
+  if (!value || value === "default") return undefined
+  return value
+}
+
 export type BuildTopologyInput = {
   readonly currentSessionID: string
   readonly sessions: readonly SessionInfo[]
@@ -545,6 +557,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       title,
       agent,
       model: info?.model?.id,
+      variant: reasoningVariant(info?.model?.variant),
       status,
       created: info?.time.created ?? 0,
       updated: info?.time.updated ?? 0,
@@ -880,4 +893,9 @@ export function formatClock(timestamp: number): string {
   const d = new Date(timestamp)
   const pad = (n: number) => String(n).padStart(2, "0")
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+/** The variant as the app's own timeline shows it next to a model: `low` reads `Low`. */
+export function formatVariant(variant: string): string {
+  return variant.charAt(0).toUpperCase() + variant.slice(1)
 }

@@ -61,6 +61,8 @@ export default {
   "inspector.meta.levelRoot": "根工作階段 (L0)",
   "inspector.meta.levelChild": "第 {{depth}} 層",
   "inspector.meta.model": "模型",
+  "inspector.meta.effort": "思考強度",
+  "inspector.meta.effortDefault": "模型預設",
   "inspector.meta.duration": "耗時",
   "inspector.meta.created": "建立時間",
   "inspector.meta.cost": "費用",

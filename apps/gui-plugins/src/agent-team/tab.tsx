@@ -20,6 +20,7 @@ import {
   formatDuration,
   formatTokenCount,
   formatTokens,
+  formatVariant,
   layoutTopology,
   type CommEvent,
   type FilterMode,
@@ -521,6 +522,16 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     return node.isRoot ? ctx.t("node.root") : ctx.t("node.subagentFallback")
   }
 
+  /** `glm-5.4 · Low`: the model with its thinking effort; either half is omitted when the session does not report it. */
+  const modelLabel = (node: TopologyNode): string => {
+    if (!node.model) return ""
+    return node.variant ? `${node.model} · ${formatVariant(node.variant)}` : node.model
+  }
+
+  /** The inspector's thinking effort: the variant, or the model's default when the session sets none. */
+  const effortLabel = (variant: string | undefined): string =>
+    variant ? formatVariant(variant) : ctx.t("inspector.meta.effortDefault")
+
   const selectedNode = createMemo<TopologyNode | null>(() => {
     const sel = selection()
     if (!sel || sel.kind !== "node") return null
@@ -954,6 +965,15 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                               {node().title}
                             </div>
 
+                            <Show when={modelLabel(node())}>
+                              {(label) => (
+                                <div class="at-node-model" title={label()}>
+                                  <ctx.ui.Icon name="models" size="small" />
+                                  <span class="at-node-model-name">{label()}</span>
+                                </div>
+                              )}
+                            </Show>
+
                             <div class="at-node-foot">
                               <span class="at-status-chip">
                                 <span class="at-status-dot" data-status={node().status} />
@@ -1077,6 +1097,8 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                                     <dd class="at-kv-mono" title={model()}>
                                       {model()}
                                     </dd>
+                                    <dt>{ctx.t("inspector.meta.effort")}</dt>
+                                    <dd class="at-kv-mono">{effortLabel(node().variant)}</dd>
                                   </>
                                 )}
                               </Show>
