@@ -50,12 +50,12 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - `sources/` — 回复来源/引用页签
 - `terminal/` — 终端面板
 - `trajectory/` — 轨迹页签，见 [trajectory](trajectory.md)
-- `agent-team/` — Agent team 调用拓扑页签（会话顶部页面条，展示主→子→孙会话树、官方系统通信、工作区配色、Token 占比与费用），见 [agent-team](agent-team.md)
+- `agent-team/` — Agent 团队调用拓扑页签（会话顶部页面条，展示主→子→孙会话树、官方系统通信、工作区配色、Token 占比与费用），见 [agent-team](agent-team.md)
 - `updater/` — 版本检查与更新提示
 
 自定义插件（`plugins/`）：
 
-- `plugins/harness-modes/` — OPT Harness 自带的两个模式（极简模式、创造模式），启动时自动同步到全局插件目录；见 [modes](modes.md)
+- `plugins/harness-modes/` — One Person Teams 自带的两个模式（极简模式、创造模式），启动时自动同步到全局插件目录；见 [modes](modes.md)
 - `plugins/glm-quota-wakeup/` — 智谱额度耗尽后按重置时间创建自动化任务唤醒会话；判定逻辑在 `failure.ts`、`plan.ts`
 - `plugins/skill-trail/` — 技能加载的按技能合计（洞察页技能排行的 RPC 出口；TUI 侧栏视图只在上游仓库使用），启动时自动同步到全局插件目录；见 [skill-trail](skill-trail.md)
 - `plugins/token-meter/` — 按用途的词元归因（洞察页「词元去向」），启动时自动同步到全局插件目录；见 [token-meter](token-meter.md)

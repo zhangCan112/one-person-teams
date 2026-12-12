@@ -92,7 +92,7 @@ export const dict = {
   "settings.timeline.collapsed.label": "{{activity}} kollapsede",
   "session.new.workspace.search.empty": "Ingen matchende arbejdsområder",
   "settings.workspaces.description": "Gennemgå arbejdsområder og administrer diskbrug",
-  "settings.workspaces.empty.description": "Arbejdstræer oprettet i OPT Harness vises her",
+  "settings.workspaces.empty.description": "Arbejdstræer oprettet i One Person Teams vises her",
   "settings.workspaces.sessions.filtered.one": "{{count}} session",
   "settings.workspaces.sessions.filtered.other": "{{count}} sessioner",
   "settings.workspaces.deleteAll.confirm.one": "Dette vil permanent slette {{count}} valgte arbejdsområde.",
@@ -526,7 +526,7 @@ export const dict = {
   "settings.general.section.sounds": "Lydeffekter",
 
   "settings.general.row.language.title": "Sprog",
-  "settings.general.row.language.description": "Ændr visningssproget for OPT Harness",
+  "settings.general.row.language.description": "Ændr visningssproget for One Person Teams",
   "settings.general.row.shell.title": "Terminalshell",
   "settings.general.row.shell.description":
     "Vælg den shell, der bruges i din terminal. Kompatible shells bruges også til agentens værktøjskald.",
@@ -536,7 +536,7 @@ export const dict = {
   "settings.general.row.colorScheme.description":
     "Vælg, om OpenCode skal følge systemtemaet eller bruge et lyst eller mørkt tema",
   "settings.general.row.theme.title": "Tema",
-  "settings.general.row.theme.description": "Tilpas OPT Harness' tema.",
+  "settings.general.row.theme.description": "Tilpas One Person Teams' tema.",
   "settings.general.row.font.title": "Kode-skrifttype",
   "settings.general.row.font.description": "Tilpas skrifttypen, der bruges i kodeblokke",
   "settings.general.row.terminalFont.title": "Terminalskrifttype",
@@ -944,7 +944,7 @@ export const dict = {
   "palette.group.settings": "Indstillinger",
   "palette.session.location": "{{project}} · {{server}}",
   "dialog.provider.title": "Integrationer",
-  "dialog.provider.description": "Forbind tjenester, så OPT Harness kan bruge dem.",
+  "dialog.provider.description": "Forbind tjenester, så One Person Teams kan bruge dem.",
   "dialog.provider.group.services": "Tjenester",
   "dialog.provider.environmentOnly": "Kun miljø",
   "dialog.provider.signInRequired": "Login påkrævet →",
@@ -1143,7 +1143,7 @@ export const dict = {
   "home.sessions.load.failed": "Kunne ikke indlæse sessioner",
   "home.sessions.load.timeout": "Serveren var for længe om at svare",
   "tips.browse.title": "Styr din browser",
-  "tips.browse.description": "Lad OPT Harness arbejde i din browser med dine faner, logins og udvidelser.",
+  "tips.browse.description": "Lad One Person Teams arbejde i din browser med dine faner, logins og udvidelser.",
   "tips.browse.install": "Installer",
   "tips.hex.title": "Brug din stemme",
   "tips.hex.description":

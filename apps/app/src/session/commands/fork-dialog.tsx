@@ -35,14 +35,15 @@ function targetKey(target: SessionForkTarget) {
   return target.type === "full" ? FULL_SESSION_KEY : target.messageID
 }
 
-function formatTime(date: Date): string {
-  return date.toLocaleTimeString(undefined, { timeStyle: "short" })
+function formatTime(date: Date, locale: string): string {
+  return date.toLocaleTimeString(locale, { timeStyle: "short" })
 }
 
 export const DialogFork: Component = () => {
   const params = useParams()
   const data = useData()
   const dialog = useDialog()
+  const language = useLanguage()
 
   // A close from inside the dialog targets its own layer, and the controller stops once that layer starts closing.
   const fork = createSessionForkController({
@@ -65,7 +66,7 @@ export const DialogFork: Component = () => {
       result.push({
         id: message.id,
         text: message.text.replace(/\n/g, " ").slice(0, 200),
-        time: formatTime(new Date(message.time.created)),
+        time: formatTime(new Date(message.time.created), language.intl()),
       })
     }
 

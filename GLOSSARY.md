@@ -50,9 +50,9 @@ _Avoid_: 启用插件、禁用插件、插件总开关
 
 ### 版本
 
-**OPT Harness**:
-自有 Web UI 的名字。界面里显示 `OPT Harness`，包名用 `opt-harness`，我们自己写的工作区包用 `@opt-harness/*`。例外是插件 SDK `@opencode/plugin`，它保留官方的名字，第三方插件按这个名字写。
-_Avoid_: OpenCode（指本应用时）、OPT-harness（界面里）、one-person-teams
+**One Person Teams**:
+自有 Web UI 的名字。界面和文档里显示 `One Person Teams`，不随语言翻译。代码标识符沿用改名前的名字：包名 `opt-harness`，我们自己写的工作区包用 `@opt-harness/*`。例外是插件 SDK `@opencode/plugin`，它保留官方的名字，第三方插件按这个名字写。
+_Avoid_: OpenCode（指本应用时）、OPT Harness、OPT-harness、one-person-teams（界面里）
 
 **初版**:
 自有 Web UI 的第一个可用版本，外观与功能与初始快照来源的那个官方版本保持一致，不含任何自定义功能。
@@ -61,8 +61,12 @@ _Avoid_: MVP、v0、beta
 ### 扩展
 
 **模式**:
-Agent 选择器里的一种工作方式，约定 Agent 能用哪些工具、带什么提示词。「极简模式」和「创造模式」是 OPT Harness 自带的模式，由自定义插件 `plugins/harness-modes` 向托管服务注册；官方自带的 `build`、`plan` 也是模式。
+Agent 选择器里的一种工作方式，约定 Agent 能用哪些工具、带什么提示词。「极简模式」和「创造模式」是 One Person Teams 自带的模式，由自定义插件 `plugins/harness-modes` 向托管服务注册；官方自带的 `build`、`plan` 也是模式。
 _Avoid_: Agent 预设、preset、内置 Agent、agent mode
+
+**Agent 团队**:
+会话里展示 Agent 调用拓扑的页面（主会话、各级子 Agent 及其通信关系），英文显示 `Agent team`。代码在 `apps/gui-plugins/src/agent-team`。
+_Avoid_: 智能体团队、代理团队
 
 ### 目标
 

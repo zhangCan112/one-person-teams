@@ -4,7 +4,7 @@
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 
 export type Mode = {
-  /** 既是 id，也是界面里显示和选择用的名字：两者相同，按哪一个查找都能命中。 */
+  /** id 也是 Agent 的名字（`agent.name` 等于 id），界面选择时发出这个名字；自有 Web UI 只把显示的标签本地化。 */
   readonly id: string
   readonly description: string
   readonly permissions: readonly Rule[]
@@ -19,8 +19,9 @@ export type Mode = {
  * 固定的系统提示词，不带官方默认提示词里的工作方式说明。
  */
 export const minimal: Mode = {
-  id: "极简模式",
-  description: "只有终端和读文件两种工具，配固定的系统提示词。用来测试和对比模型的基础表现，不适合日常任务。",
+  id: "minimal",
+  description:
+    "Only shell and read tools with a fixed system prompt. For benchmarking base model behavior, not daily work.",
   permissions: [
     { action: "*", resource: "*", effect: "deny" },
     { action: "shell", resource: "*", effect: "allow" },
@@ -44,20 +45,25 @@ export const DIRECTORY = "{{dir}}"
 export function render(template: string, directory: string): string {
   const rendered = template.replaceAll(DIRECTORY, directory)
   const unknown = /\{\{[^}]*\}\}/.exec(rendered)
-  if (unknown) throw new Error(`说明模板里有不认识的占位符：${unknown[0]}`)
+  if (unknown) throw new Error(`Unknown placeholder in instructions template: ${unknown[0]}`)
   return rendered
 }
 
-/** 模板里每个 `{{dir}}/…` 引用的相对路径，用来检查说明里点名的文件确实随插件一起发出去。 */
+/** 模板里每个 `{{dir}}/…` 引用的相对路径，用来检查说明里点名的文件确实随插件一起发出去。
+ *  路径通常写在反引号里，反引号就是边界；没写反引号、被中英文标点粘住时，去掉尾部粘上的标点。
+ *  句点不能进边界字符集——`means.md` 这类文件名里本来就有句点。 */
 export function referencedFiles(template: string): string[] {
-  return [...template.matchAll(/\{\{dir\}\}(\/[^\s`）)，。；;]+)/g)].map((match) => match[1] ?? "")
+  return [...template.matchAll(/\{\{dir\}\}(\/[^\s`),;:!?"'）），。；：、！？]+)/g)].map((match) =>
+    (match[1] ?? "").replace(/[).,;:!?]+$/, ""),
+  )
 }
 
 /** 创造模式：工具和权限与默认的 build 相同，只追加一份说明。 */
 export function creator(instructions: string): Mode {
   return {
-    id: "创造模式",
-    description: "帮用户扩展 OPT Harness：写带页面的插件、加工具和命令、组合新的模式或技能。",
+    id: "creator",
+    description:
+      "Helps you extend One Person Teams: write plugins with pages, add tools and commands, or compose new modes or skills.",
     permissions: [],
     instructions,
   }

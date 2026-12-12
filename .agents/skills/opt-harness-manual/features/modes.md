@@ -1,14 +1,14 @@
 # 模式（极简模式、创造模式）
 
-OPT Harness 自带两个模式，在 Agent 选择器里和官方的 `build`、`plan` 并列。它们是真正的 Agent，由自定义插件 `plugins/harness-modes` 向官方托管服务注册，所以 CLI 和 TUI 里也能选到。设计与调研结论在 `docs/harness-modes.md`，安装方式见 ADR 0004。
+One Person Teams 自带两个模式，在 Agent 选择器里和官方的 `build`、`plan` 并列。它们是真正的 Agent，由自定义插件 `plugins/harness-modes` 向官方托管服务注册，所以 CLI 和 TUI 里也能选到。设计与调研结论在 `docs/harness-modes.md`，安装方式见 ADR 0004。
 
 - **极简模式**：对照测试的基线。只有终端（`shell`）和读文件（`read`，含读图）两种工具，其余全部拒绝；系统提示词换成固定的一段。
-- **创造模式**：帮用户扩展 OPT Harness。工具和权限与 `build` 相同，另外带一份说明和参考文件。
+- **创造模式**：帮用户扩展 One Person Teams。工具和权限与 `build` 相同，另外带一份说明和参考文件；说明和参考文件是英文，开头要求 Agent 用用户写消息的语言回答。
 
 ## 入口
 
 - 界面：Agent 选择器（输入区的模式切换处），和官方 Agent 在同一个列表里
-- 选中一个带说明的模式后，输入框空着时的占位文字换成这个模式的说明，让人知道它是做什么的；官方的 `build`、`plan` 不受影响。规则在 `apps/app/src/composer/placeholder.ts`，见 [composer](composer.md)
+- 选中一个模式后，输入框空着时的占位文字换成这个模式的说明：自带的两个模式用本地化的标签与说明，其他带说明的模式用托管服务给出的描述；官方的 `build`、`plan` 不受影响。规则在 `apps/app/src/composer/placeholder.ts`，见 [composer](composer.md)
 - 安装：UI 托管进程和开发服务器启动时自动同步（见 [hosting](hosting.md)）
 
 ## 代码地图
@@ -22,12 +22,13 @@ OPT Harness 自带两个模式，在 Agent 选择器里和官方的 `build`、`p
 
 界面上的联动：
 
-- `apps/app/src/composer/placeholder.ts` — 从当前选中的模式取它的说明
-- `apps/app/src/composer/model.ts` — `placeholder` 用上面的说明代替默认占位文字
+- `apps/app/src/composer/placeholder.ts` — 本地化两个自带模式的标签与说明（`modeLabel`、`agentDescription`；文案键 `mode.minimal.*`、`mode.creator.*`，在 `apps/app/src/runtime/i18n/en.ts`、`zh.ts`），其他模式取托管服务给出的描述
+- `apps/app/src/composer/model.ts` — 模式选择器用本地化标签显示，发出的是真实的 Agent 名字（= id）
 
 ## 数据
 
-- 模式的 id 和显示名相同（「极简模式」「创造模式」）：界面选择时发出的是显示名，官方按 id 精确匹配
+- 两个模式的 id 是 `minimal`、`creator`，`agent.name` 等于 id；界面选择时发出的是这个名字，只把显示的标签本地化（`Minimal`／`极简模式`、`Creator`／`创造模式`）
+- 换 id 之后，之前选中「极简模式」「创造模式」的旧会话不做兼容（用户决定不迁移）：那些会话记着的 Agent 名指向一个已不存在的模式，重新选一次模式即可；新会话不受影响
 - 极简模式的权限顺序是先全部拒绝、再放开 `shell` 和 `read`；官方后匹配的规则覆盖先匹配的
 - 创造模式不改权限，沿用官方给新 Agent 的默认权限
 - 全局副本 `~/.config/opencode/plugins/harness-modes` 带 `.source-hash`，记录仓库源码的指纹

@@ -30,7 +30,6 @@
   "jsx-literal-copy": {
     "apps/app/src/settings/about/notices/dialog.tsx:53e9ab5235cb": 1,
     "apps/app/src/servers/connect/screen.tsx:826b8ec65f6c": 1,
-    "apps/ui/src/components/logo.tsx:76898c14399c": 1,
     "apps/session-ui/src/timeline-next/row.tsx:17386b256a53": 1,
     "apps/gui-plugins/src/file/artifact-view.tsx:2c42f341e5ca": 1,
     "apps/gui-plugins/src/file/artifact-view.tsx:61d76a0db7a9": 1

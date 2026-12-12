@@ -19,7 +19,14 @@ export function createChildStoreManager(input: {
   owner: Owner
   scope: ServerScope
   persist: typeof persisted
-  translate: (key: string, vars?: Record<string, string | number>) => string
+  /** 只翻译子存储的这几个错误键；键缺失会在编译期报错。 */
+  translate: (
+    key:
+      | "error.childStore.storeCreateFailed"
+      | "error.childStore.persistedCacheCreateFailed"
+      | "error.childStore.persistedProjectMetadataCreateFailed",
+    vars?: Record<string, string | number>,
+  ) => string
   data: Data
   global: {
     path: Path

@@ -227,6 +227,51 @@ flowchart TD
 - 删掉：上游的口号、首次出版地和首次插画地、Anomaly 的法务图和笔刷图、会跳字母的上游字标动画（`animated-wordmark.tsx`）。对应的 3 个文案键（`firstPublished`、`firstIllustrated`、`tagline`）从所有语言删除。
 - 新增文案键 `settings.about.upstream`，并改写 `settings.about.description`；两者只有英、简中、繁中，其他语言回退到英文。
 
+**改名记录（2026-12-12，名称部分）**
+
+名字由用户定回 `One Person Teams`，不再突出 harness。这次只改显示名，代码标识符不动。
+
+| 位置 | 改动 |
+| --- | --- |
+| 界面显示的名字 | `One Person Teams`，集中写在 `apps/app/src/app-name.ts`。用到的地方：浏览器标题、PWA 清单 `manifest.json` 与 `site.webmanifest`、`apple-mobile-web-app-title`、内置主题 `oc-2` 的显示名 |
+| 界面文案里的名字 | 所有语言文件里指"本应用"的 `OPT Harness` 原位换成 `One Person Teams`。英、简中通读，其余语言只换名字，后缀和冠词的写法沿用 2026-12-07 那次 |
+| `Lockup` | 字标改为 "ONE PERSON TEAMS"；`viewBox` 宽度 234 → 318，用 Inter SemiBold 25、字距 1 量得文字到 x≈317.7；三处调用处按 318/234 放大宽度、高度不变：新会话页 `w-[400px]` → `w-[545px]`，崩溃页 `w-48 sm:w-58.5` → `w-[261px] sm:w-79.5`，关于页 `.settings-about-mark` 267px → 363px；SVG 设 `overflow="visible"`：宽度按默认界面字体 Inter 量，用户换了更宽的界面字体时名字不会被裁掉（会略超出右侧） |
+| 模式 | 两个自带模式的 id 改为 `minimal`、`creator`，插件里的说明与参考文件为英文；自有 Web UI 按语言显示 `Minimal`／`极简模式`、`Creator`／`创造模式`；旧的中文 id 不再映射、不做兼容（用户决定不迁移）：之前选中旧模式的会话重新选一次模式即可，新会话不受影响 |
+| Agent 团队 | 中文统一叫「Agent 团队」，英文不变 |
+| 终端提示 | 启动脚本（`scripts/host.ts`、`dev.ts`、`build.ts`、`scripts/bundled-plugins.ts`）和 `apps/app/vite.config.ts` 的终端提示按系统语言输出中文或英文（`scripts/cli-i18n.ts`）；可用环境变量 `ONE_PERSON_TEAMS_LANG=zh` 或 `=en` 指定 |
+| 词汇表 lint | `scripts/lint-styles.ts` 的 `AVOIDED_TERM` 把 `OPT Harness`、`OPT-Harness`、`OPT HARNESS` 列为界面文案禁用词 |
+| 文档与手册 | `README.md`、`GLOSSARY.md`、`docs/`、`.agents/skills/` 里的名字全部换掉；本文件 2026-12-07 的三条记录是历史，原样保留 |
+
+没有改、有意保留的名字：
+
+- 根包名 `opt-harness` 与工作区包 `@opt-harness/*`。
+- 技能目录 `.agents/skills/opt-harness-manual`（只改显示名）。
+- 插件 id 与目录 `harness-modes`（全局副本装在 `~/.config/opencode/plugins/harness-modes`，改目录名会让旧副本留在那里被重复加载）。
+- 主题 id `oc-2`。
+
+要改这些就单独立项（涉及几百个文件的 import、`bun.lock`、lint 规则和已装副本的迁移）。
+
+**本地化记录（2026-12-12，中英文）**
+
+目标：界面只维护中文（简体）和英文两份，英文给海外用户看，中文给国内用户看。其他语言包保留，不在维护范围内。
+
+| 位置 | 改动 |
+| --- | --- |
+| 简体中文词典 | 补齐全部缺失的键：`apps/app` 401 个、`apps/ui` 21 个、内置 GUI 插件 21 个；`goal`、`btw`、`microsoft-office`、`sources` 四个插件新建 `zh.ts` 并接入 `builtinCatalog`。现在 15 份词典的中英文键集逐一对应、占位符一致 |
+| 默认语言 | 没有保存过偏好时，浏览器是简体中文进 `zh`，其余一律进 `en`（`apps/app/src/runtime/i18n/language.tsx` 的 `detectDefaultLocale`）。之前会按浏览器语言自动选中德语、日语等，而新功能只有英文，页面一半外语一半英文。设置里仍可手动选任一语言包 |
+| 英文界面里的中文 | `plugins/harness-modes` 的模式 id 和说明改为英文（见上面的改名记录）；`references/` 的三份参考文件改为英文，并要求 Agent 用用户写消息的语言回答；启动脚本和 `apps/app/vite.config.ts` 的终端提示按系统语言输出中文或英文 |
+| 键的编译期检查 | `apps/app/src/runtime/i18n/language.tsx` 的 `Dictionary` 之前被组件库词典的 `Record<string, string>` 放宽成任意字符串，拼错的键也能通过编译。现在按键收窄，`language.t`、`rich`、`tDynamic` 的键在编译期检查；由此修掉两处运行时取不到值的键（`insights.skills.note` 被写成 `insights.section.skills.note`；`sidebar.recent.view.options` 缺键） |
+| 英文单复数 | `insights.project.sessions`、`insights.kpi.tokens.sub`、trajectory 的 `row.turn.skill` 改走 `plural` |
+| 数字与时间 | `toLocaleString`、`toLocaleTimeString`、`Intl` 一律传界面语言（`language.intl()`），修了五处漏传或写死 24 小时制的 |
+
+没有改、有意保留的：
+
+- 指向本应用却写着 `OpenCode` 的十来处文案（如 `project.settings.name.description`、更新器的提示）。
+- 中文里 `词元` 与 `Token`、`智能体` 与 `Agent` 的混用；自带模式和 Agent 团队按用户决定用 `Agent`。
+- `plugins/glm-quota-wakeup` 全部是中文，只在国内使用。
+- 自动化的「重复间隔」在中文下显示托管服务给的英文时长（如「每 30 minutes」），因为编辑框只接受英文时长。
+- 没有加「中英文键集必须一致」的测试：新增功能仍按 `AGENTS.md` 只加英文键，中文随后补。
+
 **版本不一致提示（2026-12-07，原来只在终端打印）**
 
 `apps/app/src/runtime/server/runtime.tsx`：健康检查每次拿到托管服务的版本时，和界面期望的版本（`platform.version`，来自 `apps/app/package.json`）比较。不同就弹一个提示（toast），同一对版本只提示一次。不拦截任何功能。文案键是 `server.versionMismatch.title` 和 `server.versionMismatch.description`（英、简中、繁中）。UI 托管进程在终端里的那条提示保留。

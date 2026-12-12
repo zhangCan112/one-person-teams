@@ -12,7 +12,7 @@
 
 ## 代码地图
 
-- `apps/app/src/runtime/i18n/language.tsx` — 语言选择、`t`、`plural`、原生语言同步
+- `apps/app/src/runtime/i18n/language.tsx` — 语言选择、`t`、`plural`、原生语言同步、首次打开时的默认语言（`detectDefaultLocale`：浏览器是简体中文进 `zh`，其余一律 `en`）
 - `apps/app/src/runtime/i18n/en.ts` — 应用英文键的源文件；其他 locale 按需补
 - `apps/app/src/runtime/i18n/<locale>.ts` — 各语言翻译；缺失键回退英文
 - `apps/ui/src/context/i18n.tsx`、`apps/ui/src/i18n/` — 组件库的共享词汇与复数解析
@@ -25,6 +25,8 @@
 - 当前语言是本地持久化偏好，经 `settings/model.tsx` 写入；启动时由 `LanguageProvider` 读取
 - 翻译是静态模块，按语言动态导入；没有服务端请求
 - 插件语言目录随插件代码包加载；内置插件按 `builtinCatalog` 懒加载其他语言
+- 没有保存过语言偏好时，首次打开按浏览器语言定默认值：简体中文（`zh`、`zh-CN`、`zh-Hans` 等）进 `zh`，其余语言一律进 `en`；已保存的偏好优先，设置里仍可手动选任一语言包（`apps/app/src/runtime/i18n/desktop-native.ts` 的 `DESKTOP_NATIVE_LOCALES`）
+- 维护范围是中英文两份：`apps/app/src/runtime/i18n/`、`apps/ui/src/i18n/` 和 13 个内置 GUI 插件的 `zh.ts` 与各自的 `en.ts` 键集一致、占位符一致（2026-12-12 补齐）。其他语言包保留，但新功能只加英文键，这些语言在运行时回退英文
 
 ## 规则
 
@@ -40,10 +42,10 @@
 ## 官方对应
 
 - 官方 `packages/app/src/runtime/i18n/`、`packages/ui/src/i18n/`、各插件的 `i18n/`（初始快照 v2.4.5）
-- 本仓库的品牌名 `OPT Harness` 写在 `apps/app/src/app-name.ts`，不随语言翻译；第三方插件仍用 `@opencode/plugin`
+- 本仓库的品牌名 `One Person Teams` 写在 `apps/app/src/app-name.ts`，不随语言翻译；第三方插件仍用 `@opencode/plugin`
 
 ## 测试
 
-- `apps/app/src/runtime/i18n/language.test.ts` — 语言、回退、复数
+- `apps/app/src/runtime/i18n/language.test.ts` — 语言、回退、复数、默认语言探测
 - `apps/ui/src/context/i18n.test.ts` — 组件库复数与模板
 - `apps/session-ui/src/timeline/group-labels.test.ts` — 会话分组文案

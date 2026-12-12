@@ -8,6 +8,7 @@ import {
   extractParentCommunications,
   filterTopology,
   findRootSessionID,
+  formatClock,
   formatVariant,
   layoutTopology,
   normalizeDirectory,
@@ -673,5 +674,17 @@ describe("agent-team topology", () => {
     expect(graph.nodes.get("ses_metered")?.billing).toBe("metered")
     // Toolbar total keeps summing metered costs only.
     expect(graph.stats.totalCost).toBeCloseTo(0.2, 5)
+  })
+
+  test("formatClock keeps the fixed HH:mm:ss clock without a locale and formats with one when given", () => {
+    // Built from local-time components, so the padded fallback is deterministic in any timezone.
+    const ts = new Date(2026, 0, 2, 15, 4, 5).getTime()
+    expect(formatClock(ts)).toBe("15:04:05")
+    expect(formatClock(Number.NaN)).toBe("—")
+
+    // An afternoon instant, so a 12-hour locale ("3:04:05 PM") differs from the 24-hour fallback ("15:04:05").
+    const formatted = formatClock(ts, "en-US")
+    expect(formatted).toMatch(/3:04:05\s*PM/i)
+    expect(formatted).not.toBe(formatClock(ts))
   })
 })

@@ -4,7 +4,7 @@
 
 基于官方 OpenCode 的个人 Web 端 UI。初版是官方 v2.4.5 的 Web UI 原样拷贝，之后独立演进；官方 OpenCode 本身不 fork、不修改，只通过它的公开 HTTP API 使用。背景见 [ADR 0001](docs/adr/0001-hard-fork-web-ui-public-api-only.md)，术语见 [GLOSSARY.md](GLOSSARY.md)，整体计划见 [docs/initial-web-ui-plan.md](docs/initial-web-ui-plan.md)，代码出处见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-名字：界面显示 `OPT Harness`（写在 `apps/app/src/app-name.ts`），包名 `opt-harness`。仓库里我们自己写的包用 `@opt-harness/*`；`@opencode/*` 是官方发布的 npm 包，只有 `@opencode/plugin`（`apps/plugin`，插件 SDK）是例外：它是我们拷贝的工作区包，保留原名是为了让为官方 OpenCode 写的第三方插件能直接加载。
+名字：界面和文档显示 `One Person Teams`（写在 `apps/app/src/app-name.ts`），不随语言翻译；代码标识符沿用改名前的包名 `opt-harness`，仓库里我们自己写的包用 `@opt-harness/*`。`@opencode/*` 是官方发布的 npm 包，只有 `@opencode/plugin`（`apps/plugin`，插件 SDK）是例外：它是我们拷贝的工作区包，保留原名是为了让为官方 OpenCode 写的第三方插件能直接加载。
 
 ### 前置条件
 
@@ -37,6 +37,8 @@ UI 托管进程和开发服务器都通过 `opencode service status` 找官方�
 
 启动后终端会打印每个局域网地址和一个二维码（二维码里就是 `http://<局域网 IP>:5173` 这个网址），手机用相机或微信扫一下就能打开，不用手输地址。
 
+终端里启动提示的语言跟随系统：简体中文环境输出中文，其余输出英文；想指定就用 `ONE_PERSON_TEAMS_LANG=zh` 或 `=en`（PowerShell 里写成 `$env:ONE_PERSON_TEAMS_LANG = "en"; bun start`）。
+
 **没有密码，只在可信的网络里这样做。** 任何能打开这个地址的人都能用这个界面驱动官方托管服务，包括执行命令。在公共 Wi-Fi 上不要打开。
 
 UI 托管进程和开发服务器都通过 `opencode service status` 找官方托管服务；想指定地址时设环境变量 `OPENCODE_SERVER_URL`。
@@ -58,7 +60,7 @@ docs/             ADR 与计划
 
 `plugins/` 下每个目录是一个插件的源码，都是跑在官方托管服务里的服务端插件，装在全局插件目录才生效。
 
-- `plugins/harness-modes`：OPT Harness 自带的两个模式，在 Agent 选择器里和官方的 `build`、`plan` 并列。**「极简模式」**只有终端和读文件两种工具，配固定的系统提示词，用来测试和对比模型的基础表现。**「创造模式」**帮用户扩展 OPT Harness，它知道有哪些扩展手段、放在哪、怎样验证。不用手动装：`bun dev` 和 `bun run host` 启动时会自动把它同步到全局插件目录并保持最新（见 `docs/adr/0004-bundled-modes-via-global-plugin.md`）。设计和调研结论在 `docs/harness-modes.md`。
+- `plugins/harness-modes`：One Person Teams 自带的两个模式（id：`minimal`、`creator`），在 Agent 选择器里和官方的 `build`、`plan` 并列，插件里的说明是英文。**极简模式**（英文 `Minimal`）只有终端和读文件两种工具，配固定的系统提示词，用来测试和对比模型的基础表现。**创造模式**（英文 `Creator`）帮用户扩展 One Person Teams，它知道有哪些扩展手段、放在哪、怎样验证。自有 Web UI 的模式选择器按语言显示这两个标签，选择时发出的仍是 id。不用手动装：`bun dev` 和 `bun run host` 启动时会自动把它同步到全局插件目录并保持最新（见 `docs/adr/0004-bundled-modes-via-global-plugin.md`）。设计和调研结论在 `docs/harness-modes.md`。
 - `plugins/glm-quota-wakeup`：智谱额度耗尽后按重置时间自动唤醒会话。要手动装：`bun run --cwd plugins/<插件名> scripts/sync-global.ts`，改了代码重新拷一次。
 
 每个插件目录里有说明和选项。「轨迹」页签不需要插件：它读官方公开接口 `experimental.session.contextUsage`，任何项目的会话都有请求圆点和系统提示词。

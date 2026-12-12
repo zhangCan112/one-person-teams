@@ -1,9 +1,22 @@
 import { expect, test } from "bun:test"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { referencedFiles, render } from "./modes"
+import { creator, minimal, referencedFiles, render } from "./modes"
 
 const template = await Bun.file(join(import.meta.dir, "references", "instructions.md")).text()
+
+test("两个模式的 id 是英文标识符 minimal 和 creator，id 与描述都不含 CJK 字符", () => {
+  const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+  const modes = [minimal, creator("x")]
+
+  expect(minimal.id).toBe("minimal")
+  expect(creator("x").id).toBe("creator")
+
+  for (const mode of modes) {
+    expect([mode.id, cjk.test(mode.id)]).toEqual([mode.id, false])
+    expect([mode.description, cjk.test(mode.description)]).toEqual([mode.description, false])
+  }
+})
 
 test("说明模板渲染后不再有占位符，目录占位符换成了实际路径", () => {
   const rendered = render(template, "C:/plugins/harness-modes")

@@ -20,6 +20,7 @@
 - `scripts/bundled-plugins.ts` — 自带的服务端插件（`BUNDLED_PLUGINS`）：算源码指纹，和全局副本的 `.source-hash` 比对，变了才拷贝、把 `catalog:` 和 `workspace:` 版本换成固定版本、在副本里 `bun install`；见 [modes](modes.md)
 - `scripts/service-url.ts` — `OPENCODE_SERVER_URL` 优先，否则重试 `opencode service status`；把 `0.0.0.0` 换成 `127.0.0.1`
 - `scripts/listen-address.ts` — `--lan`、`UI_HOST`、局域网地址与安全警告
+- `scripts/cli-i18n.ts` — 终端输出语言的探测（`detectCliLocale`）：按 `ONE_PERSON_TEAMS_LANG`、`LC_ALL`、`LC_MESSAGES`、`LANG` 取第一个非空的，再退到进程 locale
 - `apps/app/vite.config.ts`、`apps/app/vite.pwa.ts`、`apps/app/vite.icons.ts` — 构建、PWA、图标与代理；`OPENCODE_SERVER_URL` 在构建时注入
 
 ## 数据
@@ -30,6 +31,7 @@
 - 托管服务地址来自环境变量或官方 CLI；不读官方内部状态文件
 - 启动时探测 `/api/info`：带密码时返回 401 也算服务在跑，连不上才提示用户先启动
 - 局域网访问没有密码，终端会打印地址和二维码，并给出警告
+- 启动脚本（`scripts/host.ts`、`dev.ts`、`build.ts`、`scripts/bundled-plugins.ts`）和 `apps/app/vite.config.ts` 的终端提示按系统语言输出中文或英文：简体中文环境输出中文，其余输出英文；可用环境变量 `ONE_PERSON_TEAMS_LANG=zh` 或 `=en` 指定（`scripts/cli-i18n.ts`；Vite 配置里内联同一份探测）
 
 ## 规则
 
@@ -47,7 +49,8 @@
 
 ## 测试
 
-- `scripts/` 没有单元测试；改动后按 README 冒烟：
+- `scripts/cli-i18n.test.ts` — 终端语言的探测（仓库根目录 `bun run test:scripts`）
+- 其余脚本没有单元测试；改动后按 README 冒烟：
   - `bun dev` 打开开发地址，确认 `/api` 请求成功
   - `bun start` 确认构建产物、SPA 回落、事件流与终端可用
   - `bun start:lan` 确认局域网地址、二维码和警告

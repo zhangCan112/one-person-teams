@@ -1,10 +1,10 @@
-# Agent team 页签
+# Agent 团队页签
 
-OPT Harness 自研的多级子代理调用拓扑页：在会话顶部页面条里与「对话」「轨迹」并列，把当前会话所属整棵主→子→孙会话树画成可拖拽缩放的有向图，展示官方原生委派/追问/回传通信、工作区隔离与配色、模型与思考强度、Token 占比和美元费用；单击节点或连线在右侧检查器看详情，双击卡片或点跳转按钮直接进入对应会话。
+One Person Teams 自研的多级子代理调用拓扑页：在会话顶部页面条里与「对话」「轨迹」并列，把当前会话所属整棵主→子→孙会话树画成可拖拽缩放的有向图，展示官方原生委派/追问/回传通信、工作区隔离与配色、模型与思考强度、Token 占比和美元费用；单击节点或连线在右侧检查器看详情，双击卡片或点跳转按钮直接进入对应会话。
 
 ## 入口
 
-- 会话顶部页面条（对话｜轨迹｜Agent team）：`apps/gui-plugins/src/agent-team/renderer.tsx` 注册 `region: "main"` 页面（桌面端页签、移动端菜单项），由 `apps/gui-plugins/src/renderer.ts` 装配。
+- 会话顶部页面条（对话｜轨迹｜Agent 团队；英文界面显示 `Agent team`）：`apps/gui-plugins/src/agent-team/renderer.tsx` 注册 `region: "main"` 页面（桌面端页签、移动端菜单项），由 `apps/gui-plugins/src/renderer.ts` 装配。
 - 页签主体（工具栏、画布、右侧检查器）：`apps/gui-plugins/src/agent-team/tab.tsx`。
 - 全局偏好存储键：`plugin.agent-team.viewport`（定义于 `apps/gui-plugins/src/agent-team/index.ts`），保存视口对齐（`align`，默认 `top-left`）与 Token 占比模式（`shareMode`，默认 `global`）。
 
@@ -39,7 +39,7 @@ OPT Harness 自研的多级子代理调用拓扑页：在会话顶部页面条�
 
 ## 官方对应
 
-- 无官方对应。OPT Harness 自研页面，仅通过官方 OpenCode 的公开 HTTP API 与事件流取数，不改动官方代码（见 `docs/adr/0001-hard-fork-web-ui-public-api-only.md`）。
+- 无官方对应。One Person Teams 自研页面，仅通过官方 OpenCode 的公开 HTTP API 与事件流取数，不改动官方代码（见 `docs/adr/0001-hard-fork-web-ui-public-api-only.md`）。
 
 ## 测试
 

@@ -18,9 +18,18 @@ export type ProviderModelNotFoundError = {
   }
 }
 
-type Translator = (key: string, vars?: Record<string, string | number>) => string
+/** `formatServerError` 只翻译这几个键；调用方传入自己的 `t`，这些键缺一个都会在编译期报错。 */
+type ServerErrorKey =
+  | "error.chain.unknown"
+  | "error.chain.configInvalid"
+  | "error.chain.configInvalidWithMessage"
+  | "error.chain.modelNotFound"
+  | "error.chain.checkConfig"
+  | "error.chain.didYouMean"
 
-function tr(translator: Translator | undefined, key: string, text: string, vars?: Record<string, string | number>) {
+type Translator = (key: ServerErrorKey, vars?: Record<string, string | number>) => string
+
+function tr(translator: Translator | undefined, key: ServerErrorKey, text: string, vars?: Record<string, string | number>) {
   if (!translator) return text
   const out = translator(key, vars)
 

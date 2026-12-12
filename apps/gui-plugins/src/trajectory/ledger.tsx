@@ -162,7 +162,7 @@ export function LedgerRow(props: {
     }
     if (row.kind === "turn") {
       // 标注放在正文前面：正文预览有一百多字，排在它后面的标注在窄表里永远被截掉。
-      const notes = row.skills.map((skill) => ctx.t("row.turn.skill", { name: skill.name, count: skill.chars }))
+      const notes = row.skills.map((skill) => ctx.plural("row.turn.skill", skill.chars, { name: skill.name }))
       if (row.files > 0) notes.push(ctx.plural("row.turn.files", row.files))
       return (
         <>

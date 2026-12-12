@@ -28,7 +28,7 @@
 | --- | --- | --- | --- |
 | 插件体系（宿主、SDK、内置与自定义插件） | [plugins](features/plugins.md) | 会话侧栏、设置 › 扩展 | `apps/app/src/runtime/plugin`、`apps/plugin`、`apps/gui-plugins`、`plugins` |
 | 轨迹页签 | [trajectory](features/trajectory.md) | 会话顶部页面条 › 轨迹（对话旁） | `apps/gui-plugins/src/trajectory` |
-| Agent team 页签 | [agent-team](features/agent-team.md) | 会话顶部页面条 › Agent team（对话/轨迹旁） | `apps/gui-plugins/src/agent-team` |
+| Agent 团队页签 | [agent-team](features/agent-team.md) | 会话顶部页面条 › Agent 团队（对话/轨迹旁） | `apps/gui-plugins/src/agent-team` |
 | 模式：极简模式、创造模式 | [modes](features/modes.md) | Agent 选择器 | `plugins/harness-modes`、`scripts/bundled-plugins.ts` |
 | 技能轨迹（skill-trail 插件） | [skill-trail](features/skill-trail.md) | 洞察页技能排行的取数 | `plugins/skill-trail` |
 | 词元去向（token-meter 插件） | [token-meter](features/token-meter.md) | 洞察页「词元去向」卡 | `plugins/token-meter` |
@@ -68,7 +68,7 @@
 | 插件、plugin、GUI 插件、内置插件、插件开关、插件桥接、terminal、文件面板、会话详情、/btw、sources、debug、Office、updater | [plugins](features/plugins.md) |
 | 目标、goal、/goal、续行、goal round、自动继续、评审、轮数、create_goal、goal-tool | [goal](features/goal.md) |
 | 轨迹、trajectory、请求、请求圆点、系统提示词、工具定义、step | [trajectory](features/trajectory.md) |
-| Agent team、agent-team、子代理、subagent、调用拓扑、工作区配色、Token 占比、全局占比、逐层分摊、套餐内 | [agent-team](features/agent-team.md) |
+| Agent 团队、Agent team、agent-team、子代理、subagent、调用拓扑、工作区配色、Token 占比、全局占比、逐层分摊、套餐内 | [agent-team](features/agent-team.md) |
 | 模式、极简模式、创造模式、内置模式、Agent preset、对照基线、harness-modes | [modes](features/modes.md) |
 | 技能轨迹、skill-trail、技能统计、技能排行 | [skill-trail](features/skill-trail.md) |
 | 词元去向、token-meter、词元统计、按用途归因、token 去向 | [token-meter](features/token-meter.md) |

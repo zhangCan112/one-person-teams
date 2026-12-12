@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@opt-harness/plugin-goal-tool",
   "version": "0.1.0",
-  "description": "OpenCode plugin: the create_goal tool, which lets the model give its session a goal through the official /goal command. Bundled with OPT Harness.",
+  "description": "OpenCode plugin: the create_goal tool, which lets the model give its session a goal through the official /goal command. Bundled with One Person Teams.",
   "private": true,
   "type": "module",
   "license": "MIT",

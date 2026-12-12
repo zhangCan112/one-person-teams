@@ -1,5 +1,5 @@
 // page-probe: a throwaway third-party plugin. It registers one side tab and one main page, each showing one line,
-// to check that a plugin from the config can add pages to the OPT Harness window.
+// to check that a plugin from the config can add pages to the One Person Teams window.
 import { Panel, Plugin } from "@opencode/plugin/gui"
 
 export default Plugin.define({

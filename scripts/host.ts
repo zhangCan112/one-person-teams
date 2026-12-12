@@ -16,6 +16,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import WebSocket from "ws"
 import { ensureBundledPluginsOrExplain } from "./bundled-plugins"
+import { t } from "./cli-i18n"
 import { isLoopback, lanAddresses, lanArgs, lanWarning, listenHost, loopback } from "./listen-address"
 import { managedServiceUrl } from "./service-url"
 import { renderQr } from "./qr"
@@ -43,7 +44,9 @@ interface Sockets {
 }
 
 if (!existsSync(new URL("index.html", dist))) {
-  console.error(`没有找到构建产物：${dist.pathname}。先执行 bun run build。`)
+  console.error(
+    t(`没有找到构建产物：${dist.pathname}。先执行 bun run build。`, `No build output at ${dist.pathname}. Run bun run build first.`),
+  )
   process.exit(1)
 }
 
@@ -51,12 +54,17 @@ if (!existsSync(new URL("index.html", dist))) {
 const reachable = await fetch(target + "/api/info")
   .then((response) => response.status)
   .catch((error) => {
-    console.error(`连不上官方托管服务 ${target}（${error.code ?? error.message}）。`)
-    console.error("请先启动它：opencode service start")
+    console.error(
+      t(
+        `连不上官方托管服务 ${target}（${error.code ?? error.message}）。`,
+        `Cannot reach the managed service at ${target} (${error.code ?? error.message}).`,
+      ),
+    )
+    console.error(t("请先启动它：opencode service start", "Start it first: opencode service start"))
     process.exit(1)
   })
 
-console.log(`官方托管服务 ${target} 在运行（/api/info -> ${reachable}）`)
+console.log(t(`官方托管服务 ${target} 在运行（/api/info -> ${reachable}）`, `Managed service ${target} is up (/api/info -> ${reachable})`))
 
 // 自带的服务端插件（两个模式）：装好、保持最新，再开始提供界面
 await ensureBundledPluginsOrExplain()
@@ -68,8 +76,15 @@ async function noteVersion(response: Response) {
   versionChecked = true
   const version = (await response.clone().json().catch(() => undefined))?.version
   if (typeof version !== "string") return
-  if (version === packageJson.version) console.log(`托管服务版本 v${version}，与 Web UI 期望的一致。`)
-  else console.warn(`托管服务是 v${version}，Web UI 是对着 v${packageJson.version} 写的。用起来有问题时，先升级全局 OpenCode 或调整仓库里的版本。`)
+  if (version === packageJson.version)
+    console.log(t(`托管服务版本 v${version}，与 Web UI 期望的一致。`, `Managed service is v${version}, the version this Web UI expects.`))
+  else
+    console.warn(
+      t(
+        `托管服务是 v${version}，Web UI 是对着 v${packageJson.version} 写的。用起来有问题时，先升级全局 OpenCode 或调整仓库里的版本。`,
+        `Managed service is v${version}, but this Web UI was written against v${packageJson.version}. If anything misbehaves, upgrade the global OpenCode first or adjust the version in the repository.`,
+      ),
+    )
 }
 
 const hopByHop = ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"]
@@ -162,16 +177,25 @@ const server = Bun.serve({
 
 // 监听 0.0.0.0 或 :: 时这个地址打不开浏览器，打开本机的。
 const origin = `http://${isLoopback(hostname) ? hostname : loopback}:${server.port}`
-console.log(`自有 Web UI：${origin}  （Ctrl+C 停止）`)
+console.log(t(`自有 Web UI：${origin}  （Ctrl+C 停止）`, `One Person Teams Web UI: ${origin}  (Ctrl+C to stop)`))
 
 if (!isLoopback(hostname)) {
-  console.warn(lanWarning("UI 托管进程"))
-  if (process.platform === "win32") console.log("别的设备连不上时，检查 Windows 防火墙是否放行了 Bun。")
+  console.warn(lanWarning(t("UI 托管进程", "the UI host")))
+  if (process.platform === "win32")
+    console.log(
+      t("别的设备连不上时，检查 Windows 防火墙是否放行了 Bun。", "If other devices cannot connect, check that the Windows firewall lets Bun through."),
+    )
   // 二维码里就是这个局域网地址，手机扫了直接打开浏览器。
   const addresses = lanAddresses(hostname)
-  if (addresses.length === 0) console.log("没有找到局域网地址：这台机器没有连着网络。")
+  if (addresses.length === 0)
+    console.log(t("没有找到局域网地址：这台机器没有连着网络。", "No LAN address found: this machine is not connected to a network."))
   for (const [index, address] of addresses.entries()) {
-    console.log(`局域网访问 ${index + 1}/${addresses.length}：http://${address}:${server.port}`)
+    console.log(
+      t(
+        `局域网访问 ${index + 1}/${addresses.length}：http://${address}:${server.port}`,
+        `LAN access ${index + 1}/${addresses.length}: http://${address}:${server.port}`,
+      ),
+    )
     console.log(renderQr(`http://${address}:${server.port}`))
   }
 }
