@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import type { SessionInfo, SessionMessageInfo } from "@opencode/client/promise"
+import { resolveCost } from "@opencode/plugin/gui"
 import {
   buildTopology,
-  computeFitTransform,
-  computeZoomTransform,
   directoryLabel,
   discoverMentionedChildIDs,
   extractParentCommunications,
@@ -11,12 +10,13 @@ import {
   findRootSessionID,
   formatClock,
   formatVariant,
-  layoutTopology,
+  nodeDurationMs,
   normalizeDirectory,
   reasoningVariant,
-  resolveBilling,
   tokenShares,
 } from "./topology"
+import { layoutTopology } from "./layout"
+import { computeFitTransform, computeFocusTransform, computeZoomTransform } from "./viewport"
 
 function makeSession(
   id: string,
@@ -295,6 +295,71 @@ describe("agent-team topology", () => {
         }
       }
     }
+  })
+
+  test("TB layout wraps flat two-level children into left-aligned rows that fit 100% viewport width with orthogonal edges", () => {
+    const root = makeSession("ses_root", { created: 100 })
+    const children = Array.from({ length: 7 }, (_, idx) =>
+      makeSession(`ses_c${idx + 1}`, { parentID: "ses_root", created: 200 + idx }),
+    )
+    const graph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [root, ...children],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+
+    // 1440px viewport fits 4 cards per row at 100% zoom -> 7 children wrap into 4 + 3 rows.
+    const wrapped = layoutTopology(graph, "tb", { viewportWidth: 1_440 })
+    const positionedChildren = children.map((c) => wrapped.nodeById.get(c.id)!)
+
+    // Row 0: c1..c4 share the same y; Row 1: c5..c7 share a lower y and left-align to c1..c3.
+    const row0Y = positionedChildren[0]!.y
+    const row1Y = positionedChildren[4]!.y
+    expect(row1Y).toBeGreaterThan(row0Y + positionedChildren[0]!.height)
+    for (let i = 0; i < 4; i++) expect(positionedChildren[i]!.y).toBe(row0Y)
+    for (let i = 4; i < 7; i++) {
+      expect(positionedChildren[i]!.y).toBe(row1Y)
+      expect(positionedChildren[i]!.x).toBe(positionedChildren[i - 4]!.x)
+    }
+
+    // All nodes are non-overlapping and edges use orthogonal segments (L / Q) rather than cubic Bezier (C).
+    for (let i = 0; i < wrapped.nodes.length; i++) {
+      for (let j = i + 1; j < wrapped.nodes.length; j++) {
+        const a = wrapped.nodes[i]!
+        const b = wrapped.nodes[j]!
+        const separated =
+          a.x + a.width <= b.x ||
+          b.x + b.width <= a.x ||
+          a.y + a.height <= b.y ||
+          b.y + b.height <= a.y
+        expect(separated).toBe(true)
+      }
+    }
+    expect(wrapped.edges.length).toBe(7)
+    for (const edge of wrapped.edges) {
+      expect(edge.path.includes(" C ")).toBe(false)
+      expect(edge.path.includes(" L ")).toBe(true)
+    }
+
+    // When all children fit in one row at 100% zoom, stay single-row.
+    const wide = layoutTopology(graph, "tb", { viewportWidth: 3_000 })
+    const wideChildren = children.map((c) => wide.nodeById.get(c.id)!)
+    for (const child of wideChildren) expect(child.y).toBe(wideChildren[0]!.y)
+
+    // When a grandchild exists (3 levels), keep standard tree layout without wrapping.
+    const grandchild = makeSession("ses_g1", { parentID: "ses_c1", created: 300 })
+    const deepGraph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [root, ...children, grandchild],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    const deepLayout = layoutTopology(deepGraph, "tb", { viewportWidth: 1_440 })
+    const deepChildren = children.map((c) => deepLayout.nodeById.get(c.id)!)
+    for (const child of deepChildren) expect(child.y).toBe(deepChildren[0]!.y)
   })
 
   test("top-left anchors solo and single-child graphs to top-left while keeping multi-child parents vertically centered", () => {
@@ -653,15 +718,18 @@ describe("agent-team topology", () => {
     const zero = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
     const refPrice = { input: 1, output: 4, cacheRead: 0.2, cacheWrite: 0.5 }
     // 1M * $1 + (0.2M + 0.3M) * $4 + 0.5M * $0.2 + 0.1M * $0.5 = 1 + 2 + 0.1 + 0.05 = 3.15
-    expect(resolveBilling(0.067, tokens, refPrice)).toEqual({ kind: "actual", amount: 0.067 })
-    expect(resolveBilling(0.0001, zero, refPrice)).toEqual({ kind: "actual", amount: 0.0001 })
-    const refResult = resolveBilling(0, tokens, refPrice)
+    expect(resolveCost({ officialCost: 0.067, tokens, price: refPrice })).toEqual({ kind: "actual", amount: 0.067 })
+    expect(resolveCost({ officialCost: 0.0001, tokens: zero, price: refPrice })).toEqual({
+      kind: "actual",
+      amount: 0.0001,
+    })
+    const refResult = resolveCost({ officialCost: 0, tokens, price: refPrice })
     expect(refResult.kind).toBe("reference")
     expect(refResult.amount).toBeCloseTo(3.15, 6)
-    expect(resolveBilling(0, tokens, undefined)).toEqual({ kind: "plan", amount: 0 })
-    expect(resolveBilling(0, zero, refPrice)).toEqual({ kind: "none", amount: 0 })
-    expect(resolveBilling(Number.NaN, tokens, undefined)).toEqual({ kind: "plan", amount: 0 })
-    expect(resolveBilling(-1, zero, undefined)).toEqual({ kind: "none", amount: 0 })
+    expect(resolveCost({ officialCost: 0, tokens, price: undefined })).toEqual({ kind: "plan", amount: 0 })
+    expect(resolveCost({ officialCost: 0, tokens: zero, price: refPrice })).toEqual({ kind: "none", amount: 0 })
+    expect(resolveCost({ officialCost: Number.NaN, tokens, price: undefined })).toEqual({ kind: "plan", amount: 0 })
+    expect(resolveCost({ officialCost: -1, tokens: zero, price: undefined })).toEqual({ kind: "none", amount: 0 })
 
     const graph = buildTopology({
       currentSessionID: "ses_root",
@@ -780,5 +848,85 @@ describe("agent-team topology", () => {
     const formatted = formatClock(ts, "en-US")
     expect(formatted).toMatch(/3:04:05\s*PM/i)
     expect(formatted).not.toBe(formatClock(ts))
+  })
+
+  test("nodeDurationMs derives the shown duration from timestamps and a live now, never from the graph build", () => {
+    // A running node counts from its start to `now`, clamped at zero for a clock behind the start.
+    const running = { status: "running" as const, startedAt: 1_000, endedAt: undefined, durationMs: undefined }
+    expect(nodeDurationMs(running, 5_000)).toBe(4_000)
+    expect(nodeDurationMs(running, 500)).toBe(0)
+
+    // A finished node runs from its start to its end.
+    expect(nodeDurationMs({ status: "succeeded", startedAt: 1_000, endedAt: 3_500, durationMs: undefined }, 9_000)).toBe(
+      2_500,
+    )
+
+    // Nothing to show: no start at all, or an end that never moved past the start.
+    expect(nodeDurationMs({ status: "idle", startedAt: undefined, endedAt: undefined, durationMs: undefined }, 9_000)).toBeUndefined()
+    expect(nodeDurationMs({ status: "idle", startedAt: 1_000, endedAt: undefined, durationMs: undefined }, 9_000)).toBeUndefined()
+
+    // An explicit duration overrides the timestamps.
+    expect(nodeDurationMs({ status: "succeeded", startedAt: 1_000, endedAt: 3_500, durationMs: 750 }, 9_000)).toBe(750)
+
+    // buildTopology records timestamps only: a running node carries no end and no duration, so one graph serves
+    // every tick and the UI derives the elapsed time per render.
+    const graph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [makeSession("ses_root", { created: 1_000 })],
+      statusOf: () => "running",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    const node = graph.nodes.get("ses_root")!
+    expect(node.startedAt).toBe(1_000)
+    expect(node.endedAt).toBeUndefined()
+    expect(node.durationMs).toBeUndefined()
+    expect(nodeDurationMs(node, 4_000)).toBe(3_000)
+    expect(nodeDurationMs(node, 6_000)).toBe(5_000)
+
+    // A finished session records its end, and its duration stops following the clock.
+    const doneGraph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [makeSession("ses_root", { created: 1_000 })],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    const done = doneGraph.nodes.get("ses_root")!
+    expect(done.startedAt).toBe(1_000)
+    expect(done.endedAt).toBe(1_500)
+    expect(nodeDurationMs(done, 99_000)).toBe(500)
+  })
+
+  test("computeFocusTransform centers one node at the viewport middle and refuses what it cannot focus", () => {
+    const graph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [
+        makeSession("ses_root", { created: 1_000 }),
+        makeSession("ses_child", { parentID: "ses_root", created: 2_000 }),
+      ],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    const lay = layoutTopology(graph, "lr")
+    const viewport = { width: 1_000, height: 700 }
+
+    const child = lay.nodeById.get("ses_child")!
+    const focused = computeFocusTransform(lay, viewport, "ses_child", 0.8)
+    expect(focused).toBeDefined()
+    expect(focused!.zoom).toBe(0.8)
+    // The node's center lands exactly on the viewport center.
+    expect((child.x + child.width / 2) * focused!.zoom + focused!.x).toBeCloseTo(viewport.width / 2, 5)
+    expect((child.y + child.height / 2) * focused!.zoom + focused!.y).toBeCloseTo(viewport.height / 2, 5)
+    expect(focused).toEqual({
+      x: viewport.width / 2 - (child.x + child.width / 2) * 0.8,
+      y: viewport.height / 2 - (child.y + child.height / 2) * 0.8,
+      zoom: 0.8,
+    })
+
+    // A node outside the layout, or a viewport without size, keeps the caller's current view.
+    expect(computeFocusTransform(lay, viewport, "ses_missing", 1)).toBeUndefined()
+    expect(computeFocusTransform(lay, { width: 0, height: 0 }, "ses_child", 1)).toBeUndefined()
   })
 })

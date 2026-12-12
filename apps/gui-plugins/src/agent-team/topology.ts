@@ -2,8 +2,6 @@ import type { SessionInfo, SessionMessageInfo, TokenUsageInfo } from "@opencode/
 import { resolveCost, type ModelPrice, type ModelPriceRef, type ResolvedCost } from "@opencode/plugin/gui"
 
 export type NodeStatus = "running" | "succeeded" | "failed" | "interrupted" | "idle"
-export type LayoutDirection = "lr" | "tb"
-export type ViewportAlign = "top-left" | "center"
 export type FilterMode = "all" | "running"
 export type TokenShareMode = "global" | "nested"
 
@@ -86,6 +84,11 @@ export type TopologyNode = {
   readonly status: NodeStatus
   readonly created: number
   readonly updated: number
+  /** When the session's work began: its last busy start, or its creation. Undefined when the server has no time. */
+  readonly startedAt: number | undefined
+  /** When the session's work finished: its idle or updated time. Undefined while it runs or never ran past its start. */
+  readonly endedAt: number | undefined
+  /** A fixed duration in milliseconds that overrides the timestamps; `buildTopology` leaves it unset. */
   readonly durationMs: number | undefined
   readonly cost: number
   readonly billing: BillingKind
@@ -138,41 +141,7 @@ export type TopologyGraph = {
   }
 }
 
-export type PositionedNode = {
-  readonly node: TopologyNode
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
-}
-
-export type PositionedEdge = {
-  readonly edge: TopologyEdge
-  readonly path: string
-  readonly labelX: number
-  readonly labelY: number
-  readonly targetX: number
-  readonly targetY: number
-}
-
-export type TopologyLayout = {
-  readonly direction: LayoutDirection
-  readonly width: number
-  readonly height: number
-  readonly nodes: readonly PositionedNode[]
-  readonly nodeById: ReadonlyMap<string, PositionedNode>
-  readonly edges: readonly PositionedEdge[]
-}
-
-export const NODE_WIDTH = 292
-export const NODE_HEIGHT = 164
-
 const SUBCALL_WINDOW_MS = 2_500
-const CANVAS_PAD = 48
-const LR_GAP_X = 88
-const LR_GAP_Y = 22
-const TB_GAP_X = 28
-const TB_GAP_Y = 82
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -216,6 +185,24 @@ export function workspaceLegend(nodes: Iterable<TopologyNode>): WorkspaceEntry[]
     }
   }
   return [...entries.values()].sort((a, b) => a.tone - b.tone)
+}
+
+/**
+ * A hue assigner for workspace directories: one hue index per distinct directory, in order of first appearance.
+ * `buildTopology` and `filterTopology` both number the workspaces on screen this way, each with its own assigner,
+ * so a hue always names one directory within one graph.
+ */
+function createToneAssigner(): (directory: string) => number {
+  const toneByKey = new Map<string, number>()
+  return (directory: string) => {
+    const key = normalizeDirectory(directory)
+    let tone = toneByKey.get(key)
+    if (tone === undefined) {
+      tone = toneByKey.size
+      toneByKey.set(key, tone)
+    }
+    return tone
+  }
 }
 
 function toolContentText(content: unknown): string {
@@ -528,24 +515,33 @@ function resolveStatus(info: SessionInfo | undefined, liveStatus: "idle" | "runn
   return "idle"
 }
 
-function resolveDuration(info: SessionInfo | undefined, status: NodeStatus): number | undefined {
+/** A session's work start: its last busy start, or its creation when the server never recorded busy. */
+function startedAtOf(info: SessionInfo | undefined): number | undefined {
   if (!info) return undefined
-  if (status === "running") {
-    const start = info.time.busy ?? info.time.created
-    return Math.max(0, Date.now() - start)
-  }
-  const end = info.time.idle ?? info.time.updated
-  if (end > info.time.created) return end - info.time.created
-  return undefined
+  return info.time.busy ?? info.time.created
 }
 
-/** Derive whether a session shows an actual USD cost, a reference USD cost, a subscription plan label, or nothing. */
-export function resolveBilling(
-  cost: number,
-  tokens: TokenUsageInfo | undefined,
-  price?: ModelPrice,
-): ResolvedCost {
-  return resolveCost({ officialCost: cost, tokens, price })
+/** A session's work end; undefined while it runs, or when the server never moved it past its start. */
+function endedAtOf(info: SessionInfo | undefined, startedAt: number | undefined): number | undefined {
+  if (!info || startedAt === undefined) return undefined
+  const end = info.time.idle ?? info.time.updated
+  return end > startedAt ? end : undefined
+}
+
+/**
+ * The duration a node shows, in milliseconds. A node's `durationMs` overrides when set; a running node runs from
+ * its start until `now`; a finished node ran from its start to its end. Returns undefined when the node carries no
+ * usable time, so the UI shows its no-duration marker.
+ */
+export function nodeDurationMs(
+  node: Pick<TopologyNode, "status" | "startedAt" | "endedAt" | "durationMs">,
+  now: number,
+): number | undefined {
+  if (node.durationMs !== undefined) return node.durationMs
+  if (node.startedAt === undefined) return undefined
+  if (node.status === "running") return Math.max(0, now - node.startedAt)
+  if (node.endedAt === undefined) return undefined
+  return Math.max(0, node.endedAt - node.startedAt)
 }
 
 /**
@@ -612,6 +608,8 @@ export type BuildTopologyInput = {
 
 /**
  * Build the complete Root -> Child -> Grandchild (...) session topology graph.
+ * Pure against the clock: running nodes record only their timestamps, and the UI derives their elapsed duration
+ * from `nodeDurationMs`, so the graph only rebuilds when sessions or messages change.
  */
 export function buildTopology(input: BuildTopologyInput): TopologyGraph {
   const sessionMap = new Map<string, SessionInfo>()
@@ -706,7 +704,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
   const mainCanonicalRaw =
     mainProject !== undefined && mainProject !== "global" ? input.projectCanonicalOf?.(mainProject) : undefined
   const mainCanonical = mainCanonicalRaw ? normalizeDirectory(mainCanonicalRaw) : undefined
-  const toneByKey = new Map<string, number>()
+  const toneOf = createToneAssigner()
 
   const isSameProject = (projectID: string | undefined): boolean => {
     if (mainProject === undefined || mainProject === "global" || projectID === undefined || projectID === "global") {
@@ -731,12 +729,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       return { kind: "subfolder", directory, label: relative || directoryLabel(directory), tone: -1 }
     }
     const kind: WorkspaceKind = isSameProject(info?.projectID) ? "worktree" : "other"
-    let tone = toneByKey.get(key)
-    if (tone === undefined) {
-      tone = toneByKey.size
-      toneByKey.set(key, tone)
-    }
-    return { kind, directory, label: directoryLabel(directory), tone }
+    return { kind, directory, label: directoryLabel(directory), tone: toneOf(directory) }
   }
 
   for (const id of orderedNodeIDs) {
@@ -763,8 +756,9 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
     const nodeTokens = ownTokensById.get(id) ?? 0
     const modelRef = info?.model ?? inferModelFromMessages(input.messagesOf(id))
     const price = modelRef ? input.priceOf?.({ providerID: modelRef.providerID, modelID: modelRef.id }) : undefined
-    const resolved = resolveBilling(info?.cost ?? 0, info?.tokens, price)
+    const resolved = resolveCost({ officialCost: info?.cost ?? 0, tokens: info?.tokens, price })
 
+    const startedAt = startedAtOf(info)
     const node: TopologyNode = {
       id,
       parentID,
@@ -780,7 +774,9 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       status,
       created: info?.time.created ?? 0,
       updated: info?.time.updated ?? 0,
-      durationMs: resolveDuration(info, status),
+      startedAt,
+      endedAt: status === "running" ? undefined : endedAtOf(info, startedAt),
+      durationMs: undefined,
       cost: resolved.amount,
       billing: resolved.kind,
       tokens: info?.tokens,
@@ -875,7 +871,7 @@ export function filterTopology(graph: TopologyGraph, filter: FilterMode): Topolo
   }
 
   // Hues count only the workspaces still on screen, so the legend never lists one whose every session is hidden.
-  const toneByKey = new Map<string, number>()
+  const toneOf = createToneAssigner()
   const nodes = new Map<string, TopologyNode>()
   const orderedNodeIDs: string[] = []
   for (const id of graph.orderedNodeIDs) {
@@ -887,15 +883,9 @@ export function filterTopology(graph: TopologyGraph, filter: FilterMode): Topolo
       nodes.set(id, { ...orig, children: orig.children.filter((cid) => keep.has(cid)) })
       continue
     }
-    const key = normalizeDirectory(workspace.directory)
-    let tone = toneByKey.get(key)
-    if (tone === undefined) {
-      tone = toneByKey.size
-      toneByKey.set(key, tone)
-    }
     nodes.set(id, {
       ...orig,
-      workspace: { ...workspace, tone },
+      workspace: { ...workspace, tone: toneOf(workspace.directory) },
       children: orig.children.filter((cid) => keep.has(cid)),
     })
   }
@@ -911,282 +901,6 @@ export function filterTopology(graph: TopologyGraph, filter: FilterMode): Topolo
     edges,
     edgeByChild,
     workspaces: workspaceLegend(nodes.values()),
-  }
-}
-
-/**
- * Compute clean hierarchical tree coordinates for either LR (left-to-right) or TB (top-to-bottom).
- */
-export function layoutTopology(graph: TopologyGraph, direction: LayoutDirection): TopologyLayout {
-  const root = graph.nodes.get(graph.rootID)
-  if (!root) {
-    return { direction, width: 0, height: 0, nodes: [], nodeById: new Map(), edges: [] }
-  }
-
-  const primarySpan = direction === "lr" ? NODE_WIDTH : NODE_HEIGHT
-  const primaryGap = direction === "lr" ? LR_GAP_X : TB_GAP_Y
-  const secondarySpan = direction === "lr" ? NODE_HEIGHT : NODE_WIDTH
-  const secondaryGap = direction === "lr" ? LR_GAP_Y : TB_GAP_X
-
-  // Measure the secondary-axis extent of each subtree.
-  const subtreeExtent = new Map<string, number>()
-  const measure = (id: string): number => {
-    const node = graph.nodes.get(id)
-    if (!node || node.children.length === 0) {
-      subtreeExtent.set(id, secondarySpan)
-      return secondarySpan
-    }
-    let total = 0
-    for (let i = 0; i < node.children.length; i++) {
-      if (i > 0) total += secondaryGap
-      total += measure(node.children[i]!)
-    }
-    const extent = Math.max(secondarySpan, total)
-    subtreeExtent.set(id, extent)
-    return extent
-  }
-  measure(graph.rootID)
-
-  // Assign coordinates top-down, centering each parent against its children's span.
-  const placed: PositionedNode[] = []
-  const nodeById = new Map<string, PositionedNode>()
-
-  const place = (id: string, depth: number, secondaryStart: number) => {
-    const node = graph.nodes.get(id)
-    if (!node) return
-    const extent = subtreeExtent.get(id) ?? secondarySpan
-    const primaryPos = CANVAS_PAD + depth * (primarySpan + primaryGap)
-    const secondaryCenter = secondaryStart + extent / 2
-    const secondaryPos = secondaryCenter - secondarySpan / 2
-
-    const item: PositionedNode =
-      direction === "lr"
-        ? { node, x: primaryPos, y: secondaryPos, width: NODE_WIDTH, height: NODE_HEIGHT }
-        : { node, x: secondaryPos, y: primaryPos, width: NODE_WIDTH, height: NODE_HEIGHT }
-
-    placed.push(item)
-    nodeById.set(id, item)
-
-    if (node.children.length === 0) return
-
-    let childrenTotal = 0
-    for (let i = 0; i < node.children.length; i++) {
-      if (i > 0) childrenTotal += secondaryGap
-      childrenTotal += subtreeExtent.get(node.children[i]!) ?? secondarySpan
-    }
-    let cursor = secondaryCenter - childrenTotal / 2
-    for (const childID of node.children) {
-      const childExtent = subtreeExtent.get(childID) ?? secondarySpan
-      place(childID, depth + 1, cursor)
-      cursor += childExtent + secondaryGap
-    }
-  }
-
-  place(graph.rootID, 0, CANVAS_PAD)
-
-  let maxX = 0
-  let maxY = 0
-  for (const item of placed) {
-    if (item.x + item.width > maxX) maxX = item.x + item.width
-    if (item.y + item.height > maxY) maxY = item.y + item.height
-  }
-
-  // Build smooth cubic Bezier curves between parent and child anchors.
-  const edges: PositionedEdge[] = []
-  for (const edge of graph.edges) {
-    const from = nodeById.get(edge.parentID)
-    const to = nodeById.get(edge.childID)
-    if (!from || !to) continue
-
-    if (direction === "lr") {
-      const x1 = from.x + from.width
-      const y1 = from.y + from.height / 2
-      const x2 = to.x
-      const y2 = to.y + to.height / 2
-      const bend = Math.max(32, (x2 - x1) * 0.48)
-      const path = `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`
-      edges.push({
-        edge,
-        path,
-        labelX: (x1 + x2) / 2,
-        labelY: (y1 + y2) / 2,
-        targetX: x2,
-        targetY: y2,
-      })
-    } else {
-      const x1 = from.x + from.width / 2
-      const y1 = from.y + from.height
-      const x2 = to.x + to.width / 2
-      const y2 = to.y
-      const bend = Math.max(28, (y2 - y1) * 0.48)
-      const path = `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`
-      edges.push({
-        edge,
-        path,
-        labelX: (x1 + x2) / 2,
-        labelY: (y1 + y2) / 2,
-        targetX: x2,
-        targetY: y2,
-      })
-    }
-  }
-
-  return {
-    direction,
-    width: maxX + CANVAS_PAD,
-    height: maxY + CANVAS_PAD,
-    nodes: placed,
-    nodeById,
-    edges,
-  }
-}
-
-export type ViewportTransform = {
-  readonly x: number
-  readonly y: number
-  readonly zoom: number
-}
-
-/**
- * Compute viewport pan & zoom to fit the laid-out tree inside `viewport`,
- * anchoring the tree's content bounding box either to the top-left margin or centered.
- */
-export function computeFitTransform(
-  layout: TopologyLayout,
-  viewport: { readonly width: number; readonly height: number },
-  align: ViewportAlign,
-  options?: { readonly minZoom?: number; readonly maxZoom?: number; readonly pad?: number },
-): ViewportTransform {
-  const pad = options?.pad ?? 28
-  const minZoom = options?.minZoom ?? 0.35
-  const maxZoom = options?.maxZoom ?? 1
-
-  if (layout.nodes.length === 0 || viewport.width <= 0 || viewport.height <= 0) {
-    return { x: pad, y: pad, zoom: 1 }
-  }
-
-  let minX = Number.POSITIVE_INFINITY
-  let minY = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let maxY = Number.NEGATIVE_INFINITY
-  for (const item of layout.nodes) {
-    if (item.x < minX) minX = item.x
-    if (item.y < minY) minY = item.y
-    if (item.x + item.width > maxX) maxX = item.x + item.width
-    if (item.y + item.height > maxY) maxY = item.y + item.height
-  }
-
-  const contentW = Math.max(1, maxX - minX)
-  const contentH = Math.max(1, maxY - minY)
-  const availW = Math.max(120, viewport.width - pad * 2)
-  const availH = Math.max(120, viewport.height - pad * 2)
-  const rawZoom = Math.min(availW / contentW, availH / contentH, maxZoom)
-  const zoom = Math.min(maxZoom, Math.max(minZoom, rawZoom))
-
-  if (align === "top-left") {
-    return {
-      x: pad - minX * zoom,
-      y: pad - minY * zoom,
-      zoom,
-    }
-  }
-
-  return {
-    x: (viewport.width - contentW * zoom) / 2 - minX * zoom,
-    y: (viewport.height - contentH * zoom) / 2 - minY * zoom,
-    zoom,
-  }
-}
-
-/**
- * Compute the next viewport pan & zoom for a zoom step.
- * - With an explicit pointer `anchor` (wheel zoom), keeps that pointer point fixed on screen.
- * - Without an anchor (toolbar `+`/`-` buttons), anchors on the tree itself (its top-left corner while visible in
- *   `top-left` alignment, else the center of its visible portion) and keeps a fitting tree inside the viewport so
- *   repeated zoom-in clicks never slide the tree off-screen.
- */
-export function computeZoomTransform(input: {
-  readonly layout: TopologyLayout
-  readonly viewport: { readonly width: number; readonly height: number }
-  readonly current: ViewportTransform
-  readonly align: ViewportAlign
-  readonly factor: number
-  readonly anchor?: { readonly x: number; readonly y: number }
-  readonly minZoom?: number
-  readonly maxZoom?: number
-  readonly pad?: number
-}): ViewportTransform {
-  const minZoom = input.minZoom ?? 0.35
-  const maxZoom = input.maxZoom ?? 1.8
-  const pad = input.pad ?? 28
-  const prev = input.current.zoom
-  const next = Math.min(maxZoom, Math.max(minZoom, prev * input.factor))
-  if (next === prev) return input.current
-
-  const ratio = next / prev
-  if (input.anchor !== undefined) {
-    return {
-      x: input.anchor.x - (input.anchor.x - input.current.x) * ratio,
-      y: input.anchor.y - (input.anchor.y - input.current.y) * ratio,
-      zoom: next,
-    }
-  }
-
-  const { layout, viewport, current, align } = input
-  if (layout.nodes.length === 0 || viewport.width <= 0 || viewport.height <= 0) {
-    const cx = viewport.width / 2
-    const cy = viewport.height / 2
-    return {
-      x: cx - (cx - current.x) * ratio,
-      y: cy - (cy - current.y) * ratio,
-      zoom: next,
-    }
-  }
-
-  let minX = Number.POSITIVE_INFINITY
-  let minY = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let maxY = Number.NEGATIVE_INFINITY
-  for (const item of layout.nodes) {
-    if (item.x < minX) minX = item.x
-    if (item.y < minY) minY = item.y
-    if (item.x + item.width > maxX) maxX = item.x + item.width
-    if (item.y + item.height > maxY) maxY = item.y + item.height
-  }
-
-  const zoomAxis = (pan: number, min: number, max: number, vpSize: number): number => {
-    const sStart = pan + min * prev
-    const sEnd = pan + max * prev
-    const overlaps = sEnd > 0 && sStart < vpSize
-    let anchor = vpSize / 2
-    if (align === "top-left" && sStart >= 0 && sStart < vpSize) {
-      anchor = sStart
-    } else if (overlaps) {
-      anchor = (Math.max(0, sStart) + Math.min(vpSize, sEnd)) / 2
-    }
-
-    let nextPan = anchor - (anchor - pan) * ratio
-    if (!overlaps) return nextPan
-
-    const nStart = nextPan + min * next
-    const nEnd = nextPan + max * next
-    const nSpan = nEnd - nStart
-    const margin = Math.min(pad, vpSize / 4)
-
-    if (nSpan <= vpSize - margin * 2) {
-      if (nStart < margin) nextPan += margin - nStart
-      else if (nEnd > vpSize - margin) nextPan -= nEnd - (vpSize - margin)
-    } else {
-      if (nEnd < margin) nextPan += margin - nEnd
-      else if (nStart > vpSize - margin) nextPan -= nStart - (vpSize - margin)
-    }
-    return nextPan
-  }
-
-  return {
-    x: zoomAxis(current.x, minX, maxX, viewport.width),
-    y: zoomAxis(current.y, minY, maxY, viewport.height),
-    zoom: next,
   }
 }
 
@@ -1221,10 +935,6 @@ export function formatTokenCount(total: number): string {
   if (total < 1_000) return `${Math.round(total)}`
   if (total < 1_000_000) return `${(total / 1_000).toFixed(1)}k`
   return `${(total / 1_000_000).toFixed(2)}M`
-}
-
-export function formatTokens(tokens: TokenUsageInfo | undefined): string {
-  return formatTokenCount(sumTokens(tokens))
 }
 
 /**
