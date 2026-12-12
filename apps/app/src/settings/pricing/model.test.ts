@@ -5,7 +5,7 @@ import {
   cleanStoredPrice,
   formatUnitPrice,
   normalizeStoredPrice,
-  officialPriceSet,
+  officialPriceMap,
   parseModelPriceKey,
   parsePriceInput,
   resolveActiveReferencePrice,
@@ -59,13 +59,19 @@ describe("model pricing helpers", () => {
     expect(parseModelPriceKey("provider/")).toBeUndefined()
   })
 
-  test("disables saved reference prices automatically when official catalog pricing appears", () => {
-    const officialKeys = officialPriceSet([
+  test("prefers official catalog unit prices over saved entries and supports zero-billed subscription models", () => {
+    const officialPrices = officialPriceMap([
       {
         providerID: "anthropic",
         id: "claude-sonnet-4",
         status: "active",
         cost: [{ input: 3, output: 15, cache: { read: 0.3, write: 3.75 } }],
+      },
+      {
+        providerID: "opencode-go",
+        id: "glm-5.3-flash",
+        status: "active",
+        cost: [{ input: 0.15, output: 0.5, cache: { read: 0.03, write: 0 } }],
       },
       {
         providerID: "zhipuai-coding-plan",
@@ -81,9 +87,20 @@ describe("model pricing helpers", () => {
       },
     ])
 
-    expect(officialKeys.has("anthropic/claude-sonnet-4")).toBe(true)
-    expect(officialKeys.has("zhipuai-coding-plan/glm-5.4")).toBe(false)
-    expect(officialKeys.has("legacy/old")).toBe(false)
+    expect(officialPrices.get("anthropic/claude-sonnet-4")).toEqual({
+      input: 3,
+      output: 15,
+      cacheRead: 0.3,
+      cacheWrite: 3.75,
+    })
+    expect(officialPrices.get("opencode-go/glm-5.3-flash")).toEqual({
+      input: 0.15,
+      output: 0.5,
+      cacheRead: 0.03,
+      cacheWrite: 0,
+    })
+    expect(officialPrices.has("zhipuai-coding-plan/glm-5.4")).toBe(false)
+    expect(officialPrices.has("legacy/old")).toBe(false)
 
     const stored = {
       "anthropic/claude-sonnet-4": { input: 2, output: 10 },
@@ -91,17 +108,24 @@ describe("model pricing helpers", () => {
       "empty/zero": { input: 0, output: 0 },
     }
 
-    // Superseded by official catalog price -> automatically disabled.
+    // Superseded by official catalog price -> official catalog price wins over the stale user entry.
     expect(
-      resolveActiveReferencePrice(stored, officialKeys, { providerID: "anthropic", modelID: "claude-sonnet-4" }),
-    ).toBeUndefined()
+      resolveActiveReferencePrice(stored, officialPrices, { providerID: "anthropic", modelID: "claude-sonnet-4" }),
+    ).toEqual({ input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 })
+
+    // Subscription model with official catalog pricing and no saved entry -> falls back to catalog unit price.
+    expect(
+      resolveActiveReferencePrice(stored, officialPrices, { providerID: "opencode-go", modelID: "glm-5.3-flash" }),
+    ).toEqual({ input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0 })
 
     // No official price -> active reference price returned with blank fields normalized to 0.
     expect(
-      resolveActiveReferencePrice(stored, officialKeys, { providerID: "zhipuai-coding-plan", modelID: "glm-5.4" }),
+      resolveActiveReferencePrice(stored, officialPrices, { providerID: "zhipuai-coding-plan", modelID: "glm-5.4" }),
     ).toEqual({ input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 })
 
-    expect(activeReferencePrices(stored, officialKeys)).toEqual({
+    expect(activeReferencePrices(stored, officialPrices)).toEqual({
+      "anthropic/claude-sonnet-4": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+      "opencode-go/glm-5.3-flash": { input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0 },
       "zhipuai-coding-plan/glm-5.4": { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
     })
   })

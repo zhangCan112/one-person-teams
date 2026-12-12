@@ -22,6 +22,7 @@ import { uuid } from "@opencode/util/uuid"
 import {
   type App,
   type Layout,
+  type ModelPrice,
   type MountedSession,
   type NotifyOptions,
   type NotifyResult,
@@ -54,7 +55,7 @@ import { showToast } from "@/shell/notifications/toast"
 import { useCurrentRoute, useLayout } from "@/shell/state/layout"
 import { sessionPaneTab, sessionTabPane, type SessionPane } from "@/shell/state/session-tabs"
 import { terminalFontFamily, useSettings } from "@/settings/model"
-import { activeReferencePrices, officialPriceSet, resolveActiveReferencePrice } from "@/settings/pricing/model"
+import { activeReferencePrices, officialPriceMap, resolveActiveReferencePrice } from "@/settings/pricing/model"
 import { useSettingsSurface } from "@/settings/surface"
 import { fitsSidePane } from "@/session/session-panel-width"
 import { formatKeybindParts, useCommand } from "@/shell/commands/command"
@@ -1185,31 +1186,33 @@ export function createPluginAttachment(apis: HostApis) {
     return result
   }
 
-  const officialKeysFor = (options?: PricingLookupOptions): ReadonlySet<string> => {
+  const officialPricesFor = (options?: PricingLookupOptions): ReadonlyMap<string, ModelPrice> => {
     if (options?.server) {
       const ctx = global.serverCtx(ServerConnection.Key.make(options.server))
       const list =
         (options.directory ? ctx?.data.location.model.list({ directory: options.directory }) : undefined) ??
         ctx?.data.location.model.list()
 
-      return officialPriceSet(list)
+      return officialPriceMap(list)
     }
 
-    const combined = new Set<string>()
+    const combined = new Map<string, ModelPrice>()
     for (const conn of global.servers.list()) {
       const ctx = global.serverCtx(ServerConnection.key(conn))
       const list = ctx?.data.location.model.list()
 
       if (!list) continue
-      for (const key of officialPriceSet(list)) combined.add(key)
+      for (const [key, price] of officialPriceMap(list)) {
+        if (!combined.has(key)) combined.set(key, price)
+      }
     }
 
     return combined
   }
 
   const pricing: Pricing = {
-    get: (model, options) => resolveActiveReferencePrice(settings.modelPricing.raw(), officialKeysFor(options), model),
-    all: (options) => activeReferencePrices(settings.modelPricing.raw(), officialKeysFor(options)),
+    get: (model, options) => resolveActiveReferencePrice(settings.modelPricing.raw(), officialPricesFor(options), model),
+    all: (options) => activeReferencePrices(settings.modelPricing.raw(), officialPricesFor(options)),
   }
 
   const mounted: Attached = {

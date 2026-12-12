@@ -14,7 +14,7 @@ import { persisted } from "@/runtime/persistence/storage"
 import { ServerConnection, serverLabel, useServers } from "@/runtime/server/registry"
 import { useGlobal } from "@/runtime/server/runtime"
 import { useSettings } from "@/settings/model"
-import { officialPriceSet, resolveActiveReferencePrice } from "@/settings/pricing/model"
+import { officialPriceMap, resolveActiveReferencePrice } from "@/settings/pricing/model"
 import { useTabs } from "@/shell/tabs/tabs"
 import {
   RANGES,
@@ -86,8 +86,8 @@ export function createInsightsController() {
 
   const selected = createMemo(() => connections().find((item) => item.key === serverKey()))
 
-  // Ensure the selected server's model catalog is loaded so models that now carry official pricing automatically
-  // disable any previously saved reference price.
+  // Ensure the selected server's model catalog is loaded so official catalog unit prices both supersede stale user
+  // reference entries and provide fallback reference estimation for zero-cost subscription models (e.g. `opencode-go`).
   createEffect(() => {
     const data = selected()?.ctx.data
 
@@ -98,9 +98,9 @@ export function createInsightsController() {
       .catch(() => undefined)
   })
 
-  const officialKeys = createMemo(() => officialPriceSet(selected()?.ctx.data.location.model.list()))
+  const officialPrices = createMemo(() => officialPriceMap(selected()?.ctx.data.location.model.list()))
   const priceOf: PriceLookup = (model) =>
-    resolveActiveReferencePrice(settings.modelPricing.raw(), officialKeys(), model)
+    resolveActiveReferencePrice(settings.modelPricing.raw(), officialPrices(), model)
 
   const from = () => rangeFrom(range())
 

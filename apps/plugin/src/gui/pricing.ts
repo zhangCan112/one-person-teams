@@ -126,8 +126,10 @@ export interface PricingLookupOptions {
 }
 
 /**
- * Read-only access to the user's configured model reference prices (Settings › Model pricing).
- * Entries for models that carry an official price in the server's catalog are excluded so official pricing always wins.
+ * Read-only access to active model reference unit prices.
+ * Official catalog unit prices take precedence over user-configured entries (Settings › Model pricing) so official
+ * pricing always wins and subscription models with catalog unit prices (e.g. `opencode-go`, whose server-reported
+ * cost is zero) still resolve reference costs accurately.
  * Reads return undefined or an empty record before the app interface mounts. All methods are reactive.
  *
  * @example
@@ -141,8 +143,9 @@ export interface PricingLookupOptions {
 export interface Pricing {
   /**
    * Returns the active reference unit prices for `model`, in USD per one million tokens.
-   * Returns undefined when no reference price is configured, when all rates are zero, when the model already has an
-   * official price in the catalog, or before the app interface mounts. Reactive.
+   * Prefers the model's official catalog unit price when positive (superseding any stored user entry), then falls
+   * back to the user's configured reference price. Returns undefined when neither has a positive rate or before the
+   * app interface mounts. Reactive.
    *
    * @param model - The provider and model ids to look up.
    * @param options - Optional server and workspace directory whose catalog to check for official pricing.
@@ -151,7 +154,8 @@ export interface Pricing {
   get(model: ModelPriceRef, options?: PricingLookupOptions): ModelPrice | undefined
   /**
    * Returns every active reference price, keyed by `${providerID}/${modelID}`.
-   * Models with official catalog prices are excluded. Empty before the app interface mounts. Reactive.
+   * Official catalog unit prices take precedence over stored user entries for the same model. Empty before the app
+   * interface mounts. Reactive.
    *
    * @param options - Optional server and workspace directory whose catalog to check for official pricing.
    * @returns A read-only map of `${providerID}/${modelID}` to unit prices.

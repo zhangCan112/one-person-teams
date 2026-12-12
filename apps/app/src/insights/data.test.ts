@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { SessionInfo } from "@opencode/client/promise"
+import { officialPriceMap, resolveActiveReferencePrice } from "@/settings/pricing/model"
 import {
   cacheHit,
   childCount,
@@ -141,7 +142,7 @@ describe("项目与工具、模型排行", () => {
     expect(toolTotals(summary)).toEqual({ calls: 5, failed: 1 })
   })
 
-  test("模型行拼 provider/model，按步骤数排序，并按分模型 Token 精确折算参考价", () => {
+  test("模型行拼 provider/model，按步骤数排序，并按分模型 Token 精确折算参考价（含目录有价但服务端记零的套餐模型）", () => {
     const stats = {
       cost: 1.5,
       models: [
@@ -158,7 +159,13 @@ describe("项目与工具、模型排行", () => {
           tokens: { input: 100_000, output: 50_000, reasoning: 0, cache: { read: 0, write: 0 } },
         },
         {
-          model: { providerID: "opencode-go", id: "free" },
+          model: { providerID: "opencode-go", id: "glm-5.3-flash" },
+          steps: 4,
+          cost: 0,
+          tokens: { input: 2_000_000, output: 400_000, reasoning: 600_000, cache: { read: 10_000_000, write: 0 } },
+        },
+        {
+          model: { providerID: "opencode", id: "free" },
           steps: 1,
           cost: 0,
           tokens: { input: 50_000, output: 10_000, reasoning: 0, cache: { read: 0, write: 0 } },
@@ -166,26 +173,52 @@ describe("项目与工具、模型排行", () => {
       ],
     } as Parameters<typeof modelRows>[0]
 
+    const officialPrices = officialPriceMap([
+      {
+        providerID: "anthropic",
+        id: "claude-sonnet-4",
+        status: "active",
+        cost: [{ input: 3, output: 15, cache: { read: 0.3, write: 3.75 } }],
+      },
+      {
+        providerID: "opencode-go",
+        id: "glm-5.3-flash",
+        status: "active",
+        cost: [{ input: 0.15, output: 0.5, cache: { read: 0.03, write: 0 } }],
+      },
+      {
+        providerID: "zhipuai-coding-plan",
+        id: "glm-5.4",
+        status: "active",
+        cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }],
+      },
+    ])
+    const stored = {
+      "zhipuai-coding-plan/glm-5.4": { input: 1, output: 4, cacheRead: 0.2 },
+      // Stale user entry for a model that now carries official pricing; ignored in favor of official cost / catalog.
+      "anthropic/claude-sonnet-4": { input: 99, output: 99, cacheRead: 99, cacheWrite: 99 },
+    }
     const priceOf = (ref: { providerID: string; modelID: string }) =>
-      ref.providerID === "zhipuai-coding-plan" && ref.modelID === "glm-5.4"
-        ? { input: 1, output: 4, cacheRead: 0.2, cacheWrite: 0 }
-        : { input: 99, output: 99, cacheRead: 99, cacheWrite: 99 } // ignored for claude because official cost > 0
+      resolveActiveReferencePrice(stored, officialPrices, ref)
 
-    const rows = modelRows(stats, (ref) => (ref.providerID === "opencode-go" ? undefined : priceOf(ref)))
+    const rows = modelRows(stats, priceOf)
     expect(rows.map((m) => [m.label, m.steps, m.costKind])).toEqual([
       ["anthropic/claude-sonnet-4", 9, "actual"],
+      ["opencode-go/glm-5.3-flash", 4, "reference"],
       ["zhipuai-coding-plan/glm-5.4", 2, "reference"],
-      ["opencode-go/free", 1, "plan"],
+      ["opencode/free", 1, "plan"],
     ])
     expect(rows[0]?.cost).toBeCloseTo(1.5, 6)
-    // 1M*$1 + (0.2M+0.3M)*$4 + 0.5M*$0.2 = 3.1
-    expect(rows[1]?.cost).toBeCloseTo(3.1, 6)
-    expect(rows[2]?.cost).toBe(0)
+    // opencode-go/glm-5.3-flash: 2M*$0.15 + (0.4M+0.6M)*$0.5 + 10M*$0.03 = 0.3 + 0.5 + 0.3 = 1.1
+    expect(rows[1]?.cost).toBeCloseTo(1.1, 6)
+    // zhipuai-coding-plan/glm-5.4: 1M*$1 + (0.2M+0.3M)*$4 + 0.5M*$0.2 = 3.1
+    expect(rows[2]?.cost).toBeCloseTo(3.1, 6)
+    expect(rows[3]?.cost).toBe(0)
 
-    const summary = statsCostSummary(stats, (ref) => (ref.providerID === "opencode-go" ? undefined : priceOf(ref)))
+    const summary = statsCostSummary(stats, priceOf)
     expect(summary.actual).toBeCloseTo(1.5, 6)
-    expect(summary.reference).toBeCloseTo(3.1, 6)
-    expect(summary.total).toBeCloseTo(4.6, 6)
+    expect(summary.reference).toBeCloseTo(4.2, 6)
+    expect(summary.total).toBeCloseTo(5.7, 6)
 
     const refSession = session({
       ...base,
@@ -194,6 +227,14 @@ describe("项目与工具、模型排行", () => {
       tokens: { input: 1_000_000, output: 200_000, reasoning: 300_000, cache: { read: 500_000, write: 0 } },
     })
     expect(sessionResolvedCost(refSession, priceOf)).toEqual({ kind: "reference", amount: 3.1 })
+
+    const goSession = session({
+      ...base,
+      cost: 0,
+      model: { providerID: "opencode-go", id: "glm-5.3-flash" },
+      tokens: { input: 2_000_000, output: 400_000, reasoning: 600_000, cache: { read: 10_000_000, write: 0 } },
+    })
+    expect(sessionResolvedCost(goSession, priceOf)).toEqual({ kind: "reference", amount: 1.1 })
   })
 })
 

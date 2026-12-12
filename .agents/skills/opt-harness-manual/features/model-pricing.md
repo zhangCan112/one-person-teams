@@ -10,17 +10,17 @@
 ## 代码地图
 
 - `apps/plugin/src/gui/pricing.ts` — 共享类型、价目键（`modelPriceKey`）、官方单价提取（`extractOfficialPrice`）、折算公式（`calculateReferenceCost`，推理按输出价）与四态成本判定（`resolveCost`：`actual` / `reference` / `plan` / `none`）
-- `apps/app/src/settings/pricing/model.ts` — 纯逻辑：输入解析与校验（`parsePriceInput`）、数值格式（`formatUnitPrice`）、存储清理/归一化（`cleanStoredPrice` / `normalizeStoredPrice`）、官方价覆写自动停用（`officialPriceSet` / `resolveActiveReferencePrice` / `activeReferencePrices`）、行状态分类（`classifyModelPricingRow`）
+- `apps/app/src/settings/pricing/model.ts` — 纯逻辑：输入解析与校验（`parsePriceInput`）、数值格式（`formatUnitPrice`）、存储清理/归一化（`cleanStoredPrice` / `normalizeStoredPrice`）、官方目录单价映射与生效参考价解析（`officialPriceMap` / `resolveActiveReferencePrice` / `activeReferencePrices`）、行状态分类（`classifyModelPricingRow`）
 - `apps/app/src/settings/pricing/pricing.tsx`、`apps/app/src/settings/pricing/pricing.css` — 「模型价格」设置页：按供应商分组展示已接入模型、搜索与筛选（全部 / 待配置与已配）、官方价只读预填、已停用参考价提示与清除、目录外已保存条目兜底区
 - `apps/app/src/settings/model.tsx` — 在 `settings.v3` 中持久化 `modelPricing` 并提供 `settings.modelPricing` 读写方法
-- `apps/app/src/runtime/plugin/host-apis.tsx` — 窗口宿主提供 `ctx.pricing.get` / `ctx.pricing.all`，结合服务器模型目录自动过滤已有官方价的模型
+- `apps/app/src/runtime/plugin/host-apis.tsx` — 窗口宿主提供 `ctx.pricing.get` / `ctx.pricing.all`，结合服务器模型目录以官方目录单价优先（覆盖旧用户参考价，并为 `opencode-go` 等目录有价但服务端记零的套餐模型兜底参考折算）
 - 消费方：`apps/gui-plugins/src/agent-team/`（卡片标签与工具栏实际/参考双合计）、`apps/gui-plugins/src/trajectory/`（每步精确折算与用量表费用列）、`apps/gui-plugins/src/context/cost.ts` 与 `indicator.tsx`（会话头费用指示器）、`apps/app/src/insights/`（预估费用总览、模型排行、会话卡片与按费用排序、每日用量柱）
 
 ## 数据
 
 - 应用级存储：`settings.v3` 下的 `modelPricing`（键为 `${providerID}/${modelID}`，值为 `{ input?, output?, cacheRead?, cacheWrite? }`，单位美元 / 百万 Token），不写入 `opencode.jsonc`。经 `persisted({ key: "settings.v3", sync: true })` 在同浏览器页签间实时同步；跨设备/浏览器各自独立。
-- 官方单价来源：官方公开模型目录（`data.location.model.list` / `useModels().list()` 的 `cost` 字段）。任一单价大于 0 即视为已有官方价，设置页只读预填，且运行时自动停用同模型的已存参考价。
-- 成本四态顺序（`resolveCost`）：1. 官方成本 > 0 → `actual`（标「实际」）；2. 无用量（总 Token 为 0）→ `none`（不显示）；3. 官方成本为 0 且有生效参考价 → `reference`（标「参考」）；4. 官方成本为 0、无生效参考价但有用量 → `plan`（仅 Agent 团队显「套餐内」，其余页面保持现状）。
+- 官方单价来源：官方公开模型目录（`data.location.model.list` / `useModels().list()` 的 `cost` 字段）。任一单价大于 0 即视为已有官方价，设置页只读预填，且运行时以目录单价取代同模型的已存用户参考价；对于目录有价但官方服务端按套餐记 0 的模型（如 `opencode-go`），运行时直接沿用目录单价按 Token 折算为参考成本，避免出现「实际为 0 且参考也为 0」的双零漏算。
+- 成本四态顺序（`resolveCost`）：1. 官方成本 > 0 → `actual`（标「实际」）；2. 无用量（总 Token 为 0）→ `none`（不显示）；3. 官方成本为 0 且有生效参考价（目录官方单价或已配用户参考价）→ `reference`（标「参考」）；4. 官方成本为 0、无生效参考价但有用量 → `plan`（仅 Agent 团队显「套餐内」，其余页面保持现状）。
 - 精度边界：轨迹页按每步 `message.model` 算，洞察页按模型排行与预估费用总览按统计接口分模型 `tokens` 算，均精确；Agent 团队、上下文指示器与洞察页会话卡片按会话 `tokens` 与当前 `model` 算，中途换过模型的会话为近似。
 
 ## 规则
