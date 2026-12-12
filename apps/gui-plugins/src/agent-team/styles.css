@@ -386,7 +386,7 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  gap: 4px;
   padding: 10px 11px 9px 13px;
   border: 1px solid var(--border-weak-base);
   border-radius: 10px;
@@ -538,7 +538,7 @@
 }
 
 .at-node-title {
-  margin: 4px 0;
+  margin: 0;
   color: var(--text-strong);
   font-size: 13px;
   font-weight: 500;
@@ -548,6 +548,54 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-word;
+}
+
+/* Metadata, token/cost usage, and footer anchored to the bottom so 1-line titles stay beside the header. */
+.at-node-lower {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+  min-width: 0;
+}
+
+.at-node-usage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-weak);
+}
+
+.at-node-tokens {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-family-mono);
+}
+
+.at-node-share {
+  color: var(--text-base);
+}
+
+.at-node-cost {
+  flex: none;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-weak);
+}
+
+.at-node-cost[data-billing="metered"] {
+  font-family: var(--font-family-mono);
+  color: var(--text-base);
 }
 
 .at-node-foot {

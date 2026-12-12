@@ -16,6 +16,9 @@ export default {
   "toolbar.layout.tb": "Top to bottom",
   "toolbar.align.topLeft": "Top-left",
   "toolbar.align.center": "Center",
+  "toolbar.share.label": "Token share mode",
+  "toolbar.share.global": "Team share",
+  "toolbar.share.nested": "By level",
   "toolbar.zoomIn": "Zoom in",
   "toolbar.zoomOut": "Zoom out",
   "toolbar.fit": "Fit view",
@@ -73,6 +76,7 @@ export default {
   "inspector.meta.created": "Created",
   "inspector.meta.cost": "Cost",
   "inspector.meta.tokens": "Tokens",
+  "inspector.meta.tokenShare": "Token share",
   "inspector.meta.sessionId": "Session ID",
   "inspector.copyId": "Copy session ID",
   "inspector.copied": "Copied",
@@ -103,4 +107,5 @@ export default {
   "comm.state.running": "Running",
   "comm.state.streaming": "Streaming",
   "unit.tokens": "{{value}} tok",
+  "cost.plan": "Plan",
 }

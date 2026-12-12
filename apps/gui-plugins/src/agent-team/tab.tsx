@@ -24,12 +24,15 @@ import {
   formatTokens,
   formatVariant,
   layoutTopology,
+  tokenShares,
   type CommEvent,
   type FilterMode,
   type LayoutDirection,
   type NodeStatus,
   type PositionedEdge,
   type PositionedNode,
+  type TokenShare,
+  type TokenShareMode,
   type TopologyEdge,
   type TopologyNode,
   type ViewportAlign,
@@ -283,6 +286,14 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
   })
 
   const align = (): ViewportAlign => ctx.stores.viewport.value.align
+  const shareMode = (): TokenShareMode => ctx.stores.viewport.value.shareMode
+
+  // Percentages always reflect the full tree, unaffected by the "running only" filter.
+  const shares = createMemo<ReadonlyMap<string, TokenShare>>(() => {
+    const graph = fullGraph()
+    if (!graph) return new Map()
+    return tokenShares(graph, shareMode())
+  })
 
   const fitToView = (targetAlign: ViewportAlign = align()) => {
     const lay = layout()
@@ -299,6 +310,12 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
       draft.align = next
     })
     fitToView(next)
+  }
+
+  const selectShareMode = (next: TokenShareMode) => {
+    ctx.stores.viewport.update((draft) => {
+      draft.shareMode = next
+    })
   }
 
   const focusNode = (nodeID: string) => {
@@ -570,6 +587,17 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     }
   }
 
+  /** Numerator and denominator behind a node's token share, e.g. `40.0k / 130.0k`. */
+  const shareRatio = (share: TokenShare | undefined): string | undefined =>
+    share ? `${formatTokenCount(share.numerator)} / ${formatTokenCount(share.denominator)}` : undefined
+
+  /** A node's displayed cost: USD when metered, plan label on a subscription, nothing when unknown. */
+  const nodeCostLabel = (node: TopologyNode): string | undefined => {
+    if (node.billing === "metered") return formatCost(node.cost)
+    if (node.billing === "plan") return ctx.t("cost.plan")
+    return undefined
+  }
+
   /** What a workspace chip says when rested on: how it stands to the main agent, then where it is. */
   const workspaceTitle = (kind: WorkspaceKind, directory: string | undefined): string =>
     [workspaceKindLabel(kind), directory].filter(Boolean).join(" · ")
@@ -750,6 +778,25 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                     onClick={() => selectAlign("center")}
                   >
                     {ctx.t("toolbar.align.center")}
+                  </button>
+                </div>
+
+                <div class="at-segmented" role="group" aria-label={ctx.t("toolbar.share.label")}>
+                  <button
+                    type="button"
+                    class="at-seg-btn"
+                    data-active={shareMode() === "global" ? "true" : undefined}
+                    onClick={() => selectShareMode("global")}
+                  >
+                    {ctx.t("toolbar.share.global")}
+                  </button>
+                  <button
+                    type="button"
+                    class="at-seg-btn"
+                    data-active={shareMode() === "nested" ? "true" : undefined}
+                    onClick={() => selectShareMode("nested")}
+                  >
+                    {ctx.t("toolbar.share.nested")}
                   </button>
                 </div>
 
@@ -964,6 +1011,8 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                     <For each={layout()!.nodes}>
                       {(item: PositionedNode) => {
                         const node = () => item.node
+                        const nodeShare = () => shares().get(node().id)
+                        const nodeCost = () => nodeCostLabel(node())
                         const isSelected = () => {
                           const sel = selection()
                           return sel?.kind === "node" && sel.id === node().id
@@ -1042,42 +1091,70 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                               {node().title}
                             </div>
 
-                            <Show when={modelLabel(node()) || node().workspace.kind !== "main"}>
-                              <div class="at-node-meta-line">
-                                <Show when={modelLabel(node())} fallback={<span />}>
-                                  {(label) => (
-                                    <div class="at-node-model" title={label()}>
-                                      <ctx.ui.Icon name="models" size="small" />
-                                      <span class="at-node-model-name">{label()}</span>
-                                    </div>
-                                  )}
-                                </Show>
-                                <Show when={node().workspace.kind !== "main"}>
-                                  <span
-                                    class={`at-ws-chip${hueClass(node().workspace.tone)}`}
-                                    title={workspaceTitle(node().workspace.kind, node().workspace.directory)}
-                                  >
-                                    <ctx.ui.Icon name={workspaceIcon(node().workspace.kind)} size="small" />
-                                    <span>{node().workspace.label}</span>
-                                  </span>
-                                </Show>
-                              </div>
-                            </Show>
+                            <div class="at-node-lower">
+                              <Show when={modelLabel(node()) || node().workspace.kind !== "main"}>
+                                <div class="at-node-meta-line">
+                                  <Show when={modelLabel(node())} fallback={<span />}>
+                                    {(label) => (
+                                      <div class="at-node-model" title={label()}>
+                                        <ctx.ui.Icon name="models" size="small" />
+                                        <span class="at-node-model-name">{label()}</span>
+                                      </div>
+                                    )}
+                                  </Show>
+                                  <Show when={node().workspace.kind !== "main"}>
+                                    <span
+                                      class={`at-ws-chip${hueClass(node().workspace.tone)}`}
+                                      title={workspaceTitle(node().workspace.kind, node().workspace.directory)}
+                                    >
+                                      <ctx.ui.Icon name={workspaceIcon(node().workspace.kind)} size="small" />
+                                      <span>{node().workspace.label}</span>
+                                    </span>
+                                  </Show>
+                                </div>
+                              </Show>
 
-                            <div class="at-node-foot">
-                              <span class="at-status-chip">
-                                <span class="at-status-dot" data-status={node().status} />
-                                {statusLabel(node().status)}
-                              </span>
-                              <span class="at-node-meta">
-                                <Show when={node().children.length > 0}>
-                                  <span>{ctx.plural("node.childrenCount", node().children.length)}</span>
-                                </Show>
-                                <Show when={node().totalTokens > 0}>
-                                  <span>{ctx.t("unit.tokens", { value: formatTokenCount(node().totalTokens) })}</span>
-                                </Show>
-                                <span>{formatDuration(node().durationMs)}</span>
-                              </span>
+                              <Show when={node().totalTokens > 0 || nodeShare() || nodeCost()}>
+                                <div class="at-node-usage">
+                                  <Show when={node().totalTokens > 0 || nodeShare()} fallback={<span />}>
+                                    <span class="at-node-tokens" title={shareRatio(nodeShare())}>
+                                      <Show when={node().totalTokens > 0}>
+                                        <span>{ctx.t("unit.tokens", { value: formatTokenCount(node().totalTokens) })}</span>
+                                      </Show>
+                                      <Show when={nodeShare()}>
+                                        {(share) => (
+                                          <>
+                                            <Show when={node().totalTokens > 0}>
+                                              <span aria-hidden="true">{"·"}</span>
+                                            </Show>
+                                            <span class="at-node-share">{`${share().percent}%`}</span>
+                                          </>
+                                        )}
+                                      </Show>
+                                    </span>
+                                  </Show>
+                                  <Show when={nodeCost()}>
+                                    {(cost) => (
+                                      <span class="at-node-cost" data-billing={node().billing}>
+                                        {cost()}
+                                      </span>
+                                    )}
+                                  </Show>
+                                </div>
+                              </Show>
+
+                              <div class="at-node-foot">
+                                <span class="at-status-chip">
+                                  <span class="at-status-dot" data-status={node().status} />
+                                  {statusLabel(node().status)}
+                                </span>
+                                <span class="at-node-meta">
+                                  <Show when={node().children.length > 0}>
+                                    <span>{ctx.plural("node.childrenCount", node().children.length)}</span>
+                                  </Show>
+                                  <span>{formatDuration(node().durationMs)}</span>
+                                </span>
+                              </div>
                             </div>
                           </div>
                         )
@@ -1213,14 +1290,29 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                               <dt>{ctx.t("inspector.meta.created")}</dt>
                               <dd class="at-kv-mono">{formatClock(node().created)}</dd>
 
-                              <Show when={node().cost > 0}>
-                                <dt>{ctx.t("inspector.meta.cost")}</dt>
-                                <dd class="at-kv-mono">{formatCost(node().cost)}</dd>
+                              <Show when={nodeCostLabel(node())}>
+                                {(costText) => (
+                                  <>
+                                    <dt>{ctx.t("inspector.meta.cost")}</dt>
+                                    <dd class={node().billing === "metered" ? "at-kv-mono" : undefined}>{costText()}</dd>
+                                  </>
+                                )}
                               </Show>
 
                               <Show when={formatTokens(node().tokens) !== "—"}>
                                 <dt>{ctx.t("inspector.meta.tokens")}</dt>
                                 <dd class="at-kv-mono">{formatTokens(node().tokens)}</dd>
+                              </Show>
+
+                              <Show when={shares().get(node().id)}>
+                                {(share) => (
+                                  <>
+                                    <dt>{ctx.t("inspector.meta.tokenShare")}</dt>
+                                    <dd class="at-kv-mono" title={shareRatio(share())}>
+                                      {`${share().percent}% (${shareRatio(share())})`}
+                                    </dd>
+                                  </>
+                                )}
                               </Show>
 
                               <dt>{ctx.t("inspector.meta.sessionId")}</dt>

@@ -4,6 +4,24 @@ export type NodeStatus = "running" | "succeeded" | "failed" | "interrupted" | "i
 export type LayoutDirection = "lr" | "tb"
 export type ViewportAlign = "top-left" | "center"
 export type FilterMode = "all" | "running"
+export type TokenShareMode = "global" | "nested"
+
+export type TokenShare = {
+  readonly numerator: number
+  readonly denominator: number
+  readonly percent: number
+}
+
+/**
+ * How a session's cost should be displayed from the fields official OpenCode reports (`cost` in USD and `tokens`).
+ * - `metered`: non-zero USD cost recorded (`cost > 0`).
+ * - `plan`: zero cost while tokens were consumed (subscription plans such as `zhipuai-coding-plan` and `opencode-go`).
+ * - `unknown`: zero cost and no tokens used yet (nothing to show).
+ *
+ * Known limit: official OpenCode session data has no explicit "plan" flag, so a free model, or a pay-per-use model
+ * whose price is missing from the catalog, also reads as `plan` once it has consumed tokens.
+ */
+export type BillingKind = "metered" | "plan" | "unknown"
 
 export type CommKind = "delegate" | "followup" | "report" | "handoff"
 
@@ -70,8 +88,11 @@ export type TopologyNode = {
   readonly updated: number
   readonly durationMs: number | undefined
   readonly cost: number
+  readonly billing: BillingKind
   readonly tokens: TokenUsageInfo | undefined
   readonly totalTokens: number
+  /** This node's own tokens plus every descendant's in the full tree. */
+  readonly subtreeTokens: number
   readonly children: readonly string[]
   readonly descendantCount: number
   readonly delegateCount: number
@@ -140,8 +161,8 @@ export type TopologyLayout = {
   readonly edges: readonly PositionedEdge[]
 }
 
-export const NODE_WIDTH = 264
-export const NODE_HEIGHT = 118
+export const NODE_WIDTH = 276
+export const NODE_HEIGHT = 144
 
 const SUBCALL_WINDOW_MS = 2_500
 const CANVAS_PAD = 48
@@ -505,6 +526,53 @@ function resolveDuration(info: SessionInfo | undefined, status: NodeStatus): num
   return undefined
 }
 
+/** Derive whether a session shows a metered USD cost, a subscription plan label, or nothing. */
+export function resolveBilling(cost: number, totalTokens: number): BillingKind {
+  if (Number.isFinite(cost) && cost > 0) return "metered"
+  if (Number.isFinite(totalTokens) && totalTokens > 0) return "plan"
+  return "unknown"
+}
+
+/**
+ * Compute each node's token share over the full tree, or omit nodes with nothing to show
+ * (root in `"nested"` mode, unloaded root/parent placeholder, zero or missing denominator, or zero numerator).
+ */
+export function tokenShares(graph: TopologyGraph, mode: TokenShareMode): ReadonlyMap<string, TokenShare> {
+  const result = new Map<string, TokenShare>()
+  if (mode === "global") {
+    const root = graph.nodes.get(graph.rootID)
+    if (!root || root.tokens === undefined) return result
+    const denominator = graph.stats.totalTokens
+    if (!Number.isFinite(denominator) || denominator <= 0) return result
+    for (const node of graph.nodes.values()) {
+      const numerator = node.totalTokens
+      if (!Number.isFinite(numerator) || numerator <= 0) continue
+      result.set(node.id, {
+        numerator,
+        denominator,
+        percent: Math.round((numerator / denominator) * 100),
+      })
+    }
+    return result
+  }
+
+  for (const node of graph.nodes.values()) {
+    if (node.isRoot || !node.parentID) continue
+    const parent = graph.nodes.get(node.parentID)
+    if (!parent || parent.tokens === undefined) continue
+    const denominator = parent.subtreeTokens
+    if (!Number.isFinite(denominator) || denominator <= 0) continue
+    const numerator = node.subtreeTokens
+    if (!Number.isFinite(numerator) || numerator <= 0) continue
+    result.set(node.id, {
+      numerator,
+      denominator,
+      percent: Math.round((numerator / denominator) * 100),
+    })
+  }
+  return result
+}
+
 /**
  * The reasoning effort a session is set to. Official OpenCode stores it as the model's variant; an unset variant
  * and the placeholder `default` both mean the model's own default, which has nothing to show.
@@ -580,16 +648,24 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
     }
   }
 
-  // Compute descendant counts bottom-up.
+  // Compute descendant counts and full-tree subtree token totals bottom-up.
+  const ownTokensById = new Map<string, number>()
+  for (const id of orderedNodeIDs) {
+    ownTokensById.set(id, sumTokens(sessionMap.get(id)?.tokens))
+  }
   const descendantCountById = new Map<string, number>()
+  const subtreeTokensById = new Map<string, number>()
   for (let i = orderedNodeIDs.length - 1; i >= 0; i--) {
     const id = orderedNodeIDs[i]!
     const kids = (childrenByParent.get(id) ?? []).filter((child) => visited.has(child.id))
     let total = 0
+    let subtree = ownTokensById.get(id) ?? 0
     for (const child of kids) {
       total += 1 + (descendantCountById.get(child.id) ?? 0)
+      subtree += subtreeTokensById.get(child.id) ?? 0
     }
     descendantCountById.set(id, total)
+    subtreeTokensById.set(id, subtree)
   }
 
   const nodes = new Map<string, TopologyNode>()
@@ -666,7 +742,8 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       .filter((child) => visited.has(child.id))
       .map((child) => child.id)
 
-    const nodeTokens = sumTokens(info?.tokens)
+    const nodeTokens = ownTokensById.get(id) ?? 0
+    const cost = info?.cost ?? 0
 
     const node: TopologyNode = {
       id,
@@ -683,9 +760,11 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       created: info?.time.created ?? 0,
       updated: info?.time.updated ?? 0,
       durationMs: resolveDuration(info, status),
-      cost: info?.cost ?? 0,
+      cost,
+      billing: resolveBilling(cost, nodeTokens),
       tokens: info?.tokens,
       totalTokens: nodeTokens,
+      subtreeTokens: subtreeTokensById.get(id) ?? nodeTokens,
       children: childIDs,
       descendantCount: descendantCountById.get(id) ?? 0,
       delegateCount,

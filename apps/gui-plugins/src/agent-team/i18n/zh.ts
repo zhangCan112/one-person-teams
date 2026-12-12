@@ -16,6 +16,9 @@ export default {
   "toolbar.layout.tb": "纵向布局",
   "toolbar.align.topLeft": "左上",
   "toolbar.align.center": "居中",
+  "toolbar.share.label": "Token 占比模式",
+  "toolbar.share.global": "全局占比",
+  "toolbar.share.nested": "逐层分摊",
   "toolbar.zoomIn": "放大",
   "toolbar.zoomOut": "缩小",
   "toolbar.fit": "适配画布",
@@ -73,6 +76,7 @@ export default {
   "inspector.meta.created": "创建时间",
   "inspector.meta.cost": "费用",
   "inspector.meta.tokens": "Token",
+  "inspector.meta.tokenShare": "Token 占比",
   "inspector.meta.sessionId": "会话 ID",
   "inspector.copyId": "复制会话 ID",
   "inspector.copied": "已复制",
@@ -103,4 +107,5 @@ export default {
   "comm.state.running": "执行中",
   "comm.state.streaming": "输出中",
   "unit.tokens": "{{value}} tok",
+  "cost.plan": "套餐内",
 }

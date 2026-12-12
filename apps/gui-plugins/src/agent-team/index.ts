@@ -6,11 +6,13 @@ import zh from "./i18n/zh"
 
 export const ViewportPrefs = Schema.Struct({
   align: Schema.Literals(["top-left", "center"]),
+  shareMode: Schema.Literals(["global", "nested"]),
 })
 
 export default Plugin.define({
   stores: {
-    viewport: Store.global(ViewportPrefs, { align: "top-left" }),
+    // Plain struct fields recover independently from `initial`, so older saved prefs lacking `shareMode` keep `align`.
+    viewport: Store.global(ViewportPrefs, { align: "top-left", shareMode: "global" }),
   },
   i18n: builtinCatalog({
     en,

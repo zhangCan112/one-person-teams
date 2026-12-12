@@ -12,6 +12,8 @@ import {
   layoutTopology,
   normalizeDirectory,
   reasoningVariant,
+  resolveBilling,
+  tokenShares,
 } from "./topology"
 
 function makeSession(
@@ -527,5 +529,149 @@ describe("agent-team topology", () => {
       { directory: "E:\\another-repo", label: "another-repo", kind: "other", tone: 1, count: 1 },
       { directory: "D:\\scratch", label: "scratch", kind: "other", tone: 2, count: 1 },
     ])
+  })
+
+  test("computes global and nested token shares over the full tree and keeps them stable under the running filter", () => {
+    const tokensOf = (k: number) => ({ input: k * 1_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } })
+    const sessions = [
+      makeSession("ses_root", { created: 1_000, tokens: tokensOf(30) }),
+      makeSession("ses_a", { parentID: "ses_root", created: 2_000, tokens: tokensOf(10) }),
+      makeSession("ses_b", { parentID: "ses_root", created: 2_100, tokens: tokensOf(30) }),
+      makeSession("ses_c", { parentID: "ses_a", created: 3_000, tokens: tokensOf(20) }),
+      makeSession("ses_d", { parentID: "ses_a", created: 3_100, tokens: tokensOf(40) }),
+    ]
+
+    const full = buildTopology({
+      currentSessionID: "ses_root",
+      sessions,
+      statusOf: (id) => (id === "ses_c" ? "running" : "idle"),
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+
+    expect(full.stats.totalTokens).toBe(130_000)
+    expect(full.nodes.get("ses_root")?.subtreeTokens).toBe(130_000)
+    expect(full.nodes.get("ses_a")?.subtreeTokens).toBe(70_000)
+    expect(full.nodes.get("ses_b")?.subtreeTokens).toBe(30_000)
+    expect(full.nodes.get("ses_c")?.subtreeTokens).toBe(20_000)
+    expect(full.nodes.get("ses_d")?.subtreeTokens).toBe(40_000)
+
+    const global = tokenShares(full, "global")
+    expect(global.get("ses_root")).toEqual({ numerator: 30_000, denominator: 130_000, percent: 23 })
+    expect(global.get("ses_a")).toEqual({ numerator: 10_000, denominator: 130_000, percent: 8 })
+    expect(global.get("ses_b")).toEqual({ numerator: 30_000, denominator: 130_000, percent: 23 })
+    expect(global.get("ses_c")).toEqual({ numerator: 20_000, denominator: 130_000, percent: 15 })
+    expect(global.get("ses_d")).toEqual({ numerator: 40_000, denominator: 130_000, percent: 31 })
+
+    const nested = tokenShares(full, "nested")
+    expect(nested.get("ses_root")).toBeUndefined()
+    expect(nested.get("ses_a")).toEqual({ numerator: 70_000, denominator: 130_000, percent: 54 })
+    expect(nested.get("ses_b")).toEqual({ numerator: 30_000, denominator: 130_000, percent: 23 })
+    expect(nested.get("ses_c")).toEqual({ numerator: 20_000, denominator: 70_000, percent: 29 })
+    expect(nested.get("ses_d")).toEqual({ numerator: 40_000, denominator: 70_000, percent: 57 })
+
+    // Filtering to running sessions hides B and D, but must not change any remaining node's share.
+    const filtered = filterTopology(full, "running")
+    expect(filtered.orderedNodeIDs).toEqual(["ses_root", "ses_a", "ses_c"])
+    for (const mode of ["global", "nested"] as const) {
+      const fullShares = tokenShares(full, mode)
+      const filteredShares = tokenShares(filtered, mode)
+      for (const id of filtered.orderedNodeIDs) {
+        expect(filteredShares.get(id)).toEqual(fullShares.get(id))
+      }
+    }
+  })
+
+  test("omits token shares when denominator is zero or missing and never produces NaN or Infinity", () => {
+    const zero = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
+    const emptyGraph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [
+        makeSession("ses_root", { created: 1_000, tokens: zero }),
+        makeSession("ses_child", { parentID: "ses_root", created: 2_000, tokens: zero }),
+      ],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    expect(tokenShares(emptyGraph, "global").size).toBe(0)
+    expect(tokenShares(emptyGraph, "nested").size).toBe(0)
+
+    // A zero-token subtree beside an active sibling has a zero parent denominator in nested mode -> omitted.
+    const partial = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [
+        makeSession("ses_root", {
+          created: 1_000,
+          tokens: { input: 100_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        }),
+        makeSession("ses_empty_parent", { parentID: "ses_root", created: 2_000, tokens: zero }),
+        makeSession("ses_empty_grand", { parentID: "ses_empty_parent", created: 3_000, tokens: zero }),
+        makeSession("ses_tiny", {
+          parentID: "ses_root",
+          created: 2_100,
+          tokens: { input: 100, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        }),
+      ],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    expect(tokenShares(partial, "global").get("ses_empty_parent")).toBeUndefined()
+    expect(tokenShares(partial, "nested").get("ses_empty_parent")).toBeUndefined()
+    expect(tokenShares(partial, "nested").get("ses_empty_grand")).toBeUndefined()
+    // Positive numerator with a much larger positive denominator validly rounds to 0%.
+    expect(tokenShares(partial, "global").get("ses_tiny")).toEqual({
+      numerator: 100,
+      denominator: 100_100,
+      percent: 0,
+    })
+
+    // Unloaded parent placeholder -> missing denominator -> omitted in both modes (never a bogus 100%).
+    const detached = buildTopology({
+      currentSessionID: "ses_child",
+      sessions: [
+        makeSession("ses_child", {
+          parentID: "ses_missing_root",
+          created: 2_000,
+          tokens: { input: 5_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        }),
+      ],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    expect(tokenShares(detached, "global").get("ses_child")).toBeUndefined()
+    expect(tokenShares(detached, "nested").get("ses_child")).toBeUndefined()
+  })
+
+  test("derives metered, plan, and unknown billing kinds from cost and token usage", () => {
+    expect(resolveBilling(0.067, 7_968_505)).toBe("metered")
+    expect(resolveBilling(0.0001, 0)).toBe("metered")
+    expect(resolveBilling(0, 6_232_897)).toBe("plan")
+    expect(resolveBilling(0, 0)).toBe("unknown")
+    expect(resolveBilling(Number.NaN, 100)).toBe("plan")
+    expect(resolveBilling(-1, 0)).toBe("unknown")
+
+    const zero = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
+    const graph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [
+        makeSession("ses_root", { created: 1_000, cost: 0.067 }),
+        makeSession("ses_plan", { parentID: "ses_root", created: 2_000, cost: 0 }),
+        makeSession("ses_empty", { parentID: "ses_root", created: 3_000, cost: 0, tokens: zero }),
+        makeSession("ses_metered", { parentID: "ses_root", created: 4_000, cost: 0.133 }),
+      ],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+
+    expect(graph.nodes.get("ses_root")?.billing).toBe("metered")
+    expect(graph.nodes.get("ses_plan")?.billing).toBe("plan")
+    expect(graph.nodes.get("ses_empty")?.billing).toBe("unknown")
+    expect(graph.nodes.get("ses_metered")?.billing).toBe("metered")
+    // Toolbar total keeps summing metered costs only.
+    expect(graph.stats.totalCost).toBeCloseTo(0.2, 5)
   })
 })

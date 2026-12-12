@@ -16,6 +16,9 @@ export default {
   "toolbar.layout.tb": "縱向佈局",
   "toolbar.align.topLeft": "左上",
   "toolbar.align.center": "置中",
+  "toolbar.share.label": "Token 佔比模式",
+  "toolbar.share.global": "全局占比",
+  "toolbar.share.nested": "逐層分攤",
   "toolbar.zoomIn": "放大",
   "toolbar.zoomOut": "縮小",
   "toolbar.fit": "適配畫布",
@@ -73,6 +76,7 @@ export default {
   "inspector.meta.created": "建立時間",
   "inspector.meta.cost": "費用",
   "inspector.meta.tokens": "Token",
+  "inspector.meta.tokenShare": "Token 佔比",
   "inspector.meta.sessionId": "工作階段 ID",
   "inspector.copyId": "複製工作階段 ID",
   "inspector.copied": "已複製",
@@ -103,4 +107,5 @@ export default {
   "comm.state.running": "執行中",
   "comm.state.streaming": "輸出中",
   "unit.tokens": "{{value}} tok",
+  "cost.plan": "方案內",
 }
