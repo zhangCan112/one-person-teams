@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { SessionInfo, SessionMessageInfo } from "@opencode/client/promise"
 import {
   buildTopology,
+  computeFitTransform,
   discoverMentionedChildIDs,
   extractParentCommunications,
   filterTopology,
@@ -270,5 +271,88 @@ describe("agent-team topology", () => {
         }
       }
     }
+  })
+
+  test("top-left anchors solo and single-child graphs to top-left while keeping multi-child parents vertically centered", () => {
+    const viewport = { width: 1_200, height: 800 }
+
+    // 1. Solo root node sits at (28, 28) in top-left mode and centered in center mode.
+    const soloGraph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [makeSession("ses_root", { created: 1_000 })],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    const soloLayout = layoutTopology(soloGraph, "lr")
+    const soloNode = soloLayout.nodeById.get("ses_root")!
+    const soloTopLeft = computeFitTransform(soloLayout, viewport, "top-left")
+    expect(soloNode.x * soloTopLeft.zoom + soloTopLeft.x).toBe(28)
+    expect(soloNode.y * soloTopLeft.zoom + soloTopLeft.y).toBe(28)
+
+    const soloCenter = computeFitTransform(soloLayout, viewport, "center")
+    expect(soloNode.x * soloCenter.zoom + soloCenter.x).toBe((viewport.width - soloNode.width) / 2)
+    expect(soloNode.y * soloCenter.zoom + soloCenter.y).toBe((viewport.height - soloNode.height) / 2)
+
+    // 2. Root + 1 child: both stay top-aligned at y = 28.
+    const pairGraph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [
+        makeSession("ses_root", { created: 1_000 }),
+        makeSession("ses_c1", { parentID: "ses_root", created: 2_000 }),
+      ],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    const pairLayout = layoutTopology(pairGraph, "lr")
+    const pairFit = computeFitTransform(pairLayout, viewport, "top-left")
+    expect(pairLayout.nodeById.get("ses_root")!.y * pairFit.zoom + pairFit.y).toBe(28)
+    expect(pairLayout.nodeById.get("ses_c1")!.y * pairFit.zoom + pairFit.y).toBe(28)
+
+    // 3. Root + 4 children, where child 2 spawns 3 grandchildren:
+    // top-most child starts at y = 28, child 2 centers on its 3 grandchildren, and root centers on the 4 children's span.
+    const multiGraph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [
+        makeSession("ses_root", { created: 1_000 }),
+        makeSession("ses_c1", { parentID: "ses_root", created: 2_000 }),
+        makeSession("ses_c2", { parentID: "ses_root", created: 2_100 }),
+        makeSession("ses_c3", { parentID: "ses_root", created: 2_200 }),
+        makeSession("ses_c4", { parentID: "ses_root", created: 2_300 }),
+        makeSession("ses_g1", { parentID: "ses_c2", created: 3_000 }),
+        makeSession("ses_g2", { parentID: "ses_c2", created: 3_100 }),
+        makeSession("ses_g3", { parentID: "ses_c2", created: 3_200 }),
+      ],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    const multiLayout = layoutTopology(multiGraph, "lr")
+    const multiFit = computeFitTransform(multiLayout, viewport, "top-left")
+
+    const screenY = (id: string) => multiLayout.nodeById.get(id)!.y * multiFit.zoom + multiFit.y
+    const screenX = (id: string) => multiLayout.nodeById.get(id)!.x * multiFit.zoom + multiFit.x
+
+    expect(screenX("ses_root")).toBe(28)
+    expect(screenY("ses_c1")).toBe(28)
+
+    // Child 2 vertically centers against its 3 grandchildren (g1..g3).
+    const c2Center = multiLayout.nodeById.get("ses_c2")!.y + multiLayout.nodeById.get("ses_c2")!.height / 2
+    const gSpanCenter =
+      (multiLayout.nodeById.get("ses_g1")!.y +
+        multiLayout.nodeById.get("ses_g3")!.y +
+        multiLayout.nodeById.get("ses_g3")!.height) /
+      2
+    expect(c2Center).toBeCloseTo(gSpanCenter, 5)
+
+    // Root vertically centers against the full vertical span of its 4 children (c1..c4).
+    const rootCenter = multiLayout.nodeById.get("ses_root")!.y + multiLayout.nodeById.get("ses_root")!.height / 2
+    const fullSpanCenter =
+      (multiLayout.nodeById.get("ses_c1")!.y +
+        multiLayout.nodeById.get("ses_c4")!.y +
+        multiLayout.nodeById.get("ses_c4")!.height) /
+      2
+    expect(rootCenter).toBeCloseTo(fullSpanCenter, 5)
   })
 })

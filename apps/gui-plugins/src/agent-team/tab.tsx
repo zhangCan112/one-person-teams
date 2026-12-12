@@ -12,6 +12,7 @@ import type { SessionInfo } from "@opencode/client/promise"
 import type definition from "./index"
 import {
   buildTopology,
+  computeFitTransform,
   discoverMentionedChildIDs,
   filterTopology,
   formatClock,
@@ -28,6 +29,7 @@ import {
   type PositionedNode,
   type TopologyEdge,
   type TopologyNode,
+  type ViewportAlign,
 } from "./topology"
 
 type Selection =
@@ -270,19 +272,23 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     return layoutTopology(graph, direction())
   })
 
-  const fitToView = () => {
+  const align = (): ViewportAlign => ctx.stores.viewport.value.align
+
+  const fitToView = (targetAlign: ViewportAlign = align()) => {
     const lay = layout()
     const size = canvasSize()
     if (!lay || lay.nodes.length === 0 || size.width <= 0 || size.height <= 0) return
 
-    const pad = 28
-    const availW = Math.max(120, size.width - pad * 2)
-    const availH = Math.max(120, size.height - pad * 2)
-    const nextZoom = clamp(Math.min(availW / lay.width, availH / lay.height, 1), MIN_ZOOM, 1)
-    const nextX = (size.width - lay.width * nextZoom) / 2
-    const nextY = (size.height - lay.height * nextZoom) / 2
-    setZoom(nextZoom)
-    setPan({ x: nextX, y: nextY })
+    const next = computeFitTransform(lay, size, targetAlign, { minZoom: MIN_ZOOM, maxZoom: 1, pad: 28 })
+    setZoom(next.zoom)
+    setPan({ x: next.x, y: next.y })
+  }
+
+  const selectAlign = (next: ViewportAlign) => {
+    ctx.stores.viewport.update((draft) => {
+      draft.align = next
+    })
+    fitToView(next)
   }
 
   const focusNode = (nodeID: string) => {
@@ -652,6 +658,25 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                   </button>
                 </div>
 
+                <div class="at-segmented" role="group">
+                  <button
+                    type="button"
+                    class="at-seg-btn"
+                    data-active={align() === "top-left" ? "true" : undefined}
+                    onClick={() => selectAlign("top-left")}
+                  >
+                    {ctx.t("toolbar.align.topLeft")}
+                  </button>
+                  <button
+                    type="button"
+                    class="at-seg-btn"
+                    data-active={align() === "center" ? "true" : undefined}
+                    onClick={() => selectAlign("center")}
+                  >
+                    {ctx.t("toolbar.align.center")}
+                  </button>
+                </div>
+
                 <ctx.ui.Tooltip value={ctx.t("toolbar.zoomOut")}>
                   <button
                     type="button"
@@ -678,7 +703,7 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                     type="button"
                     class="at-icon-btn"
                     aria-label={ctx.t("toolbar.fit")}
-                    onClick={fitToView}
+                    onClick={() => fitToView()}
                   >
                     <ctx.ui.Icon name="outline-maximize" size="small" />
                   </button>

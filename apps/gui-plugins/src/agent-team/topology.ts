@@ -2,6 +2,7 @@ import type { SessionInfo, SessionMessageInfo, TokenUsageInfo } from "@opencode/
 
 export type NodeStatus = "running" | "succeeded" | "failed" | "interrupted" | "idle"
 export type LayoutDirection = "lr" | "tb"
+export type ViewportAlign = "top-left" | "center"
 export type FilterMode = "all" | "running"
 
 export type CommKind = "delegate" | "followup" | "report" | "handoff"
@@ -777,6 +778,63 @@ export function layoutTopology(graph: TopologyGraph, direction: LayoutDirection)
     nodes: placed,
     nodeById,
     edges,
+  }
+}
+
+export type ViewportTransform = {
+  readonly x: number
+  readonly y: number
+  readonly zoom: number
+}
+
+/**
+ * Compute viewport pan & zoom to fit the laid-out tree inside `viewport`,
+ * anchoring the tree's content bounding box either to the top-left margin or centered.
+ */
+export function computeFitTransform(
+  layout: TopologyLayout,
+  viewport: { readonly width: number; readonly height: number },
+  align: ViewportAlign,
+  options?: { readonly minZoom?: number; readonly maxZoom?: number; readonly pad?: number },
+): ViewportTransform {
+  const pad = options?.pad ?? 28
+  const minZoom = options?.minZoom ?? 0.35
+  const maxZoom = options?.maxZoom ?? 1
+
+  if (layout.nodes.length === 0 || viewport.width <= 0 || viewport.height <= 0) {
+    return { x: pad, y: pad, zoom: 1 }
+  }
+
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  for (const item of layout.nodes) {
+    if (item.x < minX) minX = item.x
+    if (item.y < minY) minY = item.y
+    if (item.x + item.width > maxX) maxX = item.x + item.width
+    if (item.y + item.height > maxY) maxY = item.y + item.height
+  }
+
+  const contentW = Math.max(1, maxX - minX)
+  const contentH = Math.max(1, maxY - minY)
+  const availW = Math.max(120, viewport.width - pad * 2)
+  const availH = Math.max(120, viewport.height - pad * 2)
+  const rawZoom = Math.min(availW / contentW, availH / contentH, maxZoom)
+  const zoom = Math.min(maxZoom, Math.max(minZoom, rawZoom))
+
+  if (align === "top-left") {
+    return {
+      x: pad - minX * zoom,
+      y: pad - minY * zoom,
+      zoom,
+    }
+  }
+
+  return {
+    x: (viewport.width - contentW * zoom) / 2 - minX * zoom,
+    y: (viewport.height - contentH * zoom) / 2 - minY * zoom,
+    zoom,
   }
 }
 

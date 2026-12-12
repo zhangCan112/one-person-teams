@@ -14,6 +14,8 @@ export default {
   "toolbar.filter.running": "仅运行中",
   "toolbar.layout.lr": "横向布局",
   "toolbar.layout.tb": "纵向布局",
+  "toolbar.align.topLeft": "左上",
+  "toolbar.align.center": "居中",
   "toolbar.zoomIn": "放大",
   "toolbar.zoomOut": "缩小",
   "toolbar.fit": "适配画布",

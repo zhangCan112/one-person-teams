@@ -14,6 +14,8 @@ export default {
   "toolbar.filter.running": "Running",
   "toolbar.layout.lr": "Left to right",
   "toolbar.layout.tb": "Top to bottom",
+  "toolbar.align.topLeft": "Top-left",
+  "toolbar.align.center": "Center",
   "toolbar.zoomIn": "Zoom in",
   "toolbar.zoomOut": "Zoom out",
   "toolbar.fit": "Fit view",
