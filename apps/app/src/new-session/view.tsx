@@ -115,7 +115,7 @@ export function NewSessionView(props: {
 function NewSessionBrand() {
   return (
     <div data-component="new-session-brand" class="flex h-[129px] items-center justify-center" aria-hidden="true">
-      <Lockup class="w-[400px] max-w-full opacity-40" />
+      <Lockup class="w-[545px] max-w-full opacity-40" />
     </div>
   )
 }

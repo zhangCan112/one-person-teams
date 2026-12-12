@@ -28,7 +28,7 @@ import { rankSessionTitle } from "./session-match"
 import { useTabs } from "@/shell/tabs/tabs"
 import type { ComposerAdapter, ComposerControls, ComposerQueue } from "./adapter"
 import { attachmentMentionLabels, isAttachment } from "./prompt-parts"
-import { agentDescription } from "./placeholder"
+import { agentDescription, modeLabel } from "./placeholder"
 import { isCommentItem, type AttachmentMentionPart } from "./state"
 import type { ComposerAttachment } from "./types"
 import type { PromptHistoryComment } from "./history/entry"
@@ -172,7 +172,7 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
       return language.t("ui.promptInput.placeholder.followUp", { slash: "/", at: "@" })
 
     // A mode that introduces itself replaces the default hint, so the person learns what the mode is for.
-    return agentDescription(adapter.controls().agents) ?? language.t("ui.promptInput.placeholder.normal", { slash: "/", at: "@" })
+    return agentDescription(adapter.controls().agents, language.t) ?? language.t("ui.promptInput.placeholder.normal", { slash: "/", at: "@" })
   }
 
   const historyComments = () => {
@@ -604,7 +604,7 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
 
         return agents.visible && agents.options.length > 0
           ? {
-              options: () => adapter.controls().agents.options.map((name) => ({ id: name, label: name })),
+              options: () => adapter.controls().agents.options.map((name) => ({ id: name, label: modeLabel(name, language.t) })),
               current: () => adapter.controls().agents.current,
               onSelect: (value: string) => adapter.controls().agents.select(value),
               keybind: () => command.keybindParts("agent.cycle"),

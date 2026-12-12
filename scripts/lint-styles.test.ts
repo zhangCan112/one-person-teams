@@ -127,6 +127,10 @@ export function A<T extends { key: string }>(props: { items: T[]; max: number })
 describe("glossary-term", () => {
   test("flags a name GLOSSARY.md says to avoid, and only in the copy of the i18n catalogs", () => {
     rejects("glossary-term", `export const zh = { "a.b": "任务目标已保存", "c.d": "保存" }`)
+    rejects("glossary-term", `export const zh = { "a.b": "OPT Harness 的显示语言" }`)
+    rejects("glossary-term", `export const zh = { "a.b": "OPT-Harness 的显示语言" }`)
+    rejects("glossary-term", `export const zh = { "a.b": "OPT HARNESS" }`)
+    accepts("glossary-term", `export const zh = { "a.b": "One Person Teams 的显示语言" }`)
     accepts("glossary-term", `export const zh = { "a.b": "目标已保存", "c.d": " judge my vow ", "e.f": "settings.timeline.preset.everything" }`)
     expect(rule("glossary-term").files("apps/app/src/home/machine.ts")).toBe(false)
   })

@@ -551,8 +551,8 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     const stateText = () => commStateLabel(event.state)
     const timeText = () =>
       event.durationMs !== undefined
-        ? `${formatClock(event.time)} (${formatDuration(event.durationMs)})`
-        : formatClock(event.time)
+        ? `${formatClock(event.time, ctx.locale.locale())} (${formatDuration(event.durationMs)})`
+        : formatClock(event.time, ctx.locale.locale())
 
     return (
       <div class="at-comm-card">
@@ -1107,7 +1107,7 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                               <dd class="at-kv-mono">{formatDuration(node().durationMs)}</dd>
 
                               <dt>{ctx.t("inspector.meta.created")}</dt>
-                              <dd class="at-kv-mono">{formatClock(node().created)}</dd>
+                              <dd class="at-kv-mono">{formatClock(node().created, ctx.locale.locale())}</dd>
 
                               <Show when={node().cost > 0}>
                                 <dt>{ctx.t("inspector.meta.cost")}</dt>

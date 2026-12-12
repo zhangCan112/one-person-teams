@@ -5,7 +5,7 @@ date: 2026-12-09
 
 # 内置模式随 UI 托管进程同步到全局插件目录
 
-OPT Harness 自带的模式（极简模式、创造模式）定义在自定义插件 `plugins/harness-modes` 里。UI 托管进程和开发服务器启动时，先确保这个插件装在官方托管服务的全局插件目录 `~/.config/opencode/plugins/harness-modes` 里，并且和仓库源码一致：比对源码指纹，没变就跳过，变了重新拷贝并在副本里装依赖；失败只告警，不挡界面启动，下次启动再试。`bun run plugins:sync` 可以手动重新同步。
+One Person Teams 自带的模式（极简模式、创造模式）定义在自定义插件 `plugins/harness-modes` 里。UI 托管进程和开发服务器启动时，先确保这个插件装在官方托管服务的全局插件目录 `~/.config/opencode/plugins/harness-modes` 里，并且和仓库源码一致：比对源码指纹，没变就跳过，变了重新拷贝并在副本里装依赖；失败只告警，不挡界面启动，下次启动再试。`bun run plugins:sync` 可以手动重新同步。
 
 ## 背景
 

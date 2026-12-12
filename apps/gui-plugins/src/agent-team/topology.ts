@@ -888,8 +888,17 @@ export function formatTokens(tokens: TokenUsageInfo | undefined): string {
   return formatTokenCount(sumTokens(tokens))
 }
 
-export function formatClock(timestamp: number): string {
+/**
+ * The time of day of `timestamp`. Without `locale` it is a fixed `HH:mm:ss` clock; with `locale` it follows the
+ * interface language, e.g. `3:04:05 PM` for `en-US`.
+ */
+export function formatClock(timestamp: number, locale?: string): string {
   if (!timestamp || !Number.isFinite(timestamp)) return "—"
+  if (locale) {
+    return new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", second: "2-digit" }).format(
+      new Date(timestamp),
+    )
+  }
   const d = new Date(timestamp)
   const pad = (n: number) => String(n).padStart(2, "0")
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`

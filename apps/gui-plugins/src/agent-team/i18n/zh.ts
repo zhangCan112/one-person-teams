@@ -1,6 +1,6 @@
 export default {
-  "tab.title": "Agent team",
-  "panel.mobile.title": "Agent team",
+  "tab.title": "Agent 团队",
+  "panel.mobile.title": "Agent 团队",
 
   "toolbar.nodes.one": "{{count}} 个 Agent",
   "toolbar.nodes.other": "{{count}} 个 Agent",
@@ -46,9 +46,9 @@ export default {
   "edge.inspect": "查看 {{parent}} 与 {{child}} 之间的通信",
   "edge.title": "{{parent}} → {{child}}",
 
-  "empty.noSession": "打开任意会话即可查看它的 Agent team 调用拓扑。",
+  "empty.noSession": "打开任意会话即可查看它的 Agent 团队调用拓扑。",
   "empty.soloTitle": "暂未调用子 Agent",
-  "empty.soloBody": "当主 Agent 或子 Agent 发起 subagent 调用后，整棵多级调用拓扑会在这里实时更新。",
+  "empty.soloBody": "当主 Agent 或任意子 Agent 再调用子 Agent 时，整棵多级调用拓扑会在这里实时更新。",
   "empty.noRunning": "当前没有正在运行的子 Agent。",
   "empty.showAll": "显示全部 Agent",
 

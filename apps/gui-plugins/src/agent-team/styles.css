@@ -1,4 +1,4 @@
-/* Agent team topology styles — scoped with `.at-` prefix and OPT Harness theme tokens. */
+/* Agent team topology styles — scoped with `.at-` prefix and One Person Teams theme tokens. */
 
 .at-root {
   --at-running: var(--text-interactive-base);

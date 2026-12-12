@@ -9,17 +9,30 @@
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join, relative, resolve, sep } from "node:path"
+import { t } from "./cli-i18n"
 
 /** harness 自带的服务端插件，对应 `plugins/<名字>/`。 */
 export const BUNDLED_PLUGINS = ["harness-modes", "skill-trail", "token-meter", "goal-tool"] as const
 
 const STAMP = ".source-hash"
 /** 每个插件没装上时，用户会少什么。 */
-const CONSEQUENCE: Record<(typeof BUNDLED_PLUGINS)[number], string> = {
-  "harness-modes": "Agent 选择器里不会有「极简模式」和「创造模式」",
-  "skill-trail": "洞察页的技能排行拿不到数据",
-  "token-meter": "洞察页的「词元去向」卡没有数据",
-  "goal-tool": "模型不能自己给会话设目标（/goal 命令不受影响）",
+const CONSEQUENCE: Record<(typeof BUNDLED_PLUGINS)[number], { zh: string; en: string }> = {
+  "harness-modes": {
+    zh: "Agent 选择器里不会有「极简模式」和「创造模式」",
+    en: "Minimal and Creator modes will be missing from the Agent selector",
+  },
+  "skill-trail": {
+    zh: "洞察页的技能排行拿不到数据",
+    en: "The skill ranking on the Context insights page will have no data",
+  },
+  "token-meter": {
+    zh: "洞察页的「词元去向」卡没有数据",
+    en: `The "Where tokens go" card on the Context insights page will have no data`,
+  },
+  "goal-tool": {
+    zh: "模型不能自己给会话设目标（/goal 命令不受影响）",
+    en: "The model cannot set a goal for the session itself (the /goal command still works)",
+  },
 }
 
 const root = resolve(import.meta.dir, "..")
@@ -64,7 +77,8 @@ async function pinned(source: string, manifest: string) {
       Object.entries(deps as Record<string, string>).map(([name, spec]) => {
         if (spec !== "catalog:" && !spec.startsWith("workspace:")) return [name, spec]
         const version = catalog[name]
-        if (version === undefined) throw new Error(`仓库的 catalog 里没有 ${name}`)
+        if (version === undefined)
+          throw new Error(t(`仓库的 catalog 里没有 ${name}`, `The repository's catalog has no version for ${name}`))
         return [name, version]
       }),
     )
@@ -93,7 +107,9 @@ async function install(name: string, target: string, files: [string, Uint8Array]
   const errors = new Response(child.stderr).text()
   const status = await child.exited
   if (status !== 0)
-    throw new Error(((await output) + (await errors)).trim().slice(-600) || `bun install 退出码 ${status}`)
+    throw new Error(
+      ((await output) + (await errors)).trim().slice(-600) || t(`bun install 退出码 ${status}`, `bun install exited with ${status}`),
+    )
 }
 
 export type Outcome = { name: string; outcome: "current" | "installed" | "failed"; detail?: string }
@@ -130,12 +146,22 @@ export async function ensureBundledPlugins(force = false): Promise<Outcome[]> {
 export async function ensureBundledPluginsOrExplain(): Promise<void> {
   for (const result of await ensureBundledPlugins()) {
     if (result.outcome === "current") continue
-    if (result.outcome === "installed")
-      console.log(`已装上自带的服务端插件 ${result.name}（全局插件目录，对所有项目的会话生效）。`)
-    else
-      console.warn(
-        `自带的服务端插件 ${result.name} 没装上：${result.detail ?? "未知原因"}。${CONSEQUENCE[result.name]}；下次启动会再试。`,
+    if (result.outcome === "installed") {
+      console.log(
+        t(
+          `已装上自带的服务端插件 ${result.name}（全局插件目录，对所有项目的会话生效）。`,
+          `Installed the bundled server plugin ${result.name} (in the global plugin directory; it applies to every project's sessions).`,
+        ),
       )
+    } else {
+      const consequence = CONSEQUENCE[result.name]
+      console.warn(
+        t(
+          `自带的服务端插件 ${result.name} 没装上：${result.detail ?? "未知原因"}。${consequence.zh}；下次启动会再试。`,
+          `Bundled server plugin ${result.name} did not install: ${result.detail ?? "unknown reason"}. ${consequence.en}. It will try again next start.`,
+        ),
+      )
+    }
   }
 }
 
@@ -143,8 +169,8 @@ export async function ensureBundledPluginsOrExplain(): Promise<void> {
 if (import.meta.main) {
   for (const result of await ensureBundledPlugins(true)) {
     if (result.outcome === "failed") {
-      console.error(`${result.name} 没装上：${result.detail}`)
+      console.error(t(`${result.name} 没装上：${result.detail}`, `${result.name} did not install: ${result.detail}`))
       process.exitCode = 1
-    } else console.log(`${result.name} 已同步到全局插件目录。`)
+    } else console.log(t(`${result.name} 已同步到全局插件目录。`, `${result.name} synced to the global plugin directory.`))
   }
 }

@@ -1,9 +1,9 @@
 ---
-name: OPT Harness 功能手册
-description: OPT Harness 功能手册 (feature manual) — map a user-visible feature to its routes, owning files, public HTTP API calls, event streams, state machines, stored state, tests, and official OpenCode counterpart, or update that map. Use when asked where or how a feature, screen, tab, panel, dialog, setting, or command is implemented (功能在哪、怎么实现的、页面/页签/面板/设置项), when adding, porting, or changing a feature, or when a change leaves the manual stale or missing an entry.
+name: One Person Teams 功能手册
+description: One Person Teams 功能手册 (feature manual) — map a user-visible feature to its routes, owning files, public HTTP API calls, event streams, state machines, stored state, tests, and official OpenCode counterpart, or update that map. Use when asked where or how a feature, screen, tab, panel, dialog, setting, or command is implemented (功能在哪、怎么实现的、页面/页签/面板/设置项), when adding, porting, or changing a feature, or when a change leaves the manual stale or missing an entry.
 ---
 
-# OPT Harness 功能手册
+# One Person Teams 功能手册
 
 `references/index.md` 是入口。每个用户可见功能有一张卡片（`features/*.md`），写清入口、代码地图、数据来源、状态机和测试。目标是让一次改动从正确的几个文件开始，而不是从全仓搜索开始。
 

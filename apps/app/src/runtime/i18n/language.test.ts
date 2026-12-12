@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { DESKTOP_NATIVE_LOCALES } from "./desktop-native"
-import { localizedListParts, richTemplateParts } from "./language"
+import { detectDefaultLocale, localizedListParts, richTemplateParts } from "./language"
 
 describe("rich translations", () => {
   test("lets the translated phrase position a rich slot", () => {
@@ -31,5 +31,17 @@ describe("dictionaries", () => {
     )
 
     expect(nested).toEqual([])
+  })
+})
+
+describe("default locale detection", () => {
+  test("keeps Simplified Chinese and defaults every other browser language to English", () => {
+    expect(detectDefaultLocale(["zh-CN"])).toBe("zh")
+    expect(detectDefaultLocale(["zh-Hans"])).toBe("zh")
+    expect(detectDefaultLocale(["en-US"])).toBe("en")
+    expect(detectDefaultLocale(["de-DE"])).toBe("en")
+    expect(detectDefaultLocale(["fr-FR"])).toBe("en")
+    expect(detectDefaultLocale(["ja-JP"])).toBe("en")
+    expect(detectDefaultLocale(["zh-TW"])).toBe("en")
   })
 })

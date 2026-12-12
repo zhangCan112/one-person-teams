@@ -1,6 +1,6 @@
 # 目标：让模型自己设目标，续行沿用官方 `/goal`
 
-本文记录调研结论和对应的做法：DSH（DeepSeek Harness）的 goal / goal-round 是什么，OPT Harness 本来有什么，我们补了什么、哪些不搬。实现是自定义插件 `plugins/goal-tool` 加两处界面改动，决定见 [ADR 0005](adr/0005-model-set-goals-through-official-goal.md)。
+本文记录调研结论和对应的做法：DSH（DeepSeek Harness）的 goal / goal-round 是什么，One Person Teams 本来有什么，我们补了什么、哪些不搬。实现是自定义插件 `plugins/goal-tool` 加两处界面改动，决定见 [ADR 0005](adr/0005-model-set-goals-through-official-goal.md)。
 
 依据：DSH 仓库 `master` 分支 2026-12-05 的提交 `da0d984`（`packages/goal/` 下的四个包、`packages/client/ui-chat`、`packages/client/ui-goal`）；官方 OpenCode 的 `packages/core/src/plugin/goal.ts`，v2.4.5 与 v2.5.1 逐字相同；`@opencode/plugin`，调研时仓库钉的是 2.4.6，依赖升到 2.5.1 后重跑过全部检查。结论来自读代码，实测过的部分单独标出。
 
@@ -25,9 +25,9 @@
 
 DSH 是 MIT 许可（版权方 DeepSeek），提示词和代码都可以借用。我们没有照搬，下面的做法是按官方 OpenCode 的能力重新推导的。
 
-## 二、OPT Harness 本来有什么
+## 二、One Person Teams 本来有什么
 
-目标这件事，OPT Harness 已经有了一大半，只是入口只有用户手动这一个。
+目标这件事，One Person Teams 已经有了一大半，只是入口只有用户手动这一个。
 
 - **官方 goal 插件**（`packages/core/src/plugin/goal.ts`，跑在托管服务里）拥有全部业务逻辑。`/goal <objective>` 设定目标并立即开工，`pause`、`resume`、`clear` 控制它。目标进行中时每次请求都注入一段提醒；会话空闲时由评审模型对照会话里的证据判断是否达成，未达成就再发一轮续行。上限 50 轮，连续 3 轮没有进展就暂停，等待后台工作超过 30 分钟也暂停。它没有面向模型的工具。
 - **我们的两块界面**：`apps/gui-plugins/src/goal/` 的目标胶囊（读它的 RPC，操作走 `/goal` 命令），和时间线里对目标消息的渲染。

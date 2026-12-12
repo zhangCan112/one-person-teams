@@ -5,10 +5,10 @@ import { fileURLToPath } from "node:url"
 import { creator, minimal, render, type Mode, type Rule } from "./modes"
 
 /**
- * harness-modes：OPT Harness 自带的两个模式，在 Agent 选择器里和官方的 build、plan 并列。
+ * harness-modes：One Person Teams 自带的两个模式，在 Agent 选择器里和官方的 build、plan 并列。
  *
  * - 极简模式：对照测试的基线，只有终端和读文件，配固定的系统提示词。
- * - 创造模式：帮用户扩展 OPT Harness，说明和参考文件在 `references/`，起点模板在 `templates/`。
+ * - 创造模式：帮用户扩展 One Person Teams，说明和参考文件在 `references/`，起点模板在 `templates/`。
  *
  * 托管服务给每个位置各加载一份本插件，每份给自己位置上的会话注册这两个模式。
  * 官方核心里 build、explore 这些内置 Agent 也是这样注册的：对还不存在的 id 调 `update` 就是新建。

@@ -13,6 +13,7 @@ import {
   type SkeletonState,
 } from "./machine"
 import type { TokenMeterPurpose, TokenSlice } from "./data"
+import type { SessionInfo } from "@opencode/client/promise"
 import "./insights.css"
 
 // 计费桶五色：只给无插件数据时的回落「词元构成」卡（donutSlices），深浅色自适应。
@@ -39,6 +40,27 @@ const METER_COLORS: Record<string, string> = {
   user: "var(--v2-pink-600)",
   injected: "var(--v2-grey-600)",
   skill: "var(--v2-blue-400)",
+}
+
+// token-meter 插件上报的用途 key 是不可信的字符串：认识的九种给 insights.meter.* 的本地化文案，
+// 其余（插件新加的桶）显示原始 key，与会话迷你环的切片标签同规则。
+const METER_PURPOSES = ["tools", "system", "tool", "history", "output", "reasoning", "user", "injected", "skill"] as const
+
+type MeterPurpose = (typeof METER_PURPOSES)[number]
+
+function isMeterPurpose(key: string): key is MeterPurpose {
+  return (METER_PURPOSES as readonly string[]).includes(key)
+}
+
+function meterLabel(key: string, t: (key: `insights.meter.${MeterPurpose}`) => string): string {
+  return isMeterPurpose(key) ? t(`insights.meter.${key}`) : key
+}
+
+/** 结局徽章：字典里只有失败/中断两种结局的文案，其余结局（成功/未知）不画徽章。 */
+function outcomeChip(outcome: SessionInfo["outcome"]): "insights.outcome.failed" | "insights.outcome.interrupted" | undefined {
+  if (outcome === "failed") return "insights.outcome.failed"
+  if (outcome === "interrupted") return "insights.outcome.interrupted"
+  return undefined
 }
 
 // 排行行的彩点色轮：语义状态色（深浅色各自有对应档位，自动跟随）。
@@ -85,6 +107,9 @@ export function InsightsScreen() {
   // 骨架驻留：核心数据的 pending 进状态机（machine.ts），数据早到也等最短驻留结束再渐出。
   const hold = createSkeletonHold(() => controller.stats.loading())
   const skeletonView = createMemo(() => selectSkeletonView(hold()))
+  // 词元卡副行的提问/步骤数：复数文案和紧凑数值分开传（plural 会把 count 覆盖成原始数字）。
+  const promptsCount = createMemo(() => controller.stats.data()?.prompts ?? 0)
+  const stepsCount = createMemo(() => controller.stats.data()?.steps ?? 0)
 
   const donutSlices = (): Slice[] => view.slices().map((s) => ({ label: language.t(`insights.token.${s.key}`), value: s.value, color: TOKEN_COLORS[s.key] }))
 
@@ -140,15 +165,15 @@ export function InsightsScreen() {
         <div class="ins-kpis">
           <Kpi
             label={language.t("insights.kpi.sessions")}
-            value={view.top().length.toLocaleString(language.locale())}
+            value={view.top().length.toLocaleString(language.intl())}
             sub={sessionsSub(controller)}
           />
           <Kpi
             label={language.t("insights.kpi.tokens")}
             value={compact(view.tokensTotal())}
             sub={language.t("insights.kpi.tokens.sub", {
-              prompts: compact(controller.stats.data()?.prompts ?? 0),
-              steps: compact(controller.stats.data()?.steps ?? 0),
+              prompts: language.plural("insights.kpi.prompts", promptsCount(), { value: compact(promptsCount()) }),
+              steps: language.plural("insights.kpi.steps", stepsCount(), { value: compact(stepsCount()) }),
             })}
           />
           <Kpi label={language.t("insights.kpi.cost")} value={money(controller.stats.data()?.cost ?? 0)} />
@@ -177,7 +202,7 @@ export function InsightsScreen() {
             <Section fill title={language.t("insights.section.heatmap")}>
               <Heatmap
                 activity={view.heat()}
-                locale={language.locale()}
+                locale={language.intl()}
                 less={language.t("insights.heat.less")}
                 more={language.t("insights.heat.more")}
               />
@@ -196,7 +221,7 @@ export function InsightsScreen() {
                 <Section fill title={language.t("insights.section.meter")} note={language.t("insights.meter.note", { date: dayKey(m().firstAt ?? m().generatedAt) })}>
                   <Rows
                     each={m().purposes.slice(0, 10)}
-                    label={(p) => language.t(`insights.meter.${p.key}`)}
+                    label={(p) => meterLabel(p.key, language.t)}
                     bar={(p) => p.tokens / maxOf(m().purposes, (x) => x.tokens)}
                     value={(p) => compact(p.tokens)}
                     flag={(p) => {
@@ -232,7 +257,7 @@ export function InsightsScreen() {
                 label={(p) => p.name}
                 bar={(p) => p.tokens / maxOf(view.projects(), (x) => x.tokens)}
                 value={(p) => compact(p.tokens)}
-                flag={(p) => language.t("insights.project.sessions", { count: String(p.sessions) })}
+                flag={(p) => language.plural("insights.project.sessions", p.sessions)}
                 empty={language.t("insights.state.empty")}
                 tones
                 toneOffset={1}
@@ -280,7 +305,9 @@ export function InsightsScreen() {
                     {(s) => (
                       <button type="button" class="ins-issue" onClick={() => controller.openSession(s.id)} title={s.title ?? s.id}>
                         <span class="ins-row-text">{s.title || s.id}</span>
-                        <span class={`ins-chip ins-chip-${s.outcome}`}>{language.t(`insights.outcome.${s.outcome}`)}</span>
+                        <Show when={outcomeChip(s.outcome)} keyed>
+                          {(key) => <span class={`ins-chip ins-chip-${s.outcome}`}>{language.t(key)}</span>}
+                        </Show>
                         <span class="ins-s-time">{stamp(s.time.updated)}</span>
                       </button>
                     )}
@@ -390,8 +417,8 @@ export function InsightsScreen() {
                         <span class="ins-s-stats">
                           <span title={language.t("insights.kpi.tokens")}>{compact(view.totalTokensOf(s.tokens))}</span>
                           <span title={language.t("insights.kpi.cost")}>{money(s.cost ?? 0)}</span>
-                          <Show when={s.outcome === "failed" || s.outcome === "interrupted"}>
-                            <span class={`ins-chip ins-chip-${s.outcome}`}>{language.t(`insights.outcome.${s.outcome}`)}</span>
+                          <Show when={outcomeChip(s.outcome)} keyed>
+                            {(key) => <span class={`ins-chip ins-chip-${s.outcome}`}>{language.t(key)}</span>}
                           </Show>
                         </span>
                       </span>
@@ -428,7 +455,7 @@ function sessionRingTitle(
   return [...purposes]
     .sort((a, b) => b.tokens - a.tokens)
     .slice(0, 3)
-    .map((p) => `${language.t(`insights.meter.${p.key}`)} ${Math.round((p.tokens / total) * 100)}%`)
+    .map((p) => `${meterLabel(p.key, language.t)} ${Math.round((p.tokens / total) * 100)}%`)
     .join(" · ")
 }
 
@@ -449,7 +476,7 @@ function skillsNote(controller: ReturnType<typeof createInsightsController>): st
   const t = controller.view.trail()
   const language = controller.language
 
-  if (!t) return language.t("insights.section.skills.note")
+  if (!t) return language.t("insights.skills.note")
 
   const start = t.since
   const from = controller.view.from()

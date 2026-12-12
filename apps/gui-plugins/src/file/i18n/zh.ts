@@ -1,4 +1,5 @@
 export default {
+  "tab.activity": "智能体活动",
   "tree.all": "所有文件",
   "tab.notFound": "未找到文件：{{name}}",
   "mobile.title": "文件",
@@ -19,6 +20,7 @@ export default {
   "open.app.xcode": "Xcode",
   "open.app.androidStudio": "Android Studio",
   "open.app.powershell": "PowerShell",
+  "open.app.windowsTerminal": "Windows Terminal",
   "open.app.sublimeText": "Sublime Text",
   selectToOpen: "选择要打开的文件",
   "open.finder": "访达",
@@ -53,4 +55,9 @@ export default {
   "search.failed": "无法搜索文件",
   "search.timeout": "服务器响应超时",
   "search.offline": "无法访问此服务器",
+  "preview.unavailable": "无法在浏览器面板中打开此工作区文件。请检查浏览器插件后重试。",
+  "preview.outside": "此 HTML 文件不在本会话的工作区内，无法在浏览器面板中打开。",
+  "comment.send": "发送评论",
+  "comment.steer": "用评论引导",
+  "comment.queue": "将评论加入队列",
 }

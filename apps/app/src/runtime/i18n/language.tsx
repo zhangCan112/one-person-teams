@@ -15,7 +15,7 @@ import {
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { Persistence } from "@/runtime/persistence/schema"
 import en from "@/runtime/i18n/en"
-import { dict } from "@opt-harness/ui/i18n/en"
+import { dict, type Key as UiKey } from "@opt-harness/ui/i18n/en"
 import {
   createDesktopNativeBundle,
   detectDesktopNativeLocale,
@@ -45,7 +45,10 @@ function localeDirection(locale: Locale): Direction {
   return RTL_LOCALES.has(locale) ? "rtl" : "ltr"
 }
 
-type RawDictionary = typeof en & typeof dict
+// The UI dictionary widens to `Record<string, string>`, so the union with its literal `Key` keeps `keyof` precise:
+// a typo'd key in `language.t` / `language.rich` / `language.tDynamic` is a compile error instead of silently
+// translating to nothing.
+type RawDictionary = typeof en & Record<UiKey, string>
 
 type Dictionary = RawDictionary
 
@@ -105,12 +108,14 @@ const StoredLocaleSchema = Schema.Struct({
 
 const INTL = DESKTOP_NATIVE_LOCALE_TAGS
 
+// SAFETY: `dict` declares every UI key and `en` every app key, so the spread covers `RawDictionary`.
 const base: Dictionary = { ...en, ...dict }
 
 const dicts = new Map<Locale, Dictionary>([["en", base]])
 
 const merge = (app: Promise<Source>, ui: Promise<Source>) =>
-  // SAFETY: a locale module exports a flat string map for the keys of the English dictionaries (`language.test.ts`).
+  // SAFETY: a locale module exports a flat string map for the keys of the English dictionaries (`language.test.ts`),
+  // and `base` underneath fills the keys the locale has not translated yet.
   Promise.all([app, ui]).then(([a, b]) => ({ ...base, ...a.dict, ...b.dict }) as Dictionary)
 
 const loaders: Record<Exclude<Locale, "en">, () => Promise<Dictionary>> = {
@@ -197,11 +202,16 @@ export function loadLocaleDict(locale: Locale) {
   return loadDict(locale).then(() => undefined)
 }
 
+/** Auto-detection keeps Simplified Chinese and falls back to English for every other browser language. */
+export function detectDefaultLocale(languages: readonly string[]): "en" | "zh" {
+  return detectDesktopNativeLocale(languages) === "zh" ? "zh" : "en"
+}
+
 function detectLocale(): Locale {
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- probing for a browser global
   if (typeof navigator !== "object") return "en"
 
-  return detectDesktopNativeLocale(navigator.languages?.length ? navigator.languages : [navigator.language])
+  return detectDefaultLocale(navigator.languages?.length ? navigator.languages : [navigator.language])
 }
 
 export function normalizeLocale(value: string): Locale {

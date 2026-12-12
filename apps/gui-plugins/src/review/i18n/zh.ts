@@ -20,4 +20,9 @@ export default {
   "load.failed": "无法加载更改",
   "load.timeout": "服务器响应超时",
   offline: "无法访问此服务器",
+  "sidebar.noChanges": "没有已更改的文件。使用“打开文件”浏览工作区。",
+  "sidebar.unavailable": "文件列表不可用。",
+  "comment.send": "发送评论",
+  "comment.steer": "用评论引导",
+  "comment.queue": "将评论加入队列",
 }
