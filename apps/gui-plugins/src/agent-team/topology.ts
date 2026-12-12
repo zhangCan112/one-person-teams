@@ -7,6 +7,38 @@ export type FilterMode = "all" | "running"
 
 export type CommKind = "delegate" | "followup" | "report" | "handoff"
 
+/**
+ * Where a session runs, against the root's directory.
+ * - `main`: the same directory as the root session.
+ * - `subfolder`: a directory inside the root's, so the same working tree and not isolated.
+ * - `worktree`: another directory of the same project.
+ * - `other`: a directory of another project, or one the server gives no project for.
+ */
+export type WorkspaceKind = "main" | "subfolder" | "worktree" | "other"
+
+export type WorkspaceInfo = {
+  readonly kind: WorkspaceKind
+  /** The directory the session runs in now; undefined until the server reports it. */
+  readonly directory: string | undefined
+  /** What a chip calls it: the last path segment, or the path from the root's directory for a subfolder. */
+  readonly label: string
+  /** This workspace's hue, in order of first appearance. -1 inside the root's working tree, which has no hue. */
+  readonly tone: number
+}
+
+/** One directory outside the root's working tree, as the legend lists it. */
+export type WorkspaceEntry = {
+  readonly directory: string
+  readonly label: string
+  readonly kind: "worktree" | "other"
+  readonly tone: number
+  /** Sessions on screen that run in it. */
+  readonly count: number
+}
+
+/** How many hues `styles.css` defines (`.at-hue-0` …); a tone past this count reuses the first hues. */
+export const WORKSPACE_HUES = 5
+
 export type CommEvent = {
   readonly id: string
   readonly kind: CommKind
@@ -31,6 +63,8 @@ export type TopologyNode = {
   readonly model: string | undefined
   /** The session's reasoning effort: the model variant official OpenCode stores on the session (`low`, `high`, …). */
   readonly variant: string | undefined
+  /** Where the session runs, against the root's directory. */
+  readonly workspace: WorkspaceInfo
   readonly status: NodeStatus
   readonly created: number
   readonly updated: number
@@ -53,16 +87,22 @@ export type TopologyEdge = {
   readonly reportCount: number
   readonly active: boolean
   readonly failed: boolean
+  /** The child runs outside its parent's working tree, so this delegation crossed into another workspace. */
+  readonly changesWorkspace: boolean
   readonly events: readonly CommEvent[]
 }
 
 export type TopologyGraph = {
   readonly rootID: string
   readonly currentID: string
+  /** The root session's directory, which every other workspace is named against. */
+  readonly mainDirectory: string | undefined
   readonly nodes: ReadonlyMap<string, TopologyNode>
   readonly orderedNodeIDs: readonly string[]
   readonly edges: readonly TopologyEdge[]
   readonly edgeByChild: ReadonlyMap<string, TopologyEdge>
+  /** Every directory outside the root's on screen, in order of first appearance. */
+  readonly workspaces: readonly WorkspaceEntry[]
   readonly stats: {
     readonly total: number
     readonly running: number
@@ -116,6 +156,42 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function asString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined
+}
+
+/** One directory as one string, however its separators, drive-letter case or trailing slash are written. */
+export function normalizeDirectory(directory: string): string {
+  return directory.trim().replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase()
+}
+
+/** The last path segment of a directory: what a chip calls that workspace. */
+export function directoryLabel(directory: string): string {
+  return directory.replaceAll("\\", "/").split("/").filter((part) => part.length > 0).at(-1) ?? directory
+}
+
+/** A session's directory as the server reports it; undefined until the server reports one. */
+function directoryOf(info: SessionInfo | undefined): string | undefined {
+  return asString((info?.location as unknown as { directory?: unknown } | undefined)?.directory)
+}
+
+/** The workspaces on screen in order of first appearance, each with how many sessions run in it. */
+export function workspaceLegend(nodes: Iterable<TopologyNode>): WorkspaceEntry[] {
+  const entries = new Map<number, WorkspaceEntry>()
+  for (const node of nodes) {
+    const { workspace } = node
+    if (workspace.tone < 0) continue
+    const entry = entries.get(workspace.tone)
+    if (entry) entries.set(workspace.tone, { ...entry, count: entry.count + 1 })
+    else {
+      entries.set(workspace.tone, {
+        directory: workspace.directory ?? "",
+        label: workspace.label,
+        kind: workspace.kind === "worktree" ? "worktree" : "other",
+        tone: workspace.tone,
+        count: 1,
+      })
+    }
+  }
+  return [...entries.values()].sort((a, b) => a.tone - b.tone)
 }
 
 function toolContentText(content: unknown): string {
@@ -525,6 +601,36 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
   let totalCost = 0
   let totalTokens = 0
 
+  // Where each session runs, against the root's directory. The root's own working tree needs no marker; every
+  // other directory takes the next hue the first time it appears, so one hue always names one directory.
+  const rootInfo = sessionMap.get(rootID)
+  const mainDirectory = directoryOf(rootInfo)
+  const mainKey = mainDirectory === undefined ? undefined : normalizeDirectory(mainDirectory)
+  const mainProject = rootInfo?.projectID
+  const toneByKey = new Map<string, number>()
+
+  const workspaceOf = (info: SessionInfo | undefined): WorkspaceInfo => {
+    const directory = directoryOf(info)
+    // Until the root's directory is known, nothing can be called separate from it.
+    if (directory === undefined || mainKey === undefined || mainDirectory === undefined) {
+      return { kind: "main", directory, label: "", tone: -1 }
+    }
+    const key = normalizeDirectory(directory)
+    if (key === mainKey) return { kind: "main", directory, label: directoryLabel(directory), tone: -1 }
+    if (key.startsWith(`${mainKey}/`)) {
+      const relative = directory.slice(mainDirectory.length).replace(/^[\\/]+/, "")
+      return { kind: "subfolder", directory, label: relative || directoryLabel(directory), tone: -1 }
+    }
+    const kind: WorkspaceKind =
+      mainProject !== undefined && mainProject !== "global" && info?.projectID === mainProject ? "worktree" : "other"
+    let tone = toneByKey.get(key)
+    if (tone === undefined) {
+      tone = toneByKey.size
+      toneByKey.set(key, tone)
+    }
+    return { kind, directory, label: directoryLabel(directory), tone }
+  }
+
   for (const id of orderedNodeIDs) {
     const info = sessionMap.get(id)
     const depth = depthById.get(id) ?? 0
@@ -558,6 +664,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       agent,
       model: info?.model?.id,
       variant: reasoningVariant(info?.model?.variant),
+      workspace: workspaceOf(info),
       status,
       created: info?.time.created ?? 0,
       updated: info?.time.updated ?? 0,
@@ -581,6 +688,8 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
     totalTokens += nodeTokens
 
     if (parentID && nodes.has(parentID)) {
+      const parentDirectory = nodes.get(parentID)!.workspace.directory
+      const leavesTree = node.workspace.kind === "worktree" || node.workspace.kind === "other"
       const edge: TopologyEdge = {
         id: `${parentID}->${id}`,
         parentID,
@@ -589,6 +698,10 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
         reportCount,
         active: status === "running",
         failed: status === "failed" || eventsWithParent.some((e) => e.state === "error"),
+        changesWorkspace:
+          leavesTree &&
+          (parentDirectory === undefined ||
+            normalizeDirectory(parentDirectory) !== normalizeDirectory(node.workspace.directory ?? "")),
         events: eventsWithParent,
       }
       edges.push(edge)
@@ -599,10 +712,12 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
   return {
     rootID,
     currentID: input.currentSessionID,
+    mainDirectory,
     nodes,
     orderedNodeIDs,
     edges,
     edgeByChild,
+    workspaces: workspaceLegend(nodes.values()),
     stats: {
       total: orderedNodeIDs.length,
       running,
@@ -639,17 +754,32 @@ export function filterTopology(graph: TopologyGraph, filter: FilterMode): Topolo
       orderedNodeIDs: [],
       edges: [],
       edgeByChild: new Map(),
+      workspaces: [],
     }
   }
 
+  // Hues count only the workspaces still on screen, so the legend never lists one whose every session is hidden.
+  const toneByKey = new Map<string, number>()
   const nodes = new Map<string, TopologyNode>()
   const orderedNodeIDs: string[] = []
   for (const id of graph.orderedNodeIDs) {
     if (!keep.has(id)) continue
     const orig = graph.nodes.get(id)!
     orderedNodeIDs.push(id)
+    const { workspace } = orig
+    if (workspace.tone < 0 || workspace.directory === undefined) {
+      nodes.set(id, { ...orig, children: orig.children.filter((cid) => keep.has(cid)) })
+      continue
+    }
+    const key = normalizeDirectory(workspace.directory)
+    let tone = toneByKey.get(key)
+    if (tone === undefined) {
+      tone = toneByKey.size
+      toneByKey.set(key, tone)
+    }
     nodes.set(id, {
       ...orig,
+      workspace: { ...workspace, tone },
       children: orig.children.filter((cid) => keep.has(cid)),
     })
   }
@@ -664,6 +794,7 @@ export function filterTopology(graph: TopologyGraph, filter: FilterMode): Topolo
     orderedNodeIDs,
     edges,
     edgeByChild,
+    workspaces: workspaceLegend(nodes.values()),
   }
 }
 

@@ -11,8 +11,10 @@ import { createKeyed, usePlugin, type MountedSession } from "@opencode/plugin/gu
 import type { SessionInfo } from "@opencode/client/promise"
 import type definition from "./index"
 import {
+  WORKSPACE_HUES,
   buildTopology,
   computeFitTransform,
+  directoryLabel,
   discoverMentionedChildIDs,
   filterTopology,
   formatClock,
@@ -31,6 +33,7 @@ import {
   type TopologyEdge,
   type TopologyNode,
   type ViewportAlign,
+  type WorkspaceKind,
 } from "./topology"
 
 type Selection =
@@ -532,6 +535,39 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
   const effortLabel = (variant: string | undefined): string =>
     variant ? formatVariant(variant) : ctx.t("inspector.meta.effortDefault")
 
+  /** The class that gives an element its workspace's hue; none inside the root's working tree. */
+  const hueClass = (tone: number): string => (tone >= 0 ? ` at-hue-${tone % WORKSPACE_HUES}` : "")
+
+  const workspaceKindLabel = (kind: WorkspaceKind): string => {
+    switch (kind) {
+      case "subfolder":
+        return ctx.t("workspace.kind.subfolder")
+      case "worktree":
+        return ctx.t("workspace.kind.worktree")
+      case "other":
+        return ctx.t("workspace.kind.other")
+      default:
+        return ctx.t("workspace.kind.main")
+    }
+  }
+
+  const workspaceIcon = (kind: WorkspaceKind): "workspace" | "folder" | "outline-worktree" | "workspace-isolated" => {
+    switch (kind) {
+      case "subfolder":
+        return "folder"
+      case "worktree":
+        return "outline-worktree"
+      case "other":
+        return "workspace-isolated"
+      default:
+        return "workspace"
+    }
+  }
+
+  /** What a workspace chip says when rested on: how it stands to the main agent, then where it is. */
+  const workspaceTitle = (kind: WorkspaceKind, directory: string | undefined): string =>
+    [workspaceKindLabel(kind), directory].filter(Boolean).join(" · ")
+
   const selectedNode = createMemo<TopologyNode | null>(() => {
     const sel = selection()
     if (!sel || sel.kind !== "node") return null
@@ -628,6 +664,29 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                     {ctx.t("toolbar.syncing")}
                   </span>
                 </Show>
+                {/* The root's directory once, so "the same workspace" has a reference; then one chip per other one. */}
+                <Show when={visibleGraph()?.mainDirectory}>
+                  {(directory) => (
+                    <span class="at-stat at-ws-legend" title={workspaceTitle("main", directory())}>
+                      <ctx.ui.Icon name="workspace" size="small" />
+                      <span class="at-ws-label">{directoryLabel(directory())}</span>
+                    </span>
+                  )}
+                </Show>
+                <For each={visibleGraph()?.workspaces}>
+                  {(workspace) => (
+                    <span
+                      class={`at-stat at-ws-legend${hueClass(workspace.tone)}`}
+                      title={workspaceTitle(workspace.kind, workspace.directory)}
+                    >
+                      <span class="at-ws-swatch" aria-hidden="true" />
+                      <span class="at-ws-label">{workspace.label}</span>
+                      <Show when={workspace.count > 1}>
+                        <span class="at-ws-count">{workspace.count}</span>
+                      </Show>
+                    </span>
+                  )}
+                </For>
               </div>
 
               <div class="at-toolbar-group">
@@ -868,8 +927,11 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                         return (
                           <button
                             type="button"
-                            class="at-edge-badge"
+                            class={`at-edge-badge${
+                              item.edge.changesWorkspace ? hueClass(graph().nodes.get(item.edge.childID)?.workspace.tone ?? -1) : ""
+                            }`}
                             data-interactive="true"
+                            data-ws={item.edge.changesWorkspace ? "true" : undefined}
                             data-active={item.edge.active ? "true" : undefined}
                             data-selected={isSelected() ? "true" : undefined}
                             style={{ left: `${item.labelX}px`, top: `${item.labelY}px` }}
@@ -879,6 +941,12 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                               setSelection({ kind: "edge", childID: item.edge.childID })
                             }}
                           >
+                            <Show when={item.edge.changesWorkspace}>
+                              <ctx.ui.Icon
+                                name={workspaceIcon(graph().nodes.get(item.edge.childID)?.workspace.kind ?? "other")}
+                                size="small"
+                              />
+                            </Show>
                             {edgeBadgeText(item.edge)}
                           </button>
                         )
@@ -894,13 +962,14 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                         }
                         return (
                           <div
-                            class="at-node"
+                            class={`at-node${hueClass(node().workspace.tone)}`}
                             role="button"
                             tabIndex={0}
                             data-interactive="true"
                             data-status={node().status}
                             data-current={node().isCurrent ? "true" : undefined}
                             data-selected={isSelected() ? "true" : undefined}
+                            data-ws={node().workspace.tone >= 0 ? "true" : undefined}
                             style={{
                               left: `${item.x}px`,
                               top: `${item.y}px`,
@@ -965,13 +1034,26 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                               {node().title}
                             </div>
 
-                            <Show when={modelLabel(node())}>
-                              {(label) => (
-                                <div class="at-node-model" title={label()}>
-                                  <ctx.ui.Icon name="models" size="small" />
-                                  <span class="at-node-model-name">{label()}</span>
-                                </div>
-                              )}
+                            <Show when={modelLabel(node()) || node().workspace.kind !== "main"}>
+                              <div class="at-node-meta-line">
+                                <Show when={modelLabel(node())} fallback={<span />}>
+                                  {(label) => (
+                                    <div class="at-node-model" title={label()}>
+                                      <ctx.ui.Icon name="models" size="small" />
+                                      <span class="at-node-model-name">{label()}</span>
+                                    </div>
+                                  )}
+                                </Show>
+                                <Show when={node().workspace.kind !== "main"}>
+                                  <span
+                                    class={`at-ws-chip${hueClass(node().workspace.tone)}`}
+                                    title={workspaceTitle(node().workspace.kind, node().workspace.directory)}
+                                  >
+                                    <ctx.ui.Icon name={workspaceIcon(node().workspace.kind)} size="small" />
+                                    <span>{node().workspace.label}</span>
+                                  </span>
+                                </Show>
+                              </div>
                             </Show>
 
                             <div class="at-node-foot">
@@ -1089,6 +1171,20 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                                   ? ctx.t("inspector.meta.levelRoot")
                                   : ctx.t("inspector.meta.levelChild", { depth: node().depth })}
                               </dd>
+
+                              <Show when={node().workspace.directory}>
+                                {(directory) => (
+                                  <>
+                                    <dt>{ctx.t("inspector.meta.workspace")}</dt>
+                                    <dd class="at-kv-workspace">
+                                      <span>{workspaceKindLabel(node().workspace.kind)}</span>
+                                      <span class="at-kv-path at-kv-mono" title={directory()}>
+                                        {directory()}
+                                      </span>
+                                    </dd>
+                                  </>
+                                )}
+                              </Show>
 
                               <Show when={node().model}>
                                 {(model) => (

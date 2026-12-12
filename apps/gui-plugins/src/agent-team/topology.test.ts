@@ -3,12 +3,14 @@ import type { SessionInfo, SessionMessageInfo } from "@opencode/client/promise"
 import {
   buildTopology,
   computeFitTransform,
+  directoryLabel,
   discoverMentionedChildIDs,
   extractParentCommunications,
   filterTopology,
   findRootSessionID,
   formatVariant,
   layoutTopology,
+  normalizeDirectory,
   reasoningVariant,
 } from "./topology"
 
@@ -371,5 +373,102 @@ describe("agent-team topology", () => {
         multiLayout.nodeById.get("ses_c4")!.height) /
       2
     expect(rootCenter).toBeCloseTo(fullSpanCenter, 5)
+  })
+
+  test("names each workspace against the root's directory: the same tree stays plain, and every other directory gets its own hue at any depth", () => {
+    const at = (directory: string) => ({ directory }) as unknown as SessionInfo["location"]
+    const sessions = [
+      makeSession("ses_root", { created: 1_000, location: at("E:\\repo") }),
+      // The root's own directory, written with another drive-letter case, slash and a trailing separator.
+      makeSession("ses_c1", { parentID: "ses_root", created: 2_000, location: at("e:/repo/") }),
+      makeSession("ses_c2", { parentID: "ses_root", created: 2_100, location: at("E:\\repo\\apps\\app") }),
+      makeSession("ses_c3", { parentID: "ses_root", created: 2_200, location: at("E:\\repo-wt\\a") }),
+      makeSession("ses_g1", { parentID: "ses_c3", created: 3_000, location: at("E:\\repo-wt\\a") }),
+      makeSession("ses_g2", { parentID: "ses_c3", created: 3_100, location: at("E:\\repo-wt\\b") }),
+      makeSession("ses_g3", { parentID: "ses_g2", created: 4_000, location: at("D:\\elsewhere"), projectID: "proj_2" }),
+    ]
+    const graph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions,
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+
+    expect(graph.mainDirectory).toBe("E:\\repo")
+
+    const workspace = (id: string) => graph.nodes.get(id)!.workspace
+    expect(workspace("ses_root")).toEqual({ kind: "main", directory: "E:\\repo", label: "repo", tone: -1 })
+    expect(workspace("ses_c1").kind).toBe("main")
+    expect(workspace("ses_c2")).toEqual({
+      kind: "subfolder",
+      directory: "E:\\repo\\apps\\app",
+      label: "apps\\app",
+      tone: -1,
+    })
+    expect(workspace("ses_c3")).toMatchObject({ kind: "worktree", directory: "E:\\repo-wt\\a", label: "a", tone: 0 })
+
+    // A grandchild in its parent's worktree shares the parent's hue; one in a new worktree takes the next hue.
+    expect(workspace("ses_g1").tone).toBe(0)
+    expect(workspace("ses_g2")).toMatchObject({ kind: "worktree", label: "b", tone: 1 })
+    expect(workspace("ses_g3")).toMatchObject({ kind: "other", label: "elsewhere", tone: 2 })
+
+    const crosses = (id: string) => graph.edgeByChild.get(id)!.changesWorkspace
+    expect(crosses("ses_c1")).toBe(false)
+    expect(crosses("ses_c2")).toBe(false)
+    expect(crosses("ses_c3")).toBe(true)
+    expect(crosses("ses_g1")).toBe(false)
+    expect(crosses("ses_g2")).toBe(true)
+    expect(crosses("ses_g3")).toBe(true)
+
+    expect(graph.workspaces).toEqual([
+      { directory: "E:\\repo-wt\\a", label: "a", kind: "worktree", tone: 0, count: 2 },
+      { directory: "E:\\repo-wt\\b", label: "b", kind: "worktree", tone: 1, count: 1 },
+      { directory: "D:\\elsewhere", label: "elsewhere", kind: "other", tone: 2, count: 1 },
+    ])
+
+    expect(filterTopology(graph, "all")).toBe(graph)
+
+    // Until the root's directory is known, nothing is called separate from it.
+    const unknown = buildTopology({
+      currentSessionID: "ses_c3",
+      sessions: sessions.filter((session) => session.id !== "ses_root"),
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    expect(unknown.rootID).toBe("ses_root")
+    expect(unknown.mainDirectory).toBeUndefined()
+    expect(unknown.nodes.get("ses_g2")!.workspace).toMatchObject({ kind: "main", tone: -1 })
+    expect(unknown.workspaces).toEqual([])
+
+    expect(directoryLabel("C:/Users/someone/.local/share/opencode/worktree/189287/clever-island")).toBe("clever-island")
+    expect(normalizeDirectory("E:\\Repo\\")).toBe(normalizeDirectory("e:/repo"))
+  })
+
+  test("under the running filter the hues count only the workspaces still on screen", () => {
+    const at = (directory: string) => ({ directory }) as unknown as SessionInfo["location"]
+    const graph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [
+        makeSession("ses_root", { created: 1_000, location: at("E:\\repo") }),
+        makeSession("ses_a", { parentID: "ses_root", created: 2_000, location: at("E:\\repo-wt\\a") }),
+        makeSession("ses_b", { parentID: "ses_root", created: 2_100, location: at("E:\\repo-wt\\b") }),
+      ],
+      statusOf: (id) => (id === "ses_b" ? "running" : "idle"),
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    expect(graph.workspaces.map((workspace) => [workspace.label, workspace.tone, workspace.count])).toEqual([
+      ["a", 0, 1],
+      ["b", 1, 1],
+    ])
+
+    const filtered = filterTopology(graph, "running")
+    expect(filtered.orderedNodeIDs).toEqual(["ses_root", "ses_b"])
+    expect(filtered.nodes.get("ses_b")!.workspace.tone).toBe(0)
+    expect(filtered.workspaces).toEqual([
+      { directory: "E:\\repo-wt\\b", label: "b", kind: "worktree", tone: 0, count: 1 },
+    ])
   })
 })

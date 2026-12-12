@@ -63,6 +63,12 @@ export default {
   "inspector.meta.model": "模型",
   "inspector.meta.effort": "思考强度",
   "inspector.meta.effortDefault": "模型默认",
+  "inspector.meta.workspace": "工作区",
+
+  "workspace.kind.main": "与主 Agent 同一目录",
+  "workspace.kind.subfolder": "主工作区内的子目录，未隔离",
+  "workspace.kind.worktree": "本项目的另一个工作树",
+  "workspace.kind.other": "其他目录",
   "inspector.meta.duration": "耗时",
   "inspector.meta.created": "创建时间",
   "inspector.meta.cost": "费用",

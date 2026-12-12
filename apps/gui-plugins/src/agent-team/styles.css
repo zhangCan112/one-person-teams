@@ -43,6 +43,90 @@
   }
 }
 
+/* --- Workspaces --- */
+
+/*
+ * One hue per directory outside the root's working tree, in order of first appearance (`WORKSPACE_HUES` in
+ * topology.ts). Red and orange are left to the status language (failed, stopped), so a hue never reads as a state.
+ * Each family takes the step that keeps 11px text legible on its own tint; dark schemes take the lighter step,
+ * as the trajectory's labels do.
+ */
+.at-hue-0 {
+  --at-ws: var(--v2-purple-700);
+}
+
+.at-hue-1 {
+  --at-ws: var(--v2-cyan-800);
+}
+
+.at-hue-2 {
+  --at-ws: var(--v2-pink-800);
+}
+
+.at-hue-3 {
+  --at-ws: var(--v2-blue-700);
+}
+
+.at-hue-4 {
+  --at-ws: var(--v2-green-800);
+}
+
+@media (prefers-color-scheme: dark) {
+  .at-hue-0 {
+    --at-ws: var(--v2-purple-400);
+  }
+
+  .at-hue-1 {
+    --at-ws: var(--v2-cyan-400);
+  }
+
+  .at-hue-2 {
+    --at-ws: var(--v2-pink-400);
+  }
+
+  .at-hue-3 {
+    --at-ws: var(--v2-blue-400);
+  }
+
+  .at-hue-4 {
+    --at-ws: var(--v2-green-400);
+  }
+}
+
+/* A workspace in the toolbar's legend: the root's directory once, then one chip per other directory. */
+.at-ws-legend {
+  min-width: 0;
+  max-width: 200px;
+  color: var(--text-base);
+}
+
+.at-ws-legend[class*="at-hue-"] {
+  background: color-mix(in srgb, var(--at-ws) 12%, transparent);
+  color: var(--at-ws);
+}
+
+.at-ws-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.at-ws-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--at-ws, var(--text-weaker));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--at-ws, transparent) 22%, transparent);
+}
+
+.at-ws-count {
+  color: var(--text-weak);
+  font-family: var(--font-family-mono);
+  font-size: 10px;
+}
+
 /* --- Toolbar --- */
 
 .at-toolbar {
@@ -275,6 +359,12 @@
   transition: border-color 120ms ease, color 120ms ease, background 120ms ease, transform 120ms ease;
 }
 
+/* The delegation crossed into another workspace: the badge takes the child's hue and names it with an icon. */
+.at-edge-badge[data-ws="true"] {
+  border-color: color-mix(in srgb, var(--at-ws) 45%, var(--border-weak-base));
+  color: var(--at-ws);
+}
+
 .at-edge-badge:hover {
   border-color: var(--text-interactive-base);
   color: var(--text-strong);
@@ -311,9 +401,11 @@
   transition: border-color 130ms ease, box-shadow 130ms ease, background 130ms ease;
 }
 
+/* The status, along the left edge; it stays above the workspace accent where the two meet. */
 .at-node::before {
   content: "";
   position: absolute;
+  z-index: 1;
   top: 0;
   bottom: 0;
   left: 0;
@@ -335,6 +427,27 @@
 
 .at-node[data-status="interrupted"]::before {
   background: var(--at-warn);
+}
+
+/*
+ * A session outside the root's working tree carries its workspace's hue: a thin accent along the top edge that
+ * fades out, a tint over the top of the card, and the border. Cards in the root's tree stay plain, so hue always
+ * means "somewhere else".
+ */
+.at-node[data-ws="true"] {
+  border-color: color-mix(in srgb, var(--at-ws) 40%, var(--border-weak-base));
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--at-ws) 10%, transparent), transparent 46%),
+    var(--at-card);
+}
+
+.at-node[data-ws="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--at-ws), color-mix(in srgb, var(--at-ws) 25%, transparent));
+  pointer-events: none;
 }
 
 .at-node:hover {
@@ -450,7 +563,17 @@
   color: var(--text-weak);
 }
 
-/* The model and its thinking effort, on a line of their own under the title. */
+/* The model on the left and, when the session runs elsewhere, its workspace on the right. */
+.at-node-meta-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 18px;
+}
+
+/* The model and its thinking effort. */
 .at-node-model {
   display: flex;
   align-items: center;
@@ -467,6 +590,39 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The workspace chip on a card outside the root's directory. A subfolder takes no hue, so it never looks isolated. */
+.at-ws-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 128px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--background-weak);
+  color: var(--text-strong);
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.at-ws-chip[class*="at-hue-"] {
+  background: color-mix(in srgb, var(--at-ws) 15%, transparent);
+  color: var(--at-ws);
+}
+
+.at-ws-chip > * {
+  flex: none;
+}
+
+.at-ws-chip > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .at-status-chip {
@@ -729,6 +885,21 @@
 .at-kv-mono {
   font-family: var(--font-family-mono);
   font-size: 11px;
+}
+
+/* The workspace row: how it stands to the main agent, then the directory under it. */
+.at-kv-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.at-kv-path {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-weak);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .at-id-row {

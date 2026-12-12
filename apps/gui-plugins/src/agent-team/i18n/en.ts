@@ -63,6 +63,12 @@ export default {
   "inspector.meta.model": "Model",
   "inspector.meta.effort": "Thinking effort",
   "inspector.meta.effortDefault": "Model default",
+  "inspector.meta.workspace": "Workspace",
+
+  "workspace.kind.main": "Same directory as the main agent",
+  "workspace.kind.subfolder": "A subfolder of the main workspace, not isolated",
+  "workspace.kind.worktree": "Another worktree of this project",
+  "workspace.kind.other": "Another directory",
   "inspector.meta.duration": "Duration",
   "inspector.meta.created": "Created",
   "inspector.meta.cost": "Cost",
