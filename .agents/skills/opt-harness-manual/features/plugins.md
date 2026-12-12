@@ -35,7 +35,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - `plugin.ts`、`declarations.ts`、`registries.ts` — 定义、声明、注册表
 - `host.ts`、`builtin.ts` — 宿主协议与仅内置使用的 API
 - `browser.ts`、`file.ts`、`review.ts`、`updater.ts` — 插件之间共享的 contract
-- `host-apis.ts`、`scope.ts`、`solid.ts`、`reactive.ts` — 上下文 API 与 Solid 辅助
+- `host-apis.ts`、`pricing.ts`、`scope.ts`、`solid.ts`、`reactive.ts` — 上下文 API（含只读 `ctx.pricing` 与统一成本折算规则）与 Solid 辅助
 
 内置插件（`apps/gui-plugins/src/`）：
 

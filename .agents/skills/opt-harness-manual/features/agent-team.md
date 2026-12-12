@@ -13,7 +13,7 @@ One Person Teams 自研的多级子代理调用拓扑页：在会话顶部页面
 - `apps/gui-plugins/src/agent-team/index.ts` — 插件定义、`ViewportPrefs` 全局存储声明、多语言目录
 - `apps/gui-plugins/src/agent-team/renderer.tsx` — 注册 `region: "main"` 页面、空闲预加载 `./tab` 与样式注入
 - `apps/gui-plugins/src/agent-team/tab.tsx` — 会话家族拉取、工具栏、可平移缩放画布、节点卡片、连线徽章与右侧检查器
-- `apps/gui-plugins/src/agent-team/topology.ts` — 纯逻辑：溯源根会话（`findRootSessionID`）、构建拓扑（`buildTopology`）、提取原生通信（`extractParentCommunications`）、工作区分类与图例（`workspaceLegend`）、Token 占比（`tokenShares`）、计费归类（`resolveBilling`）、过滤（`filterTopology`）、树布局（`layoutTopology`）与视口适配（`computeFitTransform`）
+- `apps/gui-plugins/src/agent-team/topology.ts` — 纯逻辑：溯源根会话（`findRootSessionID`）、构建拓扑（`buildTopology`）、提取原生通信（`extractParentCommunications`）、工作区分类与图例（`workspaceLegend`）、Token 占比（`tokenShares`）、四态计费归类（`resolveBilling`）、过滤（`filterTopology`）、树布局（`layoutTopology`）、视口适配（`computeFitTransform`）与按钮/滚轮缩放（`computeZoomTransform`）
 - `apps/gui-plugins/src/agent-team/styles.css` — `.at-` 作用域样式、状态边色与工作区五色色板（适配 `[data-color-scheme="dark"]`）
 - `apps/gui-plugins/src/agent-team/i18n/en.ts`、`apps/gui-plugins/src/agent-team/i18n/zh.ts`、`apps/gui-plugins/src/agent-team/i18n/zht.ts` — 英文、简体、繁体三套文案
 
@@ -26,8 +26,8 @@ One Person Teams 自研的多级子代理调用拓扑页：在会话顶部页面
 - **视口对齐、布局与过滤**：视口适配默认左上（`top-left`），可切换为居中（`center`）并持久化；布局方向支持横向（`lr`）与纵向（`tb`）；「仅运行中」过滤（`filterTopology`）保留全部运行中节点及其通往根会话的祖先链以维持树连通。
 - **Token 总计与两种占比模式**：节点 `totalTokens` 汇总 `input + output + reasoning + cache.read + cache.write`，工具栏展示全队总计；`tokenShares` 支持**全局占比**（`global`，默认，各节点自身消耗占全队总计，加总约 100%）与**逐层分摊**（`nested`，非根节点以自身加全部后代的 `subtreeTokens` 占父节点 `subtreeTokens`，根节点不显示）。占比始终基于完整树计算，不受「仅运行中」过滤影响；分母为零或父/根节点未加载时不显示百分比。卡片在 Token 数后展示百分比（悬停显示 `分子 / 分母`），检查器单列「Token 占比」。
 - **模型与思考强度**：卡片展示模型 id 及官方保存在 `model.variant` 上的思考强度；未设或为 `default` 时视为模型默认，卡片省略、检查器写「模型默认」。
-- **工作区四类与配色语言**：以根会话目录为基准分四类——`main`（与根同目录，素色）、`subfolder`（根目录下子目录，未隔离，带芯片无色相）、`worktree`（同项目其他目录，规范仓路径相同的历史 `projectID` 同样归入）与 `other`（其他项目或无项目）。工作区色相按首次出现顺序取 `.at-hue-0`…`4` 循环，标在卡片顶边、工作区芯片、跨工作区连线徽章和工具栏图例上；根工作树保持素色，左侧竖条专表状态（运行中/已完成/失败/已中断/空闲）。
-- **费用与三条规则**：官方 `SessionInfo.cost` 统一为美元，不做换算；工具栏汇总按量计费总额。卡片与检查器按 `resolveBilling` 分三类：1. `metered`（`cost > 0`）显示美元金额（`formatCost`）；2. `plan`（`cost === 0` 且已消耗 Token）显示「套餐内」（繁「方案內」、英 `Plan`）；3. `unknown`（`cost === 0` 且未消耗 Token）不显示。已知局限：官方数据无显式套餐标记，免费模型或目录缺单价的按量模型在消耗 Token 后也会显示「套餐内」。
+- **工作区四类与配色语言**：以根会话目录为基准分四类——`main`（与根同目录，素色）、`subfolder`（根目录下子目录，未隔离，带芯片无色相）、`worktree`（同项目其他目录，规范仓路径相同的历史 `projectID` 同样归入）与 `other`（其他项目或无项目）。工作区色相按首次出现顺序取 `.at-hue-0`…`4` 循环，标在卡片顶边、工作区芯片、跨工作区连线徽章和工具栏图例上；根工作树保持素色，左侧竖条专表状态（运行中/已完成/失败/已中断/空闲）。卡片上非主工作区芯片独占一行（`.at-node-workspace`），避免与模型名争宽截断；工具栏放大/缩小按钮通过 `computeZoomTransform` 锚定在树本身，不再把左上对齐的树滑出屏幕。
+- **费用与四态规则**（经 `ctx.pricing` 接入 [model-pricing](model-pricing.md)）：统一为美元，不做换算；卡片与检查器按 `resolveBilling`（底层共用 `resolveCost`）分四类：1. `actual`（官方 `cost > 0`）显示美元金额加「实际」标签；2. `reference`（官方 `cost === 0`、有用量且模型有生效参考价）按会话 Token 与当前模型单价折算，显示金额加「参考」标签（中途换过模型的会话为近似）；3. `plan`（官方 `cost === 0`、无生效参考价但有用量）显示「套餐内」（繁「方案內」、英 `Plan`）；4. `none`（无用量）不显示。工具栏分列「实际合计」与「参考合计」两个独立数值，永不重复计费。
 
 ## 规则
 
@@ -43,4 +43,4 @@ One Person Teams 自研的多级子代理调用拓扑页：在会话顶部页面
 
 ## 测试
 
-- `apps/gui-plugins/src/agent-team/topology.test.ts` — 根会话溯源与防环、多级拓扑与三类原生通信配对、运行中过滤、非重叠横向/纵向布局、左上/居中视口适配、思考强度、工作区四类与配色（含过滤重编号与规范路径合并）、全局/逐层 Token 占比（含过滤不变与零/缺分母省略）、费用三态推导
+- `apps/gui-plugins/src/agent-team/topology.test.ts` — 根会话溯源与防环、多级拓扑与三类原生通信配对、运行中过滤、非重叠横向/纵向布局、左上/居中视口适配、工具栏按钮缩放防出屏与滚轮定点缩放、思考强度、工作区四类与配色（含过滤重编号与规范路径合并）、全局/逐层 Token 占比（含过滤不变与零/缺分母省略）、四态费用与实际/参考双合计

@@ -15,7 +15,7 @@
 - `apps/gui-plugins/src/context/tab.tsx` — 页签布局与数据读取
 - `apps/gui-plugins/src/context/usage.ts`、`usage-view.tsx` — 上下文占用视图（窗口、桶、缓存、媒体、每步增量）
 - `apps/gui-plugins/src/context/catalog.ts`、`catalog-machine.ts` — 可展开条目与原始内容目录
-- `apps/gui-plugins/src/context/indicator.tsx` — 头部/页签上的占用指示
+- `apps/gui-plugins/src/context/indicator.tsx`、`cost.ts` — 头部/页签上的占用指示，经 `ctx.pricing` 计算会话（或根会话家族）的实际与参考费用（见 [model-pricing](model-pricing.md)）
 - `apps/gui-plugins/src/context/machine.ts` — 导出与页签生命周期
 - `apps/gui-plugins/src/context/export.ts` — 导出会话数据
 - `apps/gui-plugins/src/context/format.ts` — token、字节、货币格式

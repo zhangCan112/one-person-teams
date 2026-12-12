@@ -22,7 +22,7 @@
 - `apps/gui-plugins/src/trajectory/machine.ts` — 折叠（轮次、调用、子调用三面）、可见行、轮次分区（`turnSections`、`turnRows`）、选中的落点（`toggleSelection`）、跟随底部
 - `apps/gui-plugins/src/trajectory/search.ts` — 搜索的匹配和状态机
 - `apps/gui-plugins/src/trajectory/layout.ts` — 宽屏并排、窄屏覆盖的判定和宽度夹取
-- `apps/gui-plugins/src/trajectory/usage.ts`、`format.ts` — 每步用量、计时和数值写法
+- `apps/gui-plugins/src/trajectory/usage.ts`、`format.ts` — 每步用量（含经 `ctx.pricing` 按每一步模型精确折算的实际/参考费用）、计时和数值写法
 
 ## 数据
 
@@ -33,7 +33,7 @@
 - 一个请求就是一个步骤：圆点画在步骤行上，请求号按时间排，失败的那次是红点。请求检查器里的状态、模型、错误、重试取自那条助手消息；重试是 `retry.attempt`，即这条消息是第几次尝试，官方数据没有上限。
 - 系统提示词是服务端按当前配置现生成的，不是历史记录；什么时候变过由官方的 `type: "system"` 通知消息交代，轨迹页把它们画成上下文行。检查器的概述里写明了这一点。
 - 官方没有、所以这一页不再有的三样：每一步请求发出的消息条数和哈希、不起助手消息的旁路请求（比如生成标题）、请求的原始选项（比如 `maxTokens`）。
-- 官方消息的 `tokens.output` 和 `tokens.reasoning` 是两个分开的数（DSH 的输出含推理）：合计要相加，内容就是 `output`。
+- 官方消息的 `tokens.output` 和 `tokens.reasoning` 是两个分开的数（DSH 的输出含推理）：合计要相加，内容就是 `output`。每步费用经 `ctx.pricing` 与 `resolveCost` 按该助手消息自身的 `model` 与 `tokens` 精确计算（官方成本 > 0 用实际，否则有生效参考价时按单价折算，推理按输出价），并在请求的「用量」与每步用量表中展示；见 [model-pricing](model-pricing.md)。
 - 界面的规格、与 DSH 的差距表、文案键清单在 `docs/trajectory-dsh-ui-parity.md`；`docs/trajectory-data-shapes.md` 里关于自定义插件记录的部分已经过时。改数据前先读前一份。
 
 ## 状态机

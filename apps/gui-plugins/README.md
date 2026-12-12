@@ -370,6 +370,7 @@ to the displayed repository or worktree instead of adding a second menu item.
 | `ctx.keybinds`               | `Keybinds`                                                                         | Display and matching of command keybinds                         |
 | `ctx.servers`                | `Servers`                                                                          | The servers the app lists, and each one's live `ServerRef`       |
 | `ctx.workspaces`             | `Workspaces`                                                                       | `on("remove", â€¦)` when a workspace is removed                    |
+| `ctx.pricing`                | `Pricing` ([pricing.ts](../plugin/src/gui/pricing.ts))                             | Read-only active model reference prices (USD per 1M tokens)      |
 | `ctx.signal` (main)          | `AbortSignal`                                                                      | Aborts when the instance goes away                               |
 | `ctx.onCleanup` (main)       | `(fn) => void`                                                                     | Runs `fn` when the instance goes away                            |
 | `ctx.storage` (main)         | `Storage`                                                                          | Synchronous storage, the same `Persisted` shape                  |
@@ -545,6 +546,7 @@ A built-in always runs, whatever setting is saved under its id, so Extensions â€
 - **Stable objects.** Return the same object from `Panel.list` and reactive contributions while nothing changed, so the host never remounts.
 - **No timeline work.** `session.header` is the only timeline surface, besides `CodeBlock` and `CodeBlockAction` content, which the host renders only for a complete fenced block of a language you list.
 - **No module state.** Keep state inside setup; module state survives a reload and leaks across windows.
+- **Unified cost resolution.** Read user-configured model reference prices through `ctx.pricing.get(model, { server, directory })` (which already excludes models that carry an official price in the server's catalog) and resolve display costs with `resolveCost` from `@opencode/plugin/gui` so official actual costs always win, reasoning tokens bill at the output rate, and nothing is double-counted.
 
 ## Testing
 
