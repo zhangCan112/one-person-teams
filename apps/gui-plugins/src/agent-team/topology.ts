@@ -1,0 +1,809 @@
+import type { SessionInfo, SessionMessageInfo, TokenUsageInfo } from "@opencode/client/promise"
+
+export type NodeStatus = "running" | "succeeded" | "failed" | "interrupted" | "idle"
+export type LayoutDirection = "lr" | "tb"
+export type FilterMode = "all" | "running"
+
+export type CommKind = "delegate" | "followup" | "report" | "handoff"
+
+export type CommEvent = {
+  readonly id: string
+  readonly kind: CommKind
+  readonly fromID: string
+  readonly toID: string
+  readonly time: number
+  readonly agent?: string
+  readonly description?: string
+  readonly body?: string
+  readonly state?: string
+  readonly durationMs?: number
+}
+
+export type TopologyNode = {
+  readonly id: string
+  readonly parentID: string | undefined
+  readonly depth: number
+  readonly isRoot: boolean
+  readonly isCurrent: boolean
+  readonly title: string
+  readonly agent: string | undefined
+  readonly model: string | undefined
+  readonly status: NodeStatus
+  readonly created: number
+  readonly updated: number
+  readonly durationMs: number | undefined
+  readonly cost: number
+  readonly tokens: TokenUsageInfo | undefined
+  readonly children: readonly string[]
+  readonly descendantCount: number
+  readonly delegateCount: number
+  readonly reportCount: number
+  readonly handoffs: readonly CommEvent[]
+}
+
+export type TopologyEdge = {
+  readonly id: string
+  readonly parentID: string
+  readonly childID: string
+  readonly delegateCount: number
+  readonly reportCount: number
+  readonly active: boolean
+  readonly failed: boolean
+  readonly events: readonly CommEvent[]
+}
+
+export type TopologyGraph = {
+  readonly rootID: string
+  readonly currentID: string
+  readonly nodes: ReadonlyMap<string, TopologyNode>
+  readonly orderedNodeIDs: readonly string[]
+  readonly edges: readonly TopologyEdge[]
+  readonly edgeByChild: ReadonlyMap<string, TopologyEdge>
+  readonly stats: {
+    readonly total: number
+    readonly running: number
+    readonly succeeded: number
+    readonly failed: number
+    readonly maxDepth: number
+    readonly totalCost: number
+  }
+}
+
+export type PositionedNode = {
+  readonly node: TopologyNode
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export type PositionedEdge = {
+  readonly edge: TopologyEdge
+  readonly path: string
+  readonly labelX: number
+  readonly labelY: number
+  readonly targetX: number
+  readonly targetY: number
+}
+
+export type TopologyLayout = {
+  readonly direction: LayoutDirection
+  readonly width: number
+  readonly height: number
+  readonly nodes: readonly PositionedNode[]
+  readonly nodeById: ReadonlyMap<string, PositionedNode>
+  readonly edges: readonly PositionedEdge[]
+}
+
+export const NODE_WIDTH = 248
+export const NODE_HEIGHT = 96
+
+const SUBCALL_WINDOW_MS = 2_500
+const CANVAS_PAD = 48
+const LR_GAP_X = 88
+const LR_GAP_Y = 22
+const TB_GAP_X = 28
+const TB_GAP_Y = 82
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined
+}
+
+function toolContentText(content: unknown): string {
+  if (!Array.isArray(content)) return ""
+  const parts: string[] = []
+  for (const item of content) {
+    if (isRecord(item) && item.type === "text" && typeof item.text === "string") {
+      parts.push(item.text)
+    }
+  }
+  return parts.join("\n").trim()
+}
+
+function extractSessionIDFromText(text: string): string | undefined {
+  const explicit = /\bsessionID:\s*(ses_[A-Za-z0-9_-]+)/.exec(text)
+  if (explicit?.[1]) return explicit[1]
+  const attr = /\bsessionID="([^"]+)"/.exec(text)
+  if (attr?.[1]) return attr[1]
+  return undefined
+}
+
+function extractBackgroundResult(text: string): {
+  sessionID?: string
+  state?: string
+  description?: string
+  body: string
+} | null {
+  const open = /<background-result\b([^>]*)>([\s\S]*?)<\/background-result>/.exec(text)
+  if (!open) return null
+  const attrs = open[1] ?? ""
+  const kind = /\bkind="([^"]+)"/.exec(attrs)?.[1]
+  if (kind && kind !== "subagent") return null
+  return {
+    sessionID: /\bsessionID="([^"]+)"/.exec(attrs)?.[1],
+    state: /\bstate="([^"]+)"/.exec(attrs)?.[1],
+    description: /\bdescription="([^"]+)"/.exec(attrs)?.[1],
+    body: (open[2] ?? "").trim(),
+  }
+}
+
+/**
+ * Walk upward via `parentID` from `sessionID` to locate the root session of this task.
+ * Protected against cycles and missing intermediate entries.
+ */
+export function findRootSessionID(
+  sessionID: string,
+  sessions: ReadonlyMap<string, SessionInfo>,
+): string {
+  let current = sessionID
+  const visited = new Set<string>([current])
+  while (true) {
+    const info = sessions.get(current)
+    const parent = info?.parentID
+    if (!parent || visited.has(parent)) return current
+    if (!sessions.has(parent)) return parent
+    visited.add(parent)
+    current = parent
+  }
+}
+
+/**
+ * Discover any child session IDs mentioned in a session's native `subagent` tool calls or reports,
+ * so the syncer can pull them even if a child list page missed them.
+ */
+export function discoverMentionedChildIDs(messages: readonly SessionMessageInfo[]): string[] {
+  const ids = new Set<string>()
+  for (const message of messages) {
+    if (message.type === "assistant") {
+      for (const part of message.content) {
+        if (part.type !== "tool" || part.name !== "subagent") continue
+        const state = part.state
+        if ("metadata" in state && isRecord(state.metadata)) {
+          const id = asString(state.metadata.sessionID)
+          if (id) ids.add(id)
+        }
+        if ("input" in state && isRecord(state.input)) {
+          const id = asString(state.input.sessionID)
+          if (id) ids.add(id)
+        }
+        if ("content" in state && state.content) {
+          const id = extractSessionIDFromText(toolContentText(state.content))
+          if (id) ids.add(id)
+        }
+      }
+    } else if (message.type === "synthetic") {
+      const meta = isRecord(message.metadata) ? message.metadata : undefined
+      if (asString(meta?.source) === "subagent") {
+        const id = asString(meta?.childID) ?? asString(meta?.sessionID) ?? extractBackgroundResult(message.text)?.sessionID
+        if (id) ids.add(id)
+      }
+    }
+  }
+  return [...ids]
+}
+
+type PendingSubagentCall = {
+  readonly id: string
+  readonly created: number
+  readonly completed?: number
+  readonly durationMs?: number
+  readonly status: string
+  readonly agent?: string
+  readonly description?: string
+  readonly prompt?: string
+  readonly explicitTarget?: string
+  readonly isFollowup: boolean
+}
+
+export type ParentCommResult = {
+  readonly eventsByChild: Map<string, CommEvent[]>
+  readonly agentHintByChild: Map<string, string>
+  readonly descriptionHintByChild: Map<string, string>
+  readonly handoffs: CommEvent[]
+}
+
+/**
+ * Extract official OpenCode native system communications from a parent session's messages:
+ * - `subagent` tool calls (initial delegation + follow-up with `sessionID`)
+ * - `<background-result kind="subagent">` synthetic reports
+ * - `handoff_to` native system handoff calls
+ */
+export function extractParentCommunications(
+  parentID: string,
+  messages: readonly SessionMessageInfo[],
+  directChildren: readonly SessionInfo[],
+): ParentCommResult {
+  const eventsByChild = new Map<string, CommEvent[]>()
+  const agentHintByChild = new Map<string, string>()
+  const descriptionHintByChild = new Map<string, string>()
+  const handoffs: CommEvent[] = []
+
+  const pushChildEvent = (childID: string, event: CommEvent) => {
+    const list = eventsByChild.get(childID)
+    if (list) list.push(event)
+    else eventsByChild.set(childID, [event])
+  }
+
+  const pendingCalls: PendingSubagentCall[] = []
+
+  for (const message of messages) {
+    if (message.type === "assistant") {
+      for (const part of message.content) {
+        if (part.type !== "tool") continue
+
+        if (part.name === "subagent") {
+          const state = part.state
+          const input = "input" in state && isRecord(state.input) ? state.input : undefined
+          const metadata = "metadata" in state && isRecord(state.metadata) ? state.metadata : undefined
+          const inputSessionID = asString(input?.sessionID)
+          const metadataSessionID = asString(metadata?.sessionID)
+          const contentSessionID =
+            "content" in state && state.content ? extractSessionIDFromText(toolContentText(state.content)) : undefined
+
+          const explicitTarget = metadataSessionID ?? inputSessionID ?? contentSessionID
+          const durationMs =
+            part.time.ran !== undefined && part.time.completed !== undefined
+              ? Math.max(0, part.time.completed - part.time.ran)
+              : undefined
+
+          pendingCalls.push({
+            id: `call:${message.id}:${part.id}`,
+            created: part.time.created,
+            completed: part.time.completed,
+            durationMs,
+            status: state.status,
+            agent: asString(input?.agent),
+            description: asString(input?.description),
+            prompt: asString(input?.prompt),
+            explicitTarget,
+            isFollowup: Boolean(inputSessionID),
+          })
+        } else if (part.name === "handoff_to") {
+          const state = part.state
+          const input = "input" in state && isRecord(state.input) ? state.input : undefined
+          const targetAgent = asString(input?.agent) ?? asString(input?.target)
+          const body = asString(input?.prompt) ?? asString(input?.summary) ?? asString(input?.message)
+          handoffs.push({
+            id: `handoff:${message.id}:${part.id}`,
+            kind: "handoff",
+            fromID: parentID,
+            toID: targetAgent ?? "handoff",
+            time: part.time.created,
+            agent: targetAgent,
+            description: asString(input?.description) ?? targetAgent,
+            body,
+            state: state.status,
+          })
+        }
+      }
+    } else if (message.type === "synthetic") {
+      const meta = isRecord(message.metadata) ? message.metadata : undefined
+      const source = asString(meta?.source)
+      const parsed = extractBackgroundResult(message.text)
+      if (source === "subagent" || parsed !== null) {
+        const childID = asString(meta?.childID) ?? asString(meta?.sessionID) ?? parsed?.sessionID
+        if (!childID) continue
+        const agent = asString(meta?.agent)
+        const description = asString(message.description) ?? parsed?.description
+        const state = asString(meta?.state) ?? parsed?.state ?? "completed"
+        if (agent && !agentHintByChild.has(childID)) agentHintByChild.set(childID, agent)
+        if (description && !descriptionHintByChild.has(childID)) descriptionHintByChild.set(childID, description)
+
+        pushChildEvent(childID, {
+          id: `report:${message.id}`,
+          kind: "report",
+          fromID: childID,
+          toID: parentID,
+          time: message.time.created,
+          agent,
+          description,
+          body: parsed?.body || message.text.trim(),
+          state,
+        })
+      }
+    }
+  }
+
+  // Pair `subagent` calls with target child sessions: explicit ID first, timestamp proximity fallback.
+  const matchedChildren = new Set<string>()
+  const unmatchedCalls: PendingSubagentCall[] = []
+
+  for (const call of pendingCalls) {
+    if (call.explicitTarget) {
+      matchedChildren.add(call.explicitTarget)
+      if (call.agent && !agentHintByChild.has(call.explicitTarget)) agentHintByChild.set(call.explicitTarget, call.agent)
+      if (call.description && !descriptionHintByChild.has(call.explicitTarget)) {
+        descriptionHintByChild.set(call.explicitTarget, call.description)
+      }
+      pushChildEvent(call.explicitTarget, {
+        id: call.id,
+        kind: call.isFollowup ? "followup" : "delegate",
+        fromID: parentID,
+        toID: call.explicitTarget,
+        time: call.created,
+        agent: call.agent,
+        description: call.description,
+        body: call.prompt,
+        state: call.status,
+        durationMs: call.durationMs,
+      })
+    } else {
+      unmatchedCalls.push(call)
+    }
+  }
+
+  // Fallback matching by creation timestamp when older tool payloads lack explicit sessionID.
+  const remainingCalls = new Set(unmatchedCalls)
+  for (const child of directChildren) {
+    if (!child.id || matchedChildren.has(child.id)) continue
+    let best: PendingSubagentCall | undefined
+    let bestGap = Number.POSITIVE_INFINITY
+    for (const candidate of remainingCalls) {
+      const anchor = candidate.completed ?? candidate.created
+      const gap = child.time.created - anchor
+      if (gap < -150 || gap > SUBCALL_WINDOW_MS) continue
+      if (Math.abs(gap) < bestGap) {
+        best = candidate
+        bestGap = Math.abs(gap)
+      }
+    }
+    if (!best) continue
+    remainingCalls.delete(best)
+    if (best.agent && !agentHintByChild.has(child.id)) agentHintByChild.set(child.id, best.agent)
+    if (best.description && !descriptionHintByChild.has(child.id)) {
+      descriptionHintByChild.set(child.id, best.description)
+    }
+    pushChildEvent(child.id, {
+      id: best.id,
+      kind: best.isFollowup ? "followup" : "delegate",
+      fromID: parentID,
+      toID: child.id,
+      time: best.created,
+      agent: best.agent,
+      description: best.description,
+      body: best.prompt,
+      state: best.status,
+      durationMs: best.durationMs,
+    })
+  }
+
+  for (const list of eventsByChild.values()) {
+    list.sort((a, b) => a.time - b.time)
+  }
+
+  return { eventsByChild, agentHintByChild, descriptionHintByChild, handoffs }
+}
+
+function inferAgentFromMessages(messages: readonly SessionMessageInfo[]): string | undefined {
+  for (const message of messages) {
+    if (message.type === "assistant" && message.agent) return message.agent
+  }
+  return undefined
+}
+
+function resolveStatus(info: SessionInfo | undefined, liveStatus: "idle" | "running"): NodeStatus {
+  if (liveStatus === "running") return "running"
+  if (info?.outcome === "failed") return "failed"
+  if (info?.outcome === "interrupted") return "interrupted"
+  if (info?.outcome === "succeeded") return "succeeded"
+  return "idle"
+}
+
+function resolveDuration(info: SessionInfo | undefined, status: NodeStatus): number | undefined {
+  if (!info) return undefined
+  if (status === "running") {
+    const start = info.time.busy ?? info.time.created
+    return Math.max(0, Date.now() - start)
+  }
+  const end = info.time.idle ?? info.time.updated
+  if (end > info.time.created) return end - info.time.created
+  return undefined
+}
+
+export type BuildTopologyInput = {
+  readonly currentSessionID: string
+  readonly sessions: readonly SessionInfo[]
+  readonly statusOf: (sessionID: string) => "idle" | "running"
+  readonly messagesOf: (sessionID: string) => readonly SessionMessageInfo[]
+  readonly untitledLabel: string
+}
+
+/**
+ * Build the complete Root -> Child -> Grandchild (...) session topology graph.
+ */
+export function buildTopology(input: BuildTopologyInput): TopologyGraph {
+  const sessionMap = new Map<string, SessionInfo>()
+  for (const item of input.sessions) {
+    if (!item?.id) continue
+    sessionMap.set(item.id, item)
+  }
+
+  const rootID = findRootSessionID(input.currentSessionID, sessionMap)
+
+  // Group direct children by parentID, sorted chronologically by creation time.
+  const childrenByParent = new Map<string, SessionInfo[]>()
+  for (const item of sessionMap.values()) {
+    if (!item.parentID || item.parentID === item.id) continue
+    const list = childrenByParent.get(item.parentID)
+    if (list) list.push(item)
+    else childrenByParent.set(item.parentID, [item])
+  }
+  for (const list of childrenByParent.values()) {
+    list.sort((a, b) => a.time.created - b.time.created || a.id.localeCompare(b.id))
+  }
+
+  // BFS from root to collect all reachable descendants without cycles.
+  const orderedNodeIDs: string[] = []
+  const depthById = new Map<string, number>()
+  const visited = new Set<string>()
+  const queue: Array<{ id: string; depth: number }> = [{ id: rootID, depth: 0 }]
+
+  while (queue.length > 0) {
+    const next = queue.shift()!
+    if (visited.has(next.id)) continue
+    visited.add(next.id)
+    orderedNodeIDs.push(next.id)
+    depthById.set(next.id, next.depth)
+
+    const kids = childrenByParent.get(next.id) ?? []
+    for (const child of kids) {
+      if (!visited.has(child.id)) {
+        queue.push({ id: child.id, depth: next.depth + 1 })
+      }
+    }
+  }
+
+  // Extract native parent->child and child->parent communications for every node in the tree.
+  const commByParent = new Map<string, ParentCommResult>()
+  for (const nodeID of orderedNodeIDs) {
+    const kids = childrenByParent.get(nodeID) ?? []
+    const msgs = input.messagesOf(nodeID)
+    if (kids.length > 0 || msgs.length > 0) {
+      commByParent.set(nodeID, extractParentCommunications(nodeID, msgs, kids))
+    }
+  }
+
+  // Compute descendant counts bottom-up.
+  const descendantCountById = new Map<string, number>()
+  for (let i = orderedNodeIDs.length - 1; i >= 0; i--) {
+    const id = orderedNodeIDs[i]!
+    const kids = (childrenByParent.get(id) ?? []).filter((child) => visited.has(child.id))
+    let total = 0
+    for (const child of kids) {
+      total += 1 + (descendantCountById.get(child.id) ?? 0)
+    }
+    descendantCountById.set(id, total)
+  }
+
+  const nodes = new Map<string, TopologyNode>()
+  const edges: TopologyEdge[] = []
+  const edgeByChild = new Map<string, TopologyEdge>()
+
+  let running = 0
+  let succeeded = 0
+  let failed = 0
+  let maxDepth = 0
+  let totalCost = 0
+
+  for (const id of orderedNodeIDs) {
+    const info = sessionMap.get(id)
+    const depth = depthById.get(id) ?? 0
+    const parentID = id === rootID ? undefined : info?.parentID
+    const parentComm = parentID ? commByParent.get(parentID) : undefined
+    const ownComm = commByParent.get(id)
+    const eventsWithParent = parentComm?.eventsByChild.get(id) ?? []
+
+    const delegateCount = eventsWithParent.filter((e) => e.kind === "delegate" || e.kind === "followup").length
+    const reportCount = eventsWithParent.filter((e) => e.kind === "report").length
+
+    const status = resolveStatus(info, input.statusOf(id))
+    const agent =
+      asString(info?.agent) ?? parentComm?.agentHintByChild.get(id) ?? inferAgentFromMessages(input.messagesOf(id))
+    const title =
+      asString(info?.title) ?? parentComm?.descriptionHintByChild.get(id) ?? agent ?? input.untitledLabel
+
+    const childIDs = (childrenByParent.get(id) ?? [])
+      .filter((child) => visited.has(child.id))
+      .map((child) => child.id)
+
+    const node: TopologyNode = {
+      id,
+      parentID,
+      depth,
+      isRoot: id === rootID,
+      isCurrent: id === input.currentSessionID,
+      title,
+      agent,
+      model: info?.model?.id,
+      status,
+      created: info?.time.created ?? 0,
+      updated: info?.time.updated ?? 0,
+      durationMs: resolveDuration(info, status),
+      cost: info?.cost ?? 0,
+      tokens: info?.tokens,
+      children: childIDs,
+      descendantCount: descendantCountById.get(id) ?? 0,
+      delegateCount,
+      reportCount,
+      handoffs: ownComm?.handoffs ?? [],
+    }
+
+    nodes.set(id, node)
+    if (status === "running") running += 1
+    else if (status === "succeeded") succeeded += 1
+    else if (status === "failed") failed += 1
+    if (depth > maxDepth) maxDepth = depth
+    totalCost += node.cost
+
+    if (parentID && nodes.has(parentID)) {
+      const edge: TopologyEdge = {
+        id: `${parentID}->${id}`,
+        parentID,
+        childID: id,
+        delegateCount: Math.max(delegateCount, 1),
+        reportCount,
+        active: status === "running",
+        failed: status === "failed" || eventsWithParent.some((e) => e.state === "error"),
+        events: eventsWithParent,
+      }
+      edges.push(edge)
+      edgeByChild.set(id, edge)
+    }
+  }
+
+  return {
+    rootID,
+    currentID: input.currentSessionID,
+    nodes,
+    orderedNodeIDs,
+    edges,
+    edgeByChild,
+    stats: {
+      total: orderedNodeIDs.length,
+      running,
+      succeeded,
+      failed,
+      maxDepth,
+      totalCost,
+    },
+  }
+}
+
+/**
+ * Filter a topology graph while keeping tree connectivity intact:
+ * in `"running"` mode, retain every running node plus all of its ancestors up to the root.
+ */
+export function filterTopology(graph: TopologyGraph, filter: FilterMode): TopologyGraph {
+  if (filter === "all") return graph
+
+  const keep = new Set<string>()
+  for (const node of graph.nodes.values()) {
+    if (node.status !== "running") continue
+    let cursor: TopologyNode | undefined = node
+    while (cursor) {
+      keep.add(cursor.id)
+      cursor = cursor.parentID ? graph.nodes.get(cursor.parentID) : undefined
+    }
+  }
+
+  if (keep.size === 0) {
+    return {
+      ...graph,
+      nodes: new Map(),
+      orderedNodeIDs: [],
+      edges: [],
+      edgeByChild: new Map(),
+    }
+  }
+
+  const nodes = new Map<string, TopologyNode>()
+  const orderedNodeIDs: string[] = []
+  for (const id of graph.orderedNodeIDs) {
+    if (!keep.has(id)) continue
+    const orig = graph.nodes.get(id)!
+    orderedNodeIDs.push(id)
+    nodes.set(id, {
+      ...orig,
+      children: orig.children.filter((cid) => keep.has(cid)),
+    })
+  }
+
+  const edges = graph.edges.filter((edge) => keep.has(edge.parentID) && keep.has(edge.childID))
+  const edgeByChild = new Map<string, TopologyEdge>()
+  for (const edge of edges) edgeByChild.set(edge.childID, edge)
+
+  return {
+    ...graph,
+    nodes,
+    orderedNodeIDs,
+    edges,
+    edgeByChild,
+  }
+}
+
+/**
+ * Compute clean hierarchical tree coordinates for either LR (left-to-right) or TB (top-to-bottom).
+ */
+export function layoutTopology(graph: TopologyGraph, direction: LayoutDirection): TopologyLayout {
+  const root = graph.nodes.get(graph.rootID)
+  if (!root) {
+    return { direction, width: 0, height: 0, nodes: [], nodeById: new Map(), edges: [] }
+  }
+
+  const primarySpan = direction === "lr" ? NODE_WIDTH : NODE_HEIGHT
+  const primaryGap = direction === "lr" ? LR_GAP_X : TB_GAP_Y
+  const secondarySpan = direction === "lr" ? NODE_HEIGHT : NODE_WIDTH
+  const secondaryGap = direction === "lr" ? LR_GAP_Y : TB_GAP_X
+
+  // Measure the secondary-axis extent of each subtree.
+  const subtreeExtent = new Map<string, number>()
+  const measure = (id: string): number => {
+    const node = graph.nodes.get(id)
+    if (!node || node.children.length === 0) {
+      subtreeExtent.set(id, secondarySpan)
+      return secondarySpan
+    }
+    let total = 0
+    for (let i = 0; i < node.children.length; i++) {
+      if (i > 0) total += secondaryGap
+      total += measure(node.children[i]!)
+    }
+    const extent = Math.max(secondarySpan, total)
+    subtreeExtent.set(id, extent)
+    return extent
+  }
+  measure(graph.rootID)
+
+  // Assign coordinates top-down, centering each parent against its children's span.
+  const placed: PositionedNode[] = []
+  const nodeById = new Map<string, PositionedNode>()
+
+  const place = (id: string, depth: number, secondaryStart: number) => {
+    const node = graph.nodes.get(id)
+    if (!node) return
+    const extent = subtreeExtent.get(id) ?? secondarySpan
+    const primaryPos = CANVAS_PAD + depth * (primarySpan + primaryGap)
+    const secondaryCenter = secondaryStart + extent / 2
+    const secondaryPos = secondaryCenter - secondarySpan / 2
+
+    const item: PositionedNode =
+      direction === "lr"
+        ? { node, x: primaryPos, y: secondaryPos, width: NODE_WIDTH, height: NODE_HEIGHT }
+        : { node, x: secondaryPos, y: primaryPos, width: NODE_WIDTH, height: NODE_HEIGHT }
+
+    placed.push(item)
+    nodeById.set(id, item)
+
+    if (node.children.length === 0) return
+
+    let childrenTotal = 0
+    for (let i = 0; i < node.children.length; i++) {
+      if (i > 0) childrenTotal += secondaryGap
+      childrenTotal += subtreeExtent.get(node.children[i]!) ?? secondarySpan
+    }
+    let cursor = secondaryCenter - childrenTotal / 2
+    for (const childID of node.children) {
+      const childExtent = subtreeExtent.get(childID) ?? secondarySpan
+      place(childID, depth + 1, cursor)
+      cursor += childExtent + secondaryGap
+    }
+  }
+
+  place(graph.rootID, 0, CANVAS_PAD)
+
+  let maxX = 0
+  let maxY = 0
+  for (const item of placed) {
+    if (item.x + item.width > maxX) maxX = item.x + item.width
+    if (item.y + item.height > maxY) maxY = item.y + item.height
+  }
+
+  // Build smooth cubic Bezier curves between parent and child anchors.
+  const edges: PositionedEdge[] = []
+  for (const edge of graph.edges) {
+    const from = nodeById.get(edge.parentID)
+    const to = nodeById.get(edge.childID)
+    if (!from || !to) continue
+
+    if (direction === "lr") {
+      const x1 = from.x + from.width
+      const y1 = from.y + from.height / 2
+      const x2 = to.x
+      const y2 = to.y + to.height / 2
+      const bend = Math.max(32, (x2 - x1) * 0.48)
+      const path = `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`
+      edges.push({
+        edge,
+        path,
+        labelX: (x1 + x2) / 2,
+        labelY: (y1 + y2) / 2,
+        targetX: x2,
+        targetY: y2,
+      })
+    } else {
+      const x1 = from.x + from.width / 2
+      const y1 = from.y + from.height
+      const x2 = to.x + to.width / 2
+      const y2 = to.y
+      const bend = Math.max(28, (y2 - y1) * 0.48)
+      const path = `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`
+      edges.push({
+        edge,
+        path,
+        labelX: (x1 + x2) / 2,
+        labelY: (y1 + y2) / 2,
+        targetX: x2,
+        targetY: y2,
+      })
+    }
+  }
+
+  return {
+    direction,
+    width: maxX + CANVAS_PAD,
+    height: maxY + CANVAS_PAD,
+    nodes: placed,
+    nodeById,
+    edges,
+  }
+}
+
+export function formatDuration(ms: number | undefined): string {
+  if (ms === undefined || !Number.isFinite(ms)) return "—"
+  if (ms < 1_000) return `${Math.round(ms)}ms`
+  const seconds = ms / 1_000
+  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)}s`
+  const mins = Math.floor(seconds / 60)
+  const rem = Math.round(seconds % 60)
+  if (mins < 60) return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`
+  const hours = Math.floor(mins / 60)
+  const remMins = mins % 60
+  return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`
+}
+
+export function formatCost(cost: number): string {
+  if (!Number.isFinite(cost) || cost <= 0) return "$0"
+  if (cost < 0.001) return `<$0.001`
+  if (cost < 0.1) return `$${cost.toFixed(3)}`
+  return `$${cost.toFixed(2)}`
+}
+
+export function formatTokens(tokens: TokenUsageInfo | undefined): string {
+  if (!tokens) return "—"
+  const total = tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write
+  if (total <= 0) return "—"
+  if (total < 1_000) return `${total}`
+  if (total < 1_000_000) return `${(total / 1_000).toFixed(1)}k`
+  return `${(total / 1_000_000).toFixed(2)}M`
+}
+
+export function formatClock(timestamp: number): string {
+  if (!timestamp || !Number.isFinite(timestamp)) return "—"
+  const d = new Date(timestamp)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}

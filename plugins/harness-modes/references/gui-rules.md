@@ -36,7 +36,7 @@
 全部通过 `ctx.add(注册表, 条目)`：面板 `Panel`（`region: "side"` 是侧栏页签，`region: "main"` 是顶部页签条里的整页页面）、命令 `Command`、菜单项 `MenuItem`、设置页 `SettingsPage`、标题栏项 `TitlebarItem`、输入框上方的胶囊 `ComposerPill`、代码块渲染 `CodeBlock` 与其操作 `CodeBlockAction`、界面槽位 `Slot`、样式 `Style`、主题 `Theme`、文件查看器 `FileViewer`、服务连接 `Server`、链接处理 `LinkHandler`。
 
 - 插件之间共享能力用 `Contract`：提供方 `ctx.provide`，使用方 `ctx.use(token)`。
-- 插件的 id 不能和内置插件的相同、互相包含前缀，也不能落在 `opencode` 下。内置插件的 id：`context`、`btw`、`debug`、`terminal`、`file`、`review`、`details`、`updater`、`microsoft-office`、`sources`、`goal`、`trajectory`。
+- 插件的 id 不能和内置插件的相同、互相包含前缀，也不能落在 `opencode` 下。内置插件的 id：`context`、`btw`、`debug`、`terminal`、`file`、`review`、`details`、`updater`、`microsoft-office`、`sources`、`goal`、`trajectory`、`agent-team`。
 
 ## 写法上的硬规则
 

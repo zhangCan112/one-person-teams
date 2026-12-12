@@ -1,0 +1,272 @@
+import { describe, expect, test } from "bun:test"
+import type { SessionInfo, SessionMessageInfo } from "@opencode/client/promise"
+import {
+  buildTopology,
+  discoverMentionedChildIDs,
+  extractParentCommunications,
+  filterTopology,
+  findRootSessionID,
+  layoutTopology,
+} from "./topology"
+
+function makeSession(
+  id: string,
+  extra: Partial<SessionInfo> & { created?: number; updated?: number } = {},
+): SessionInfo {
+  const created = extra.created ?? 1_000
+  const updated = extra.updated ?? created + 500
+  return {
+    id,
+    projectID: "proj_1",
+    cost: extra.cost ?? 0,
+    tokens: extra.tokens ?? { input: 100, output: 50, reasoning: 0, cache: { read: 0, write: 0 } },
+    time: extra.time ?? { created, updated, idle: updated },
+    location: { directory: "/repo" } as SessionInfo["location"],
+    ...extra,
+  }
+}
+
+function subagentToolMessage(
+  msgID: string,
+  toolID: string,
+  created: number,
+  input: Record<string, unknown>,
+  opts: {
+    status?: "completed" | "running" | "error"
+    metadata?: Record<string, unknown>
+    text?: string
+    completed?: number
+  } = {},
+): SessionMessageInfo {
+  const status = opts.status ?? "completed"
+  const state =
+    status === "completed"
+      ? {
+          status: "completed" as const,
+          input,
+          content: [{ type: "text" as const, text: opts.text ?? "Subagent started." }],
+          metadata: opts.metadata,
+        }
+      : status === "running"
+        ? {
+            status: "running" as const,
+            input,
+            metadata: opts.metadata,
+          }
+        : {
+            status: "error" as const,
+            input,
+            error: { type: "unknown", message: "boom" },
+            metadata: opts.metadata,
+          }
+
+  return {
+    id: msgID,
+    type: "assistant",
+    agent: "build",
+    model: { id: "m1", providerID: "p1" },
+    time: { created, completed: opts.completed ?? created + 100 },
+    content: [
+      {
+        type: "tool",
+        id: toolID,
+        name: "subagent",
+        state: state as never,
+        time: { created, ran: created + 10, completed: opts.completed ?? created + 80 },
+      },
+    ],
+  } as unknown as SessionMessageInfo
+}
+
+function reportMessage(
+  msgID: string,
+  created: number,
+  childID: string,
+  body: string,
+  state = "completed",
+): SessionMessageInfo {
+  return {
+    id: msgID,
+    type: "synthetic",
+    description: "Explore report",
+    text: `<background-result kind="subagent" sessionID="${childID}" state="${state}" description="Explore report">\n${body}\n</background-result>`,
+    metadata: { source: "subagent", childID, agent: "explore", state },
+    time: { created },
+  } as unknown as SessionMessageInfo
+}
+
+describe("agent-team topology", () => {
+  test("walks upward from grandchild to root and protects against cycles", () => {
+    const root = makeSession("ses_root")
+    const child = makeSession("ses_child", { parentID: "ses_root" })
+    const grand = makeSession("ses_grand", { parentID: "ses_child" })
+    const map = new Map([root, child, grand].map((s) => [s.id, s]))
+
+    expect(findRootSessionID("ses_grand", map)).toBe("ses_root")
+
+    const cycA = makeSession("ses_a", { parentID: "ses_b" })
+    const cycB = makeSession("ses_b", { parentID: "ses_a" })
+    const cycMap = new Map([cycA, cycB].map((s) => [s.id, s]))
+    expect(["ses_a", "ses_b"]).toContain(findRootSessionID("ses_a", cycMap))
+  })
+
+  test("builds multi-level root -> child -> grandchild topology with native communications", () => {
+    const root = makeSession("ses_root", { title: "Implement topology", agent: "build", created: 1_000, cost: 0.05 })
+    const childA = makeSession("ses_child_a", {
+      parentID: "ses_root",
+      title: "Inspect API",
+      outcome: "succeeded",
+      created: 2_000,
+      cost: 0.02,
+    })
+    const childB = makeSession("ses_child_b", {
+      parentID: "ses_root",
+      title: "Write UI",
+      created: 3_000,
+      cost: 0.03,
+    })
+    const grand = makeSession("ses_grand", {
+      parentID: "ses_child_a",
+      agent: "explore",
+      title: "Check types",
+      outcome: "succeeded",
+      created: 2_500,
+      cost: 0.01,
+    })
+
+    const messages = new Map<string, SessionMessageInfo[]>([
+      [
+        "ses_root",
+        [
+          subagentToolMessage(
+            "m1",
+            "t1",
+            1_950,
+            { agent: "explore", description: "Inspect API", prompt: "Read client d.ts" },
+            { metadata: { sessionID: "ses_child_a" } },
+          ),
+          reportMessage("m2", 4_000, "ses_child_a", "Found session.sync API."),
+          subagentToolMessage(
+            "m3",
+            "t2",
+            4_100,
+            { agent: "explore", sessionID: "ses_child_a", description: "Check child pagination", prompt: "Verify limit" },
+            { metadata: { sessionID: "ses_child_a" } },
+          ),
+          subagentToolMessage(
+            "m4",
+            "t3",
+            2_950,
+            { agent: "general", description: "Write UI", prompt: "Build topology view" },
+            { text: "Started (sessionID: ses_child_b)" },
+          ),
+        ],
+      ],
+      [
+        "ses_child_a",
+        [
+          subagentToolMessage(
+            "mc1",
+            "tc1",
+            2_450,
+            { agent: "explore", description: "Check types", prompt: "Verify SessionInfo" },
+            { completed: 2_480 },
+          ),
+        ],
+      ],
+    ])
+
+    const graph = buildTopology({
+      currentSessionID: "ses_grand",
+      sessions: [root, childA, childB, grand],
+      statusOf: (id) => (id === "ses_child_b" ? "running" : "idle"),
+      messagesOf: (id) => messages.get(id) ?? [],
+      untitledLabel: "Untitled",
+    })
+
+    expect(graph.rootID).toBe("ses_root")
+    expect(graph.stats.total).toBe(4)
+    expect(graph.stats.running).toBe(1)
+    expect(graph.stats.maxDepth).toBe(2)
+    expect(graph.stats.totalCost).toBeCloseTo(0.11, 5)
+
+    const nodeGrand = graph.nodes.get("ses_grand")!
+    expect(nodeGrand.isCurrent).toBe(true)
+    expect(nodeGrand.depth).toBe(2)
+
+    const nodeChildA = graph.nodes.get("ses_child_a")!
+    expect(nodeChildA.agent).toBe("explore")
+    expect(nodeChildA.delegateCount).toBe(2)
+    expect(nodeChildA.reportCount).toBe(1)
+
+    const edgeToA = graph.edgeByChild.get("ses_child_a")!
+    expect(edgeToA.events.map((e) => e.kind)).toEqual(["delegate", "report", "followup"])
+    expect(edgeToA.events[1]?.body).toBe("Found session.sync API.")
+
+    const edgeToGrand = graph.edgeByChild.get("ses_grand")!
+    expect(edgeToGrand.events.length).toBe(1)
+    expect(edgeToGrand.events[0]?.body).toBe("Verify SessionInfo")
+  })
+
+  test("running filter retains ancestors to keep tree connected", () => {
+    const root = makeSession("ses_root", { created: 1_000 })
+    const doneChild = makeSession("ses_done", { parentID: "ses_root", outcome: "succeeded", created: 2_000 })
+    const busyParent = makeSession("ses_mid", { parentID: "ses_root", created: 2_500 })
+    const runningGrand = makeSession("ses_leaf", { parentID: "ses_mid", created: 3_000 })
+
+    const full = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [root, doneChild, busyParent, runningGrand],
+      statusOf: (id) => (id === "ses_leaf" ? "running" : "idle"),
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+
+    const filtered = filterTopology(full, "running")
+    expect(filtered.orderedNodeIDs).toEqual(["ses_root", "ses_mid", "ses_leaf"])
+    expect(filtered.edges.length).toBe(2)
+  })
+
+  test("discovers mentioned child session IDs and computes non-overlapping LR/TB layouts", () => {
+    const root = makeSession("ses_root", { created: 1_000 })
+    const c1 = makeSession("ses_c1", { parentID: "ses_root", created: 2_000 })
+    const c2 = makeSession("ses_c2", { parentID: "ses_root", created: 3_000 })
+    const g1 = makeSession("ses_g1", { parentID: "ses_c1", created: 4_000 })
+
+    const msgs = [
+      subagentToolMessage("m1", "t1", 1_900, { agent: "explore" }, { metadata: { sessionID: "ses_c1" } }),
+      subagentToolMessage("m2", "t2", 2_900, { agent: "general" }, { text: "Background (sessionID: ses_c2)" }),
+    ]
+    expect(discoverMentionedChildIDs(msgs).sort()).toEqual(["ses_c1", "ses_c2"])
+
+    const comm = extractParentCommunications("ses_root", msgs, [c1, c2])
+    expect(comm.eventsByChild.get("ses_c1")?.length).toBe(1)
+    expect(comm.eventsByChild.get("ses_c2")?.length).toBe(1)
+
+    const graph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [root, c1, c2, g1],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+
+    for (const dir of ["lr", "tb"] as const) {
+      const lay = layoutTopology(graph, dir)
+      expect(lay.nodes.length).toBe(4)
+      expect(lay.edges.length).toBe(3)
+      for (let i = 0; i < lay.nodes.length; i++) {
+        for (let j = i + 1; j < lay.nodes.length; j++) {
+          const a = lay.nodes[i]!
+          const b = lay.nodes[j]!
+          const separated =
+            a.x + a.width <= b.x ||
+            b.x + b.width <= a.x ||
+            a.y + a.height <= b.y ||
+            b.y + b.height <= a.y
+          expect(separated).toBe(true)
+        }
+      }
+    }
+  })
+})

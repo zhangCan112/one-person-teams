@@ -50,6 +50,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - `sources/` — 回复来源/引用页签
 - `terminal/` — 终端面板
 - `trajectory/` — 轨迹页签，见 [trajectory](trajectory.md)
+- `agent-team/` — Agent team 调用拓扑页签（会话顶部页面条，展示主→子→孙会话树、官方系统通信与点击跳转会话）
 - `updater/` — 版本检查与更新提示
 
 自定义插件（`plugins/`）：
