@@ -34,6 +34,7 @@ export type TopologyNode = {
   readonly durationMs: number | undefined
   readonly cost: number
   readonly tokens: TokenUsageInfo | undefined
+  readonly totalTokens: number
   readonly children: readonly string[]
   readonly descendantCount: number
   readonly delegateCount: number
@@ -66,6 +67,7 @@ export type TopologyGraph = {
     readonly failed: number
     readonly maxDepth: number
     readonly totalCost: number
+    readonly totalTokens: number
   }
 }
 
@@ -95,7 +97,7 @@ export type TopologyLayout = {
   readonly edges: readonly PositionedEdge[]
 }
 
-export const NODE_WIDTH = 248
+export const NODE_WIDTH = 264
 export const NODE_HEIGHT = 96
 
 const SUBCALL_WINDOW_MS = 2_500
@@ -508,6 +510,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
   let failed = 0
   let maxDepth = 0
   let totalCost = 0
+  let totalTokens = 0
 
   for (const id of orderedNodeIDs) {
     const info = sessionMap.get(id)
@@ -530,6 +533,8 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       .filter((child) => visited.has(child.id))
       .map((child) => child.id)
 
+    const nodeTokens = sumTokens(info?.tokens)
+
     const node: TopologyNode = {
       id,
       parentID,
@@ -545,6 +550,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       durationMs: resolveDuration(info, status),
       cost: info?.cost ?? 0,
       tokens: info?.tokens,
+      totalTokens: nodeTokens,
       children: childIDs,
       descendantCount: descendantCountById.get(id) ?? 0,
       delegateCount,
@@ -558,6 +564,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
     else if (status === "failed") failed += 1
     if (depth > maxDepth) maxDepth = depth
     totalCost += node.cost
+    totalTokens += nodeTokens
 
     if (parentID && nodes.has(parentID)) {
       const edge: TopologyEdge = {
@@ -589,6 +596,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       failed,
       maxDepth,
       totalCost,
+      totalTokens,
     },
   }
 }
@@ -792,13 +800,21 @@ export function formatCost(cost: number): string {
   return `$${cost.toFixed(2)}`
 }
 
-export function formatTokens(tokens: TokenUsageInfo | undefined): string {
-  if (!tokens) return "—"
+export function sumTokens(tokens: TokenUsageInfo | undefined): number {
+  if (!tokens) return 0
   const total = tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write
-  if (total <= 0) return "—"
-  if (total < 1_000) return `${total}`
+  return Number.isFinite(total) && total > 0 ? total : 0
+}
+
+export function formatTokenCount(total: number): string {
+  if (!Number.isFinite(total) || total <= 0) return "—"
+  if (total < 1_000) return `${Math.round(total)}`
   if (total < 1_000_000) return `${(total / 1_000).toFixed(1)}k`
   return `${(total / 1_000_000).toFixed(2)}M`
+}
+
+export function formatTokens(tokens: TokenUsageInfo | undefined): string {
+  return formatTokenCount(sumTokens(tokens))
 }
 
 export function formatClock(timestamp: number): string {

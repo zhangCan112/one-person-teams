@@ -92,4 +92,5 @@ export default {
   "comm.state.cancelled": "已取消",
   "comm.state.running": "执行中",
   "comm.state.streaming": "输出中",
+  "unit.tokens": "{{value}} tok",
 }

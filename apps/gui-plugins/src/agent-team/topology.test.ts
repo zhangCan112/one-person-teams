@@ -189,10 +189,12 @@ describe("agent-team topology", () => {
     expect(graph.stats.running).toBe(1)
     expect(graph.stats.maxDepth).toBe(2)
     expect(graph.stats.totalCost).toBeCloseTo(0.11, 5)
+    expect(graph.stats.totalTokens).toBe(600)
 
     const nodeGrand = graph.nodes.get("ses_grand")!
     expect(nodeGrand.isCurrent).toBe(true)
     expect(nodeGrand.depth).toBe(2)
+    expect(nodeGrand.totalTokens).toBe(150)
 
     const nodeChildA = graph.nodes.get("ses_child_a")!
     expect(nodeChildA.agent).toBe("explore")

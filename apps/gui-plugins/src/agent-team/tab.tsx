@@ -17,6 +17,7 @@ import {
   formatClock,
   formatCost,
   formatDuration,
+  formatTokenCount,
   formatTokens,
   layoutTopology,
   type CommEvent,
@@ -594,6 +595,11 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                 <Show when={graph().stats.maxDepth > 0}>
                   <span class="at-stat">{ctx.plural("toolbar.depth", graph().stats.maxDepth + 1)}</span>
                 </Show>
+                <Show when={graph().stats.totalTokens > 0}>
+                  <span class="at-stat" data-mono="true">
+                    {ctx.t("unit.tokens", { value: formatTokenCount(graph().stats.totalTokens) })}
+                  </span>
+                </Show>
                 <Show when={graph().stats.totalCost > 0}>
                   <span class="at-stat" data-mono="true">
                     {formatCost(graph().stats.totalCost)}
@@ -931,6 +937,9 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                               <span class="at-node-meta">
                                 <Show when={node().children.length > 0}>
                                   <span>{ctx.plural("node.childrenCount", node().children.length)}</span>
+                                </Show>
+                                <Show when={node().totalTokens > 0}>
+                                  <span>{ctx.t("unit.tokens", { value: formatTokenCount(node().totalTokens) })}</span>
                                 </Show>
                                 <span>{formatDuration(node().durationMs)}</span>
                               </span>
