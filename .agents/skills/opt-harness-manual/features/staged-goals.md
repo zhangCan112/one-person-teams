@@ -11,7 +11,8 @@
 
 ## 代码地图
 
-- `plugins/staged-goals/index.ts` — 服务端入口：会话级串行链、侧通道规划（`session.generate`）、交 `/goal`、订阅官方 `changed`、`/stages` 命令、启动清理、注册 `Stages` RPC
+- `plugins/staged-goals/index.ts` — 服务端入口：只把插件 SDK 接到 `src/driver.ts`，注册 `Stages` RPC、官方 `changed` 订阅与 `/stages` 命令
+- `plugins/staged-goals/src/driver.ts` — 服务端队列驱动：会话级串行链、队列读写/转换/保存、侧通道规划（`session.generate`）与迟到结果校验、交 `/goal` 与拒绝处理、启动清理、通知界面
 - `plugins/staged-goals/src/machine.ts` — 服务端纯状态机：跟随官方目标、跳过、停止推进、继续推进、替换待开始阶段、规划成功/失败、超时与过期清理
 - `plugins/staged-goals/src/planner.ts` — 规划提示词与回复解析
 - `plugins/staged-goals/src/store.ts` — `queue/<sessionID>` 读写、分页扫描与结构校验（`readQueue`）
@@ -20,7 +21,7 @@
 - `plugins/staged-goals/src/gui.tsx` — 界面入口：注册样式、胶囊、侧栏页签、命令，以及窗口状态机驱动器
 - `plugins/staged-goals/src/window-machine.ts` — 窗口侧纯状态机：快照、退避重试、RPC 订阅、切会话缓存与动作互斥
 - `plugins/staged-goals/src/pill.tsx`、`plugins/staged-goals/src/panel.tsx` — 胶囊弹出层与侧栏页签（含待开始阶段编辑器）
-- `plugins/staged-goals/src/view.ts`、`plugins/staged-goals/src/codec.ts` — 展示派生与 RPC 应答解码
+- `plugins/staged-goals/src/view.ts`、`plugins/staged-goals/src/codec.ts` — 共用的动作与视图模型（队列状态到动作、忙碌/禁用与确认策略、状态文案、阶段展示）与 RPC 应答解码；`panel.tsx` 与 `pill.tsx` 只消费这一份模型
 
 ## 数据
 
@@ -48,6 +49,8 @@
 ## 测试
 
 - `plugins/staged-goals/src/machine.test.ts` — 服务端状态机：目标达成接力、清除/替换停下、跳过、停止/继续、编辑待开始阶段与清理
+- `plugins/staged-goals/src/driver.test.ts` — 队列驱动接口：失败交接、迟到规划结果、规划失败重试、启动清理与清除目标
 - `plugins/staged-goals/src/planner.test.ts` — 规划回复解析（含围栏、杂文、空值、超长和上限截断/拒绝）
 - `plugins/staged-goals/src/store.test.ts`、`plugins/staged-goals/src/stages.test.ts` — 存储读写校验、分页与选择器
+- `plugins/staged-goals/src/view.test.ts` — 动作派生（动作顺序/文案/样式/确认策略/忙碌禁用）与视图派生（队列状态、阶段状态、跳过原因本地化）
 - `plugins/staged-goals/src/window-machine.test.ts` — 窗口状态机（快照、事件抢先、退避重试、切会话缓存、动作互斥、清理）与 RPC 解码器

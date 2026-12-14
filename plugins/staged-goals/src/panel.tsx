@@ -1,11 +1,11 @@
 // 侧栏「阶段目标」页签：无队列时录入总目标发起侧通道规划；有队列时展示全文与评审理由，并支持编辑待开始阶段。
 import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
 import { usePlugin, type MountedSession } from "@opencode/plugin/gui"
-import { currentStage, MAX_OBJECTIVE, MAX_OVERALL, MAX_STAGES, progress, type Queue, type Stage } from "./stages"
+import { MAX_OBJECTIVE, MAX_OVERALL, MAX_STAGES, type Queue } from "./stages"
 import { createDraftEditor } from "./draft"
 import { guardActivation } from "./keyboard"
 import type { StagesController } from "./types"
-import { queueErrorText, queueStatusMeta, stageReasonText, stageStatusIcon, stageStatusKey } from "./view"
+import { executeQueueAction, queueActions, queueErrorText, queueView, type StageView } from "./view"
 
 export function StagesPanel(props: { readonly session: MountedSession; readonly controller: StagesController }) {
   return (
@@ -159,14 +159,13 @@ function QueueView(props: {
     })
   }
 
-  const meta = createMemo(() => queueStatusMeta(props.queue, props.controller.icons))
-  const step = createMemo(() => progress(props.queue))
-  const hasCurrent = createMemo(() => Boolean(currentStage(props.queue)))
-  const keptStages = createMemo(() => props.queue.stages.filter((stage) => stage.status !== "pending"))
-  const pendingStages = createMemo(() => props.queue.stages.filter((stage) => stage.status === "pending"))
-  const editable = createMemo(() => props.queue.status === "running" || props.queue.status === "stopped")
+  const model = createMemo(() => queueView(ctx, props.queue, props.controller.icons))
+  const keptStages = createMemo(() => model().stages.filter((stage) => stage.status !== "pending"))
+  const pendingStages = createMemo(() => model().stages.filter((stage) => stage.status === "pending"))
+  const editable = createMemo(() => model().editable)
   const busy = () => props.controller.busy(props.session)
   const activeAction = () => props.controller.activeAction(props.session)
+  const actions = createMemo(() => queueActions(props.queue, { busy: busy(), activeAction: activeAction() }))
   const isEditing = () => editing() && editable()
 
   const startEdit = () => {
@@ -201,11 +200,11 @@ function QueueView(props: {
     <>
       <div data-slot="summary">
         <div data-slot="summary-top">
-          <span data-slot="status-pill" data-status={props.queue.status}>
-            <ctx.ui.Icon name={meta().icon} size="small" />
-            <span>{ctx.t(meta().statusKey)}</span>
+          <span data-slot="status-pill" data-status={model().status}>
+            <ctx.ui.Icon name={model().icon} size="small" />
+            <span>{ctx.t(model().statusKey)}</span>
           </span>
-          <Show when={step()}>
+          <Show when={model().progress}>
             {(count) => (
               <span dir="ltr" data-slot="summary-progress">
                 {ctx.t("section.progress", { current: count().current, total: count().total })}
@@ -215,120 +214,25 @@ function QueueView(props: {
         </div>
 
         <div data-slot="summary-actions">
-          <Switch>
-            <Match when={props.queue.status === "planning"}>
+          <For each={actions()}>
+            {(action) => (
               <ctx.ui.Button
                 size="small"
-                variant="danger"
-                disabled={busy()}
-                busy={activeAction() === "discard"}
-                onClick={() => void props.controller.discard(props.session, true)}
+                variant={action.variant}
+                disabled={action.disabled}
+                busy={action.busy}
+                onClick={() => void executeQueueAction(props.controller, props.session, action)}
               >
-                {ctx.t("action.cancelPlanning")}
+                {ctx.t(action.labelKey)}
               </ctx.ui.Button>
-            </Match>
-            <Match when={props.queue.status === "running"}>
-              <>
-                <Show when={hasCurrent()}>
-                  <ctx.ui.Button
-                    size="small"
-                    disabled={busy()}
-                    busy={activeAction() === "skip"}
-                    onClick={() => void props.controller.run(props.session, { type: "skip" })}
-                  >
-                    {ctx.t("action.skip")}
-                  </ctx.ui.Button>
-                </Show>
-                <ctx.ui.Button
-                  size="small"
-                  disabled={busy()}
-                  busy={activeAction() === "stop"}
-                  onClick={() => void props.controller.run(props.session, { type: "stop" })}
-                >
-                  {ctx.t("action.stop")}
-                </ctx.ui.Button>
-                <ctx.ui.Button
-                  size="small"
-                  variant="danger"
-                  disabled={busy()}
-                  busy={activeAction() === "discard"}
-                  onClick={() => void props.controller.discard(props.session, true)}
-                >
-                  {ctx.t("action.discard")}
-                </ctx.ui.Button>
-              </>
-            </Match>
-            <Match when={props.queue.status === "stopped"}>
-              <>
-                <ctx.ui.Button
-                  size="small"
-                  variant="contrast"
-                  disabled={busy()}
-                  busy={activeAction() === "resume"}
-                  onClick={() => void props.controller.run(props.session, { type: "resume" })}
-                >
-                  {ctx.t("action.resume")}
-                </ctx.ui.Button>
-                <Show when={hasCurrent()}>
-                  <ctx.ui.Button
-                    size="small"
-                    disabled={busy()}
-                    busy={activeAction() === "skip"}
-                    onClick={() => void props.controller.run(props.session, { type: "skip" })}
-                  >
-                    {ctx.t("action.skip")}
-                  </ctx.ui.Button>
-                </Show>
-                <ctx.ui.Button
-                  size="small"
-                  variant="danger"
-                  disabled={busy()}
-                  busy={activeAction() === "discard"}
-                  onClick={() => void props.controller.discard(props.session, true)}
-                >
-                  {ctx.t("action.discard")}
-                </ctx.ui.Button>
-              </>
-            </Match>
-            <Match when={props.queue.status === "failed"}>
-              <>
-                <ctx.ui.Button
-                  size="small"
-                  variant="contrast"
-                  disabled={busy()}
-                  busy={activeAction() === "retry"}
-                  onClick={() => void props.controller.run(props.session, { type: "retry" })}
-                >
-                  {ctx.t("action.retry")}
-                </ctx.ui.Button>
-                <ctx.ui.Button
-                  size="small"
-                  variant="danger"
-                  disabled={busy()}
-                  busy={activeAction() === "discard"}
-                  onClick={() => void props.controller.discard(props.session, false)}
-                >
-                  {ctx.t("action.discard")}
-                </ctx.ui.Button>
-              </>
-            </Match>
-            <Match when={props.queue.status === "done"}>
-              <ctx.ui.Button
-                size="small"
-                disabled={busy()}
-                busy={activeAction() === "discard"}
-                onClick={() => void props.controller.discard(props.session, false)}
-              >
-                {ctx.t("action.dismiss")}
-              </ctx.ui.Button>
-            </Match>
-          </Switch>
+            )}
+          </For>
         </div>
       </div>
 
       <Show when={props.queue.error}>
         {(error) => (
-          <div data-component="staged-goals-alert" data-tone={props.queue.status === "failed" ? "danger" : "warning"}>
+          <div data-component="staged-goals-alert" data-tone={model().alertTone}>
             <span>{queueErrorText(ctx, error())}</span>
             <Show when={error().detail}>
               {(detail) => (
@@ -348,14 +252,14 @@ function QueueView(props: {
         </p>
       </div>
 
-      <Show when={props.queue.status === "planning"}>
+      <Show when={model().planning}>
         <div data-slot="planning-card">
           <ctx.ui.Loader size="small" />
           <span>{ctx.t("section.planningBody")}</span>
         </div>
       </Show>
 
-      <Show when={props.queue.stages.length > 0}>
+      <Show when={model().stages.length > 0}>
         <div data-slot="section">
           <div data-slot="section-head">
             <h3 data-slot="section-title">{ctx.t("section.stages")}</h3>
@@ -368,22 +272,14 @@ function QueueView(props: {
 
           <div data-slot="stage-list">
             <For each={keptStages()}>
-              {(stage, index) => (
-                <StageCard stage={stage} index={index() + 1} icons={props.controller.icons} />
-              )}
+              {(stage) => <StageCard stage={stage} icons={props.controller.icons} />}
             </For>
 
             <Show
               when={isEditing()}
               fallback={
                 <For each={pendingStages()}>
-                  {(stage, index) => (
-                    <StageCard
-                      stage={stage}
-                      index={keptStages().length + index() + 1}
-                      icons={props.controller.icons}
-                    />
-                  )}
+                  {(stage) => <StageCard stage={stage} icons={props.controller.icons} />}
                 </For>
               }
             >
@@ -501,39 +397,35 @@ function QueueView(props: {
 }
 
 function StageCard(props: {
-  readonly stage: Stage
-  readonly index: number
+  readonly stage: StageView
   readonly icons: StagesController["icons"]
 }) {
   const ctx = usePlugin()
-  const paused = () => props.stage.status === "active" && props.stage.live?.status === "paused"
-  const reason = () =>
-    props.stage.status === "active" ? props.stage.live?.reason : stageReasonText(ctx, props.stage)
 
   return (
     <div
       data-slot="stage-card"
       data-stage-status={props.stage.status}
-      data-paused={paused() ? "true" : undefined}
+      data-paused={props.stage.paused ? "true" : undefined}
     >
       <div data-slot="stage-head">
         <span data-slot="stage-badge">
-          <ctx.ui.Icon name={stageStatusIcon(props.stage, props.icons)} size="small" />
+          <ctx.ui.Icon name={props.stage.icon} size="small" />
           <span>
-            {ctx.t("stage.index", { index: props.index })}
+            {ctx.t("stage.index", { index: props.stage.index })}
             {" · "}
-            {ctx.t(stageStatusKey(props.stage))}
+            {ctx.t(props.stage.statusKey)}
           </span>
         </span>
 
-        <Show when={props.stage.status === "active"}>
+        <Show when={props.stage.active}>
           <Show
-            when={props.stage.live}
+            when={props.stage.rounds}
             fallback={<span data-slot="stage-rounds">{ctx.t("stage.waitingGoal")}</span>}
           >
-            {(live) => (
+            {(rounds) => (
               <span dir="ltr" data-slot="stage-rounds">
-                {ctx.t("stage.rounds", { used: live().rounds, max: live().maxRounds })}
+                {ctx.t("stage.rounds", { used: rounds().used, max: rounds().max })}
               </span>
             )}
           </Show>
@@ -544,7 +436,7 @@ function StageCard(props: {
         {props.stage.objective}
       </p>
 
-      <Show when={reason()}>
+      <Show when={props.stage.reasonText}>
         {(text) => (
           <p dir="auto" data-slot="stage-reason">
             {text()}

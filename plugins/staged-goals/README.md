@@ -21,7 +21,8 @@ One Person Teams 自带的「阶段目标」：把一个总目标拆成几个阶
 
 | 文件 | 作用 |
 | --- | --- |
-| `index.ts` | 服务端入口：`/stages` 命令、规划、把阶段交给 `/goal`、跟随官方目标、给界面的 RPC |
+| `index.ts` | 服务端入口：只把插件 SDK 接到队列驱动，注册 `/stages` 命令、官方目标订阅和给界面的 RPC |
+| `src/driver.ts` | 服务端队列驱动：按会话串行、队列读写与转换、交给 `/goal`、规划、启动清理、通知界面 |
 | `src/planner.ts` | 规划提示词与回复解析 |
 | `src/machine.ts` | 服务端纯状态机：目标变化、跳过、停止、继续、改待开始阶段、清理 |
 | `src/store.ts` | 队列的存储读写与校验 |
@@ -31,7 +32,7 @@ One Person Teams 自带的「阶段目标」：把一个总目标拆成几个阶
 | `src/gui.tsx` | 界面入口：胶囊、侧栏页签、命令、RPC 驱动器 |
 | `src/window-machine.ts` | 窗口侧纯状态机：快照、订阅、重试、动作互斥 |
 | `src/pill.tsx`、`src/panel.tsx` | 胶囊弹出层和侧栏页签 |
-| `src/view.ts`、`src/codec.ts` | 文案派生与应答解码 |
+| `src/view.ts`、`src/codec.ts` | 动作与视图模型（队列动作、忙碌/确认策略、状态文案、阶段展示）与应答解码 |
 
 ## 开发
 

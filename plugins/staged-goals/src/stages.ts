@@ -9,6 +9,9 @@ export const MAX_OVERALL = 8_000
 
 export const MAX_STAGES = 12
 
+/** 用户跳过阶段时写进 `reason` 的固定值；服务端写入，界面按它显示本地化文案。 */
+export const SKIPPED_BY_USER = "skipped by the user"
+
 /** 停在 `planning` 超过这么久，说明规划器没了下文（实例重载或被回收），按规划失败处理。 */
 export const PLANNING_STALE_MS = 10 * 60_000
 

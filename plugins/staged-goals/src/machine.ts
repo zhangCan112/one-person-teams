@@ -9,6 +9,7 @@ import {
   ENDED_TTL_MS,
   MAX_STAGES,
   PLANNING_STALE_MS,
+  SKIPPED_BY_USER,
   currentStage,
   nextPending,
   readObjective,
@@ -80,7 +81,7 @@ export function skip(queue: Queue, now: number): SkipResult {
       stages: replace(queue.stages, stage, {
         ...stage,
         status: "skipped",
-        reason: "skipped by the user",
+        reason: SKIPPED_BY_USER,
         endedAt: now,
         live: undefined,
       }),

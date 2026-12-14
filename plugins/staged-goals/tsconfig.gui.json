@@ -15,6 +15,7 @@
     "src/pill.tsx",
     "src/panel.tsx",
     "src/view.ts",
+    "src/view.test.ts",
     "src/types.ts",
     "src/codec.ts",
     "src/draft.ts",

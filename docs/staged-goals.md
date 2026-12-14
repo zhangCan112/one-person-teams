@@ -37,7 +37,7 @@
 主会话记录里只有：阶段 1 的目标消息 → 阶段 2 的目标消息 → …
 ```
 
-- **服务端一半**（`plugins/staged-goals/index.ts`、`src/machine.ts`、`src/planner.ts`、`src/official.ts`）：`/stages` 命令；规划（失败自动重试一次）；存储；把阶段依次交给官方 `/goal`；订阅官方目标的变化决定队列怎么走；给界面的 RPC。
+- **服务端一半**（`plugins/staged-goals/index.ts`、`src/driver.ts`、`src/machine.ts`、`src/planner.ts`、`src/official.ts`）：`/stages` 命令；规划（失败自动重试一次）；存储；把阶段依次交给官方 `/goal`；订阅官方目标的变化决定队列怎么走；给界面的 RPC。`index.ts` 只做插件 SDK 适配与注册，队列推进全在 `src/driver.ts`。
 - **界面一半**（`plugins/staged-goals/src/gui.tsx` 等，构建为 `dist/gui-experimental.cjs`）：输入框上方的阶段胶囊「阶段 2/3」，点开是阶段列表，当前阶段展开显示续行轮数和评审意见；侧栏页签「阶段目标」用来录入总目标、看全文、编辑待开始阶段；命令面板「打开阶段目标」。
 - **两半共用**（`src/rpc.ts`、`src/stages.ts`、`src/store.ts`）：RPC 契约，队列和阶段的形状，校验与选择器。
 

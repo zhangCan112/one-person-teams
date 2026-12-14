@@ -19,7 +19,7 @@ export function createDraftEditor() {
   let nextKey = 0
 
   /** 从当前的待开始阶段载入草稿；如果当前为空且未达上限，默认预置一条空项，返回首条的 key 供聚焦。 */
-  const load = (pending: readonly Stage[], keptCount: number): number | undefined => {
+  const load = (pending: readonly Pick<Stage, "id" | "objective">[], keptCount: number): number | undefined => {
     const existing: DraftStage[] = pending.map((stage) => ({
       key: ++nextKey,
       id: stage.id,
