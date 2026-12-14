@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "@tsconfig/bun/tsconfig.json",
+  "compilerOptions": {
+    "types": ["bun"],
+    "noUnusedLocals": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    "index.ts",
+    "src/rpc.ts",
+    "src/stages.ts",
+    "src/stages.test.ts",
+    "src/official.ts",
+    "src/planner.ts",
+    "src/planner.test.ts",
+    "src/machine.ts",
+    "src/machine.test.ts",
+    "src/store.ts",
+    "src/store.test.ts"
+  ]
+}

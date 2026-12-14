@@ -289,6 +289,22 @@
         "typescript": "5",
       },
     },
+    "plugins/staged-goals": {
+      "name": "@opt-harness/plugin-staged-goals",
+      "version": "0.1.0",
+      "dependencies": {
+        "@opencode/plugin": "workspace:*",
+      },
+      "devDependencies": {
+        "@tsconfig/bun": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "@typescript/native": "catalog:",
+        "solid-js": "catalog:",
+        "vite": "catalog:",
+        "vite-plugin-solid": "catalog:",
+      },
+    },
     "plugins/token-meter": {
       "name": "opencode-token-meter",
       "version": "0.1.0",
@@ -821,6 +837,8 @@
     "@opt-harness/plugin-goal-tool": ["@opt-harness/plugin-goal-tool@workspace:plugins/goal-tool"],
 
     "@opt-harness/plugin-harness-modes": ["@opt-harness/plugin-harness-modes@workspace:plugins/harness-modes"],
+
+    "@opt-harness/plugin-staged-goals": ["@opt-harness/plugin-staged-goals@workspace:plugins/staged-goals"],
 
     "@opt-harness/session-ui": ["@opt-harness/session-ui@workspace:apps/session-ui"],
 

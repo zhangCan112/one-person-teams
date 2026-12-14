@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@opt-harness/plugin-staged-goals",
+  "version": "0.1.0",
+  "description": "OpenCode plugin: staged goals. A side channel splits an overall objective into stages, the session takes them one at a time through the official /goal, and a pill and a side tab show the list. Bundled with One Person Teams.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.ts",
+    "./gui-experimental": "./dist/gui-experimental.cjs"
+  },
+  "scripts": {
+    "build": "bun --bun vite build",
+    "test": "bun test --only-failures",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.gui.json"
+  },
+  "dependencies": {
+    "@opencode/plugin": "workspace:*"
+  },
+  "devDependencies": {
+    "@tsconfig/bun": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
+    "solid-js": "catalog:",
+    "vite": "catalog:",
+    "vite-plugin-solid": "catalog:"
+  }
+}

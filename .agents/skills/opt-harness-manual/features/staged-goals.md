@@ -1,0 +1,53 @@
+# 阶段目标（`staged-goals`）
+
+把一个总目标在侧通道里规划成多个阶段，逐阶段交给官方 `/goal` 推进；每个阶段都是独立的目标，各有评审与 50 轮预算，而规划过程与待开始阶段不进入会话记录。由自带的双半自定义插件 `plugins/staged-goals` 实现（服务端 + 界面代码包）。设计与实测见 `docs/staged-goals.md`，决定见 `docs/adr/0008-staged-goals-through-side-channel.md`。
+
+## 入口
+
+- 命令：`/stages <总目标>`（服务端注册，命令文字不进会话记录）；命令面板 `staged-goals.open`（「打开阶段目标」）
+- 阶段胶囊：输入框上方的活动胶囊行，排在官方目标胶囊旁边（`order: 10`），有队列时显示；点开看阶段列表、当前阶段续行轮数、评审意见与快捷操作
+- 侧栏页签：会话侧栏固定页签「阶段目标」（`staged-goals:stages`，`pinned: true`），无队列时录入总目标，有队列时看全文、编辑待开始阶段；移动端提供菜单视图
+- 自动同步：`scripts/bundled-plugins.ts`（`BUNDLED_PLUGINS` 含 `staged-goals`，同步前构建 `./gui-experimental`）
+
+## 代码地图
+
+- `plugins/staged-goals/index.ts` — 服务端入口：会话级串行链、侧通道规划（`session.generate`）、交 `/goal`、订阅官方 `changed`、`/stages` 命令、启动清理、注册 `Stages` RPC
+- `plugins/staged-goals/src/machine.ts` — 服务端纯状态机：跟随官方目标、跳过、停止推进、继续推进、替换待开始阶段、规划成功/失败、超时与过期清理
+- `plugins/staged-goals/src/planner.ts` — 规划提示词与回复解析
+- `plugins/staged-goals/src/store.ts` — `queue/<sessionID>` 读写、分页扫描与结构校验（`readQueue`）
+- `plugins/staged-goals/src/official.ts` — 官方 `opencode.goal` 应答收窄
+- `plugins/staged-goals/src/rpc.ts`、`plugins/staged-goals/src/stages.ts` — 两半共用的 `Stages` / `OfficialGoal` RPC 契约、上限常量与选择器
+- `plugins/staged-goals/src/gui.tsx` — 界面入口：注册样式、胶囊、侧栏页签、命令，以及窗口状态机驱动器
+- `plugins/staged-goals/src/window-machine.ts` — 窗口侧纯状态机：快照、退避重试、RPC 订阅、切会话缓存与动作互斥
+- `plugins/staged-goals/src/pill.tsx`、`plugins/staged-goals/src/panel.tsx` — 胶囊弹出层与侧栏页签（含待开始阶段编辑器）
+- `plugins/staged-goals/src/view.ts`、`plugins/staged-goals/src/codec.ts` — 展示派生与 RPC 应答解码
+
+## 数据
+
+- 插件存储：每个会话至多一条队列，键名 `queue/<sessionID>`，全 location 实例共用；结束超过 30 天（`ENDED_TTL_MS`）自动清理
+- RPC `staged-goals`：方法 `get`、`plan`、`update`、`skip`、`stop`、`resume`、`retry`、`discard`，事件 `changed`（载荷 `{ sessionID, queue: Queue | null }`）；窗口调用均携带 `{ location: { directory }, signal }` 落在会话所属实例
+- 依赖官方接口：服务端用 `ctx.session.generate`、`ctx.session.command({ name: "goal" })`、`ctx.rpc(OfficialGoal)` 的 `get` 与 `changed` 事件、`ctx.storage`、`ctx.command.transform`；窗口用公开 GUI SDK（`ComposerPill`、`Panel`、`Command`、`Style`、`ctx.ui.*`、`ctx.dialogs`、`ctx.toast`）
+- 界面代码包：由 `plugins/staged-goals/vite.config.ts` 用 `@opencode/plugin/gui/vite` 编成单文件 CJS（`./gui-experimental`），托管服务经 `GET /api/plugin/gui` 提供给窗口
+
+## 状态机
+
+- `plugins/staged-goals/src/machine.ts` — 队列生命周期（`planning` / `running` / `stopped` / `failed` / `done`）与阶段推进
+- `plugins/staged-goals/src/window-machine.ts` — 窗口对各会话队列的订阅、快照拉取/重试与动作互斥
+
+## 规则
+
+- 改界面代码前读 `apps/gui-plugins/AGENTS.md` 与 `plugins/harness-modes/references/gui-rules.md`：只引公开 `@opencode/plugin/gui` 和白名单外部模块，不引 `@opt-harness/*` 或 `gui/builtin`；不用 `createEffect` / `crypto.randomUUID()`
+- 跟随官方目标必须走 `ctx.rpc(OfficialGoal).events.on("changed")`（仅送达会话所属目录的 1 个实例），不得改用公开事件流（会送到全部实例）
+- 保留官方目标胶囊，暂停/恢复/清除当前这条目标仍在官方胶囊操作；两枚胶囊并存
+- 改完界面代码后在 `plugins/staged-goals` 跑 `bun run build`，再跑 `bun run plugins:sync` 同步到全局插件目录（`plugins:sync` 也会自动先构建）；停用在全局配置 `plugins` 加 `-staged-goals`
+
+## 官方对应
+
+- 无官方对应；底层单个阶段的评审、续行与 50 轮上限全部委托官方 goal 插件（`packages/core/src/plugin/goal.ts`），与 [goal](goal.md) 共享官方目标能力
+
+## 测试
+
+- `plugins/staged-goals/src/machine.test.ts` — 服务端状态机：目标达成接力、清除/替换停下、跳过、停止/继续、编辑待开始阶段与清理
+- `plugins/staged-goals/src/planner.test.ts` — 规划回复解析（含围栏、杂文、空值、超长和上限截断/拒绝）
+- `plugins/staged-goals/src/store.test.ts`、`plugins/staged-goals/src/stages.test.ts` — 存储读写校验、分页与选择器
+- `plugins/staged-goals/src/window-machine.test.ts` — 窗口状态机（快照、事件抢先、退避重试、切会话缓存、动作互斥、清理）与 RPC 解码器

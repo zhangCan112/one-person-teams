@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "@tsconfig/bun/tsconfig.json",
+  "compilerOptions": {
+    "types": ["bun", "node"],
+    "noUnusedLocals": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "jsx": "preserve",
+    "jsxImportSource": "solid-js"
+  },
+  "include": [
+    "vite.config.ts",
+    "src/vite-env.d.ts",
+    "src/gui.tsx",
+    "src/pill.tsx",
+    "src/panel.tsx",
+    "src/view.ts",
+    "src/types.ts",
+    "src/codec.ts",
+    "src/window-machine.ts",
+    "src/window-machine.test.ts",
+    "src/i18n",
+    "src/rpc.ts",
+    "src/stages.ts",
+    "src/store.ts"
+  ]
+}

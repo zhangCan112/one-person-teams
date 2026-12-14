@@ -1,0 +1,647 @@
+/* staged-goals 插件界面样式：全部使用宿主 --v2-* 令牌与行高变量，适配明暗配色与用户字体设置。 */
+
+/* ───────── 胶囊弹出层（宿主外框宽 320px，带 4px inset） ───────── */
+
+[data-component="staged-goals-popover"] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 8px 8px;
+  font-family: var(--font-family-sans);
+}
+
+[data-component="staged-goals-popover"] [data-slot="header"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-component="staged-goals-popover"] [data-slot="header-meta"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+[data-component="staged-goals-popover"] [data-slot="status"] {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: var(--line-height-compact);
+  letter-spacing: 0.02px;
+  color: var(--v2-text-text-accent);
+}
+
+[data-component="staged-goals-popover"] [data-slot="status"][data-status="stopped"] {
+  color: var(--v2-state-fg-warning);
+}
+
+[data-component="staged-goals-popover"] [data-slot="status"][data-status="failed"] {
+  color: var(--v2-state-fg-danger);
+}
+
+[data-component="staged-goals-popover"] [data-slot="status"][data-status="done"] {
+  color: var(--v2-state-fg-success);
+}
+
+[data-component="staged-goals-popover"] [data-slot="progress"] {
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-component="staged-goals-popover"] [data-slot="overall"] {
+  margin: 0;
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+[data-component="staged-goals-popover"] [data-slot="divider"] {
+  flex: none;
+  margin-inline: -12px;
+  border-top: 0.5px solid var(--v2-border-border-base);
+}
+
+[data-component="staged-goals-popover"] [data-slot="planning"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 13px;
+  line-height: var(--line-height-base);
+  color: var(--v2-text-text-muted);
+}
+
+[data-component="staged-goals-popover"] [data-slot="list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 232px;
+  overflow-y: auto;
+  margin-inline: -4px;
+  padding-inline: 4px;
+}
+
+[data-component="staged-goals-popover"] [data-slot="row"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 6px;
+}
+
+[data-component="staged-goals-popover"] [data-slot="row"][data-stage-status="active"] {
+  background: var(--v2-background-bg-layer-02);
+}
+
+[data-component="staged-goals-popover"] [data-slot="row-icon"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--v2-icon-icon-faint);
+}
+
+[data-component="staged-goals-popover"] [data-slot="row"][data-stage-status="active"] [data-slot="row-icon"] {
+  color: var(--v2-icon-icon-accent);
+}
+
+[data-component="staged-goals-popover"] [data-slot="row"][data-stage-status="active"][data-paused="true"] [data-slot="row-icon"] {
+  color: var(--v2-state-fg-warning);
+}
+
+[data-component="staged-goals-popover"] [data-slot="row"][data-stage-status="complete"] [data-slot="row-icon"] {
+  color: var(--v2-state-fg-success);
+}
+
+[data-component="staged-goals-popover"] [data-slot="row-body"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+[data-component="staged-goals-popover"] [data-slot="row-text"] {
+  margin: 0;
+  font-size: 13px;
+  line-height: var(--line-height-base);
+  letter-spacing: -0.04px;
+  color: var(--v2-text-text-muted);
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+[data-component="staged-goals-popover"] [data-slot="row"][data-stage-status="active"] [data-slot="row-text"] {
+  color: var(--v2-text-text-base);
+  display: block;
+  -webkit-line-clamp: unset;
+  white-space: pre-wrap;
+  max-height: 112px;
+  overflow-y: auto;
+}
+
+[data-component="staged-goals-popover"] [data-slot="row"][data-stage-status="complete"] [data-slot="row-text"],
+[data-component="staged-goals-popover"] [data-slot="row"][data-stage-status="skipped"] [data-slot="row-text"] {
+  color: var(--v2-text-text-faint);
+}
+
+[data-component="staged-goals-popover"] [data-slot="row"][data-stage-status="skipped"] [data-slot="row-text"] {
+  text-decoration: line-through;
+}
+
+[data-component="staged-goals-popover"] [data-slot="live-meta"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-component="staged-goals-popover"] [data-slot="live-paused"] {
+  color: var(--v2-state-fg-warning);
+}
+
+[data-component="staged-goals-popover"] [data-slot="live-reason"] {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+[data-component="staged-goals-popover"] [data-slot="actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+/* ───────── 共用异常提示卡 ───────── */
+
+[data-component="staged-goals-alert"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 0.5px solid var(--v2-state-border-warning);
+  background: var(--v2-state-bg-warning);
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-state-fg-warning);
+}
+
+[data-component="staged-goals-alert"][data-tone="danger"] {
+  border-color: var(--v2-state-border-danger);
+  background: var(--v2-state-bg-danger);
+  color: var(--v2-state-fg-danger);
+}
+
+[data-component="staged-goals-alert"] [data-slot="detail"] {
+  margin: 0;
+  color: var(--v2-text-text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ───────── 侧栏页签触发器角标 ───────── */
+
+[data-component="staged-goals-tab-label"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+[data-component="staged-goals-tab-label"] [data-slot="badge"] {
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+/* ───────── 侧栏「阶段目标」面板 ───────── */
+
+[data-component="staged-goals-panel"] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--v2-background-bg-base);
+  color: var(--v2-text-text-base);
+  font-family: var(--font-family-sans);
+}
+
+[data-component="staged-goals-panel"] [data-slot="scroll"] {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="inner"] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 680px;
+  margin-inline: auto;
+}
+
+[data-component="staged-goals-panel"] [data-slot="center"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 180px;
+  text-align: center;
+  color: var(--v2-text-text-muted);
+}
+
+[data-component="staged-goals-panel"] [data-slot="center-title"] {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: var(--line-height-base);
+  color: var(--v2-text-text-base);
+}
+
+[data-component="staged-goals-panel"] [data-slot="center-body"] {
+  margin: 0;
+  max-width: 340px;
+  font-size: 13px;
+  line-height: var(--line-height-base);
+  color: var(--v2-text-text-muted);
+}
+
+/* 空态创建表单 */
+
+[data-component="staged-goals-panel"] [data-slot="intro"] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="heading"] {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: var(--line-height-base);
+  color: var(--v2-text-text-base);
+}
+
+[data-component="staged-goals-panel"] [data-slot="body"] {
+  margin: 0;
+  font-size: 13px;
+  line-height: var(--line-height-base);
+  color: var(--v2-text-text-muted);
+}
+
+[data-component="staged-goals-panel"] [data-slot="form"] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="field-label"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-muted);
+}
+
+[data-component="staged-goals-panel"] [data-slot="counter"] {
+  font-weight: 400;
+  color: var(--v2-text-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-component="staged-goals-panel"] [data-slot="counter"][data-invalid="true"] {
+  color: var(--v2-state-fg-danger);
+}
+
+[data-component="staged-goals-panel"] [data-slot="textarea"] {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 112px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--v2-border-border-base);
+  background: var(--v2-background-bg-layer-01);
+  color: var(--v2-text-text-base);
+  font-family: var(--font-family-sans);
+  font-size: 13px;
+  line-height: var(--line-height-base);
+  letter-spacing: -0.04px;
+  resize: vertical;
+  outline: none;
+}
+
+[data-component="staged-goals-panel"] [data-slot="textarea"]::placeholder {
+  color: var(--v2-text-text-faint);
+}
+
+[data-component="staged-goals-panel"] [data-slot="textarea"]:focus-visible {
+  border-color: var(--v2-border-border-focus);
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: -1px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="textarea"][data-invalid="true"] {
+  border-color: var(--v2-state-border-danger);
+}
+
+[data-component="staged-goals-panel"] [data-slot="textarea"][data-compact="true"] {
+  min-height: 68px;
+  padding: 8px 10px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="form-footer"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="hint"] {
+  margin: 0;
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+}
+
+/* 队列详情头部与分区 */
+
+[data-component="staged-goals-panel"] [data-slot="summary"] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 0.5px solid var(--v2-border-border-base);
+}
+
+[data-component="staged-goals-panel"] [data-slot="summary-top"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="status-pill"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-accent);
+}
+
+[data-component="staged-goals-panel"] [data-slot="status-pill"][data-status="stopped"] {
+  color: var(--v2-state-fg-warning);
+}
+
+[data-component="staged-goals-panel"] [data-slot="status-pill"][data-status="failed"] {
+  color: var(--v2-state-fg-danger);
+}
+
+[data-component="staged-goals-panel"] [data-slot="status-pill"][data-status="done"] {
+  color: var(--v2-state-fg-success);
+}
+
+[data-component="staged-goals-panel"] [data-slot="summary-progress"] {
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-component="staged-goals-panel"] [data-slot="summary-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="section"] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="section-head"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="section-title"] {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-muted);
+}
+
+[data-component="staged-goals-panel"] [data-slot="overall-box"] {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 0.5px solid var(--v2-border-border-muted);
+  background: var(--v2-background-bg-layer-01);
+  font-size: 13px;
+  line-height: var(--line-height-base);
+  color: var(--v2-text-text-base);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+[data-component="staged-goals-panel"] [data-slot="planning-card"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 0.5px solid var(--v2-border-border-base);
+  background: var(--v2-background-bg-layer-01);
+  font-size: 13px;
+  line-height: var(--line-height-base);
+  color: var(--v2-text-text-muted);
+}
+
+/* 阶段卡片 */
+
+[data-component="staged-goals-panel"] [data-slot="stage-list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-card"] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 0.5px solid var(--v2-border-border-muted);
+  background: var(--v2-background-bg-layer-01);
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-card"][data-stage-status="active"] {
+  border-color: var(--v2-border-border-strong);
+  background: var(--v2-background-bg-layer-02);
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-card"][data-stage-status="complete"],
+[data-component="staged-goals-panel"] [data-slot="stage-card"][data-stage-status="skipped"] {
+  background: var(--v2-background-bg-base);
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-head"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-badge"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-muted);
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-card"][data-stage-status="active"] [data-slot="stage-badge"] {
+  color: var(--v2-text-text-accent);
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-card"][data-stage-status="active"][data-paused="true"] [data-slot="stage-badge"] {
+  color: var(--v2-state-fg-warning);
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-card"][data-stage-status="complete"] [data-slot="stage-badge"] {
+  color: var(--v2-state-fg-success);
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-card"][data-stage-status="skipped"] [data-slot="stage-badge"] {
+  color: var(--v2-text-text-faint);
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-rounds"] {
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-objective"] {
+  margin: 0;
+  font-size: 13px;
+  line-height: var(--line-height-base);
+  letter-spacing: -0.04px;
+  color: var(--v2-text-text-base);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-card"][data-stage-status="complete"] [data-slot="stage-objective"],
+[data-component="staged-goals-panel"] [data-slot="stage-card"][data-stage-status="skipped"] [data-slot="stage-objective"] {
+  color: var(--v2-text-text-muted);
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-card"][data-stage-status="skipped"] [data-slot="stage-objective"] {
+  text-decoration: line-through;
+}
+
+[data-component="staged-goals-panel"] [data-slot="stage-reason"] {
+  margin: 0;
+  padding-top: 4px;
+  border-top: 0.5px solid var(--v2-border-border-muted);
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 待开始阶段编辑器 */
+
+[data-component="staged-goals-panel"] [data-slot="editor"] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="editor-row"] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 0.5px solid var(--v2-border-border-base);
+  background: var(--v2-background-bg-layer-01);
+}
+
+[data-component="staged-goals-panel"] [data-slot="editor-row-head"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="editor-row-tools"] {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="editor-error"] {
+  margin: 0;
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-state-fg-danger);
+}
+
+[data-component="staged-goals-panel"] [data-slot="editor-footer"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+[data-component="staged-goals-panel"] [data-slot="editor-footer-right"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
