@@ -2,10 +2,17 @@
 //   server 端（plugins/proactive-compaction/index.ts）拿它注册处理器（ctx.rpc.register）；
 //   自有 Web UI 设置页（apps/app/src/settings/proactive-compaction/）拿它读写托管服务里的配置。
 import { Rpc } from "@opencode/plugin/rpc"
-import { REMINDER_PRESETS, SUMMARY_PRESETS } from "./presets"
 
-const NUDGE_PRESET_ENUM = [...REMINDER_PRESETS.map((p) => p.id), "custom"]
-const SUMMARY_PRESET_ENUM = [...SUMMARY_PRESETS.map((p) => p.id), "custom"]
+const CUSTOM_PRESET_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    name: { type: "string" },
+    prompt: { type: "string" },
+  },
+  required: ["id", "name", "prompt"],
+  additionalProperties: false,
+} as const
 
 const CONFIG_SCHEMA = {
   type: "object",
@@ -16,10 +23,12 @@ const CONFIG_SCHEMA = {
     thresholdTokens: { type: "number" },
     cooldownSteps: { type: "number" },
     keepRecentMessages: { type: "number" },
-    reminderPreset: { type: "string", enum: NUDGE_PRESET_ENUM },
+    reminderPreset: { type: "string" },
     reminderPrompt: { type: "string" },
-    summaryPreset: { type: "string", enum: SUMMARY_PRESET_ENUM },
+    customReminderPresets: { type: "array", items: CUSTOM_PRESET_SCHEMA },
+    summaryPreset: { type: "string" },
     summaryPrompt: { type: "string" },
+    customSummaryPresets: { type: "array", items: CUSTOM_PRESET_SCHEMA },
   },
   required: [
     "enabled",
@@ -30,8 +39,10 @@ const CONFIG_SCHEMA = {
     "keepRecentMessages",
     "reminderPreset",
     "reminderPrompt",
+    "customReminderPresets",
     "summaryPreset",
     "summaryPrompt",
+    "customSummaryPresets",
   ],
   additionalProperties: false,
 } as const

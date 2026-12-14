@@ -170,8 +170,41 @@
 
 .settings-proactive-compaction-actions {
   display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-proactive-compaction-name-bar {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.settings-proactive-compaction-name-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 30px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--v2-background-bg-base);
+  box-shadow: inset 0 0 0 0.5px var(--v2-border-border-base);
+  color: var(--v2-text-text-base);
+  font-size: 13px;
+  line-height: var(--line-height-compact);
+  outline: none;
+  transition: box-shadow 120ms ease;
+}
+
+.settings-proactive-compaction-name-input:focus {
+  box-shadow: inset 0 0 0 1.5px var(--v2-border-border-focus);
+}
+
+.settings-proactive-compaction-name-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .settings-proactive-compaction-section[data-disabled="true"] {

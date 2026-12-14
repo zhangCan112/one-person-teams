@@ -39,7 +39,7 @@ One Person Teams 以自带服务端自定义插件 `plugins/proactive-compaction
 | 水位线模式与默认值 | 百分比模式，默认 `65%`（范围 `20%–85%`）；切换为固定词元数时默认 `100,000`（范围 `10,000–1,000,000`） | 低于官方默认 85% 自动压缩线并留足空间；固定词元默认 100k 参考 HumanLayer 1M 窗口实践 | 设置页直接修改；边界常量在 `plugins/proactive-compaction/config.ts` 的 `LIMITS` |
 | 提醒冷却频率 | 首次跨线立即提醒，之后至少间隔 `5` 步（范围 `1–50` 步），压缩后重置并留 1 步宽限期 | GSD（5 次防抖）、DCP（`nudgeFrequency: 5`）与 `claude-code#9239` 刷屏教训 | 设置页直接修改；默认值在 `plugins/proactive-compaction/config.ts` |
 | 主动压缩保留末尾消息条数 | `4` 条（范围 `0–30`；`0` 表示全量摘要不留尾巴） | 兼顾最近两轮上下文衔接与压缩收益 | 设置页直接修改；切分逻辑在 `plugins/proactive-compaction/compaction.ts` 的 `selectKeepMessageId` |
-| 两段提示词预设与自定义 | 水位提醒词 4 套行业预设（默认 `balanced`）+ 自由编辑；压缩总结词 5 套行业预设（默认 `five-point`）+ 自由编辑 | 调研沉淀的 Top 级写法，全部按本地约定重写，不粘贴上游或 GPL 文本 | 设置页下拉切换或自由编辑；预设定义在 `plugins/proactive-compaction/presets.ts` |
+| 两段提示词预设与自定义 | 水位提醒词 4 套行业预设（默认 `balanced`）+ 命名自定义预设（最多 30 份）；压缩总结词 6 套预设（默认 `five-point`）+ 命名自定义预设（最多 30 份） | 调研沉淀的 Top 级写法与 `handoff` skill 文本适配，按本地约定重写，不粘贴上游或 GPL 文本；自定义预设独立持久化在 `customReminderPresets` / `customSummaryPresets`，切换内置预设时不丢失 | 设置页下拉切换、另存为、重命名、原地更新或删除；内置预设定义在 `plugins/proactive-compaction/presets.ts` |
 | 模型主动压缩入口 | 注册工具 `compact_context({ reason?, focus? })`；开关关闭或子会话时在 `context` 钩子里删除该工具 | 关闭时零词元开销、零行为变化；子会话避免干扰父会话编排（同 `goal-tool`） | 工具描述与参数在 `plugins/proactive-compaction/compaction.ts` |
 | 自定义摘要生成超时 | `120s`；失败或超时则不设 `event.result`，回落给官方默认压缩 | 避免挂死会话 | 常量 `SUMMARY_TIMEOUT_MS` 在 `plugins/proactive-compaction/index.ts` |
 

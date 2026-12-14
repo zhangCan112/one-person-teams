@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { DEFAULT_CONFIG, normalizeConfig } from "opencode-proactive-compaction/config"
+import { addCustomPreset, DEFAULT_CONFIG, normalizeConfig, updateCustomPreset } from "opencode-proactive-compaction/config"
 import {
   createProactiveCompactionPageState,
   initialLoadEffect,
@@ -95,5 +95,25 @@ describe("proactive-compaction settings machine", () => {
     expect(switched.state.status).toBe("loading")
     expect(switched.state.serverKey).toBe("srv-b")
     expect(switched.effects[0]?.type).toBe("load")
+  })
+
+  test("renaming a custom preset emits a save effect even when active prompt text is unchanged", () => {
+    const withCustom = addCustomPreset(normalizeConfig({ enabled: true }, DEFAULT_CONFIG), "summary", {
+      name: "Draft One",
+      prompt: "Custom summary instructions",
+    })
+    const presetId = withCustom.customSummaryPresets[0]!.id
+    const ready = transitionProactiveCompactionPage(createProactiveCompactionPageState("srv-a"), {
+      type: "load.succeeded",
+      attempt: 1,
+      config: withCustom,
+    }).state
+
+    const renamed = updateCustomPreset(withCustom, "summary", presetId, { name: "Release Notes" })
+    const saved = transitionProactiveCompactionPage(ready, { type: "save.requested", next: renamed })
+    expect(selectSaving(saved.state)).toBe(true)
+    expect(saved.effects).toHaveLength(1)
+    expect(saved.effects[0]?.type).toBe("save")
+    expect(selectDisplayedConfig(saved.state)?.customSummaryPresets[0]?.name).toBe("Release Notes")
   })
 })

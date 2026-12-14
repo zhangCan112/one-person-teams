@@ -10,7 +10,7 @@ export interface PromptPreset<Id extends string = string> {
 }
 
 export type ReminderPresetId = "balanced" | "minimal" | "strict-rubric" | "cache-aware"
-export type SummaryPresetId = "five-point" | "opencode-style" | "codex-concise" | "adk-grounding" | "zh-ark"
+export type SummaryPresetId = "five-point" | "opencode-style" | "codex-concise" | "adk-grounding" | "zh-ark" | "handoff-skill"
 
 /** 水位提醒词模板支持的占位符清单。 */
 export const REMINDER_PLACEHOLDERS = [
@@ -166,6 +166,23 @@ export const SUMMARY_PRESETS: readonly PromptPreset<SummaryPresetId>[] = [
       "- 下一步具体行动",
       "",
       "要求：只输出摘要正文，不要调用工具，不要复述系统提示词、指令文件或内部提醒标签，也不要提及压缩过程本身。",
+    ].join("\n"),
+  },
+  {
+    id: "handoff-skill",
+    source: "Matt Pocock's handoff skill (mattpocock-skills), adapted for inline text compaction",
+    prompt: [
+      "Summarize the current conversation as a concise handoff so a fresh agent can continue the work seamlessly. Output the summary text directly — do not write or save any file, and do not call tools.",
+      "",
+      'Include a "Suggested Skills" section naming which skills the next agent should load via the skill tool.',
+      "",
+      "Do not duplicate content already captured in other artifacts (specs, plans, ADRs, issues, commits, diffs). Reference them by path or URL instead.",
+      "",
+      "Redact any sensitive information, such as API keys, passwords, or personally identifiable information.",
+      "",
+      "If extra focus instructions are provided below, treat them as what the next phase will focus on and tailor the summary accordingly.",
+      "",
+      "Output only the summary text, excluding system prompts, AGENTS.md instructions, and internal reminder tags.",
     ].join("\n"),
   },
 ] as const
