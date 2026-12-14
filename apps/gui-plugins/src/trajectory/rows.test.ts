@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test"
 import type { SessionMessageInfo } from "@opencode/client/promise"
-import { buildRows, buildSubcalls, preview, stepKind, stepTitle, subcallTargets, type Row } from "./rows"
+import {
+  buildRows,
+  buildSubcalls,
+  compactionKindKey,
+  compactionTrigger,
+  preview,
+  stepKind,
+  stepTitle,
+  subcallTargets,
+  type Row,
+} from "./rows"
 
 type Message = Record<string, unknown>
 
@@ -319,5 +329,68 @@ describe("buildRows", () => {
       ],
     )
     expect(rows[0]).toMatchObject({ kind: "turn", skills: [{ name: "tdd", chars: 50 }], files: 2 })
+  })
+})
+
+describe("compactionTrigger", () => {
+  const compaction = (id: string, extra: Message = {}, created = 2_000) =>
+    message({ id, type: "compaction", status: "completed", summary: "sum", time: { created }, ...extra })
+
+  const proactiveStep = (id: string, state: Message = { status: "completed", input: {}, content: [], metadata: { outcome: "queued" } }) =>
+    assistant(id, 1_500, { content: [tool("t_compact", "compact_context", state, 1_600)] })
+
+  test("metadata.source 为 proactive-compaction 时精确判为主动压缩，reason=auto 判为自动压缩，其余 manual 判为手动压缩", () => {
+    const rows = buildRows([
+      compaction("c1", { reason: "manual", metadata: { source: "proactive-compaction", keepID: null } }, 1_000),
+      compaction("c2", { reason: "auto", metadata: { keepID: "msg_0" } }, 2_000),
+      compaction("c3", { reason: "manual" }, 3_000),
+      compaction("c4", {}, 4_000),
+    ])
+    expect(rows.map((row) => (row.kind === "event" ? row.compaction : null))).toEqual([
+      "proactive",
+      "auto",
+      "manual",
+      undefined,
+    ])
+  })
+
+  test("manual 压缩缺少 metadata 时，紧邻前一个助手步骤发起了 compact_context 仍归为主动压缩（允许中间夹系统消息）", () => {
+    const rows = buildRows([
+      user("u1", "build", 1_000),
+      proactiveStep("a1"),
+      message({ id: "sys1", type: "system", text: "notice", time: { created: 1_800 } }),
+      compaction("c1", { reason: "manual" }, 2_000),
+    ])
+    const event = rows.find((row) => row.id === "event/c1")
+    expect(event).toMatchObject({ kind: "event", label: "compaction", compaction: "proactive" })
+  })
+
+  test("compact_context 被拒绝或出错、或中间隔了用户消息/空闲/另一步/上一次压缩时，不误判为主动压缩", () => {
+    const refused = [proactiveStep("a1", { status: "completed", input: {}, content: [], metadata: { outcome: "disabled" } }), compaction("c1", { reason: "manual" })]
+    expect(compactionTrigger(refused, 1)).toBe("manual")
+
+    const errored = [proactiveStep("a1", { status: "error", input: {}, error: { message: "boom" } }), compaction("c1", { reason: "manual" })]
+    expect(compactionTrigger(errored, 1)).toBe("manual")
+
+    const afterIdle = [proactiveStep("a1"), message({ id: "i1", type: "idle", outcome: "succeeded", time: { created: 1_900 } }), compaction("c1", { reason: "manual" })]
+    expect(compactionTrigger(afterIdle, 2)).toBe("manual")
+
+    const afterUser = [proactiveStep("a1"), user("u2", "compact now", 1_900), compaction("c1", { reason: "manual" })]
+    expect(compactionTrigger(afterUser, 2)).toBe("manual")
+
+    const afterOtherStep = [proactiveStep("a1"), assistant("a2", 1_800, { content: [tool("t2", "read", { status: "completed", input: {}, content: [] }, 1_850)] }), compaction("c1", { reason: "manual" })]
+    expect(compactionTrigger(afterOtherStep, 2)).toBe("manual")
+
+    // 主动压缩紧跟着用户手动再压一次：第二次不能继承第一次前面的 compact_context。
+    const secondManual = [proactiveStep("a1"), compaction("c1", { reason: "manual" }, 2_000), compaction("c2", { reason: "manual" }, 3_000)]
+    expect(compactionTrigger(secondManual, 1)).toBe("proactive")
+    expect(compactionTrigger(secondManual, 2)).toBe("manual")
+  })
+
+  test("compactionKindKey 把三种触发方式与缺省态分别映射到对应标签键", () => {
+    expect(compactionKindKey("proactive")).toBe("kind.compacted.proactive")
+    expect(compactionKindKey("auto")).toBe("kind.compacted.auto")
+    expect(compactionKindKey("manual")).toBe("kind.compacted.manual")
+    expect(compactionKindKey(undefined)).toBe("kind.compacted")
   })
 })

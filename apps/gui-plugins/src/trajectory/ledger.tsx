@@ -3,7 +3,7 @@ import { Icon } from "@opt-harness/ui/icon"
 import { usePlugin, type IconName } from "@opencode/plugin/gui"
 import type definition from "./index"
 import type { RowSection } from "./machine"
-import { stepKind, stepTitle, type Row } from "./rows"
+import { compactionKindKey, stepKind, stepTitle, type Row } from "./rows"
 
 /** 每种上下文行的文案键。 */
 const CONTEXT_KEY = {
@@ -51,7 +51,7 @@ function kindTagOf(row: Row): { key: string; kind: string; icon: IconName } | un
       return { key: "kind.system", kind: "trj-kind-neutral", icon: "settings-gear" }
     case "event":
       return row.label === "compaction"
-        ? { key: "kind.compacted", kind: "trj-kind-neutral", icon: "archive" }
+        ? { key: compactionKindKey(row.compaction), kind: "trj-kind-neutral", icon: "archive" }
         : { key: "kind.event", kind: "trj-kind-neutral", icon: "clock" }
     case "summary":
       return undefined

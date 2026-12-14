@@ -109,14 +109,14 @@
   align-items: center;
   justify-content: flex-end;
   box-sizing: border-box;
-  width: 84px;
+  width: 94px;
   height: 100%;
   padding: 0 4px 0 36px;
   overflow: visible;
 }
 
 .trj-event:where(:lang(en)) {
-  width: 122px;
+  width: 144px;
 }
 
 /* --- 请求圆点 --- */

@@ -9,7 +9,7 @@ import { File } from "@opt-harness/session-ui/file"
 import { usePlugin, type ModelPriceRef, type MountedSession } from "@opencode/plugin/gui"
 import type definition from "./index"
 import { createTrajectoryFormatter } from "./format"
-import { stepKind, type Row } from "./rows"
+import { compactionKindKey, stepKind, type CompactionTrigger, type Row } from "./rows"
 import { toolDefinition, type PromptInfo } from "./prompt"
 import { MIN_GENERATION_MS, stepUsage, summarizeUsage, usageRows, type PriceLookup, type StepUsage } from "./usage"
 import type { RowSection } from "./machine"
@@ -117,7 +117,7 @@ function kindOf(row: Row): { labelKey: string; color: string; background: string
       return { labelKey: "kind.system", ...KIND_NEUTRAL }
     case "event":
       return row.label === "compaction"
-        ? { labelKey: "kind.compacted", ...KIND_NEUTRAL }
+        ? { labelKey: compactionKindKey(row.compaction), ...KIND_NEUTRAL }
         : { labelKey: "kind.event", ...KIND_NEUTRAL }
     default:
       return { labelKey: "kind.event", ...KIND_NEUTRAL }
@@ -278,6 +278,9 @@ function contextRowOf(row: Row | undefined): ContextRow | undefined {
 }
 function systemRowOf(row: Row | undefined): SystemRow | undefined {
   return row?.kind === "system" ? row : undefined
+}
+function compactionTriggerOf(row: Row | undefined): CompactionTrigger | undefined {
+  return row?.kind === "event" && row.label === "compaction" ? row.compaction : undefined
 }
 function assistantOf(message: SessionMessageInfo | undefined): SessionMessageAssistant | undefined {
   return message?.type === "assistant" ? message : undefined
@@ -1033,6 +1036,11 @@ function RowSummary(props: {
           value={ctx.t(`status.${statusOf(props.message)}`)}
           danger={statusOf(props.message) === "failed"}
         />
+        <Show when={compactionTriggerOf(props.row)} keyed>
+          {(trigger) => (
+            <DetailRow label={ctx.t("details.compactionTrigger")} value={ctx.t(`compaction.trigger.${trigger}`)} />
+          )}
+        </Show>
         <Show when={stepRowOf(props.row)}>
           <TokenRows message={props.message} />
         </Show>

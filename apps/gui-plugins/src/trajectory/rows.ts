@@ -1,6 +1,62 @@
 import type { SessionMessageInfo } from "@opencode/client/promise"
 import { resolveCost, type ModelPrice, type ModelPriceRef } from "@opencode/plugin/gui"
 
+/** 压缩事件的触发方式：主动压缩、官方自动压缩、手动 `/compact`。 */
+export type CompactionTrigger = "proactive" | "auto" | "manual"
+
+/** 压缩行种类标签对应的文案键；账本与检查器头共用。 */
+export function compactionKindKey(
+  trigger: CompactionTrigger | undefined,
+): "kind.compacted" | "kind.compacted.proactive" | "kind.compacted.auto" | "kind.compacted.manual" {
+  if (trigger === "proactive") return "kind.compacted.proactive"
+  if (trigger === "auto") return "kind.compacted.auto"
+  if (trigger === "manual") return "kind.compacted.manual"
+  return "kind.compacted"
+}
+
+const COMPACT_TOOL_NAME = "compact_context"
+const PROACTIVE_COMPACTION_SOURCE = "proactive-compaction"
+const COMPACT_TOOL_REFUSED = new Set(["disabled", "subagent", "unavailable", "failed"])
+
+/**
+ * 向前检查紧邻的上一个助手步骤是否发起了 `compact_context` 主动压缩。
+ * 遇到用户消息、空闲或更早的压缩就停：那说明这次压缩发生在之后的独立时机（例如手动 `/compact`），
+ * 不能归到早先的 `compact_context` 调用上。
+ */
+function precededByProactiveTool(messages: readonly SessionMessageInfo[], index: number): boolean {
+  for (let i = index - 1; i >= 0; i--) {
+    const prev = messages[i]!
+    if (prev.type === "user" || prev.type === "idle" || prev.type === "compaction") return false
+    if (prev.type !== "assistant") continue
+    return prev.content.some((part) => {
+      if (part.type !== "tool" || part.name !== COMPACT_TOOL_NAME) return false
+      if (part.state.status !== "completed") return false
+      const outcome = textOf(recordOf(part.state.metadata)?.outcome)
+      return !COMPACT_TOOL_REFUSED.has(outcome)
+    })
+  }
+  return false
+}
+
+/**
+ * 判定一条压缩消息的触发方式（全部取自官方消息字段）：
+ * 1. `metadata.source === "proactive-compaction"` → 主动压缩（精确标记）；
+ * 2. `reason === "auto"` → 官方自动压缩（硬阈值兜底）；
+ * 3. `reason === "manual"` 且紧邻前一个助手步骤发起了 `compact_context` → 主动压缩（兼容运行中或旧记录未落 metadata）；
+ * 4. 其余 `reason === "manual"` → 手动压缩（`/compact` 等）。
+ */
+export function compactionTrigger(
+  messages: readonly SessionMessageInfo[],
+  index: number,
+): CompactionTrigger | undefined {
+  const message = messages[index]
+  if (!message || message.type !== "compaction") return undefined
+  if (textOf(recordOf(message.metadata)?.source) === PROACTIVE_COMPACTION_SOURCE) return "proactive"
+  if (message.reason === "auto") return "auto"
+  if (message.reason === "manual") return precededByProactiveTool(messages, index) ? "proactive" : "manual"
+  return undefined
+}
+
 /**
  * 轨迹表的一行。表是平的，轮次靠 `turn` 行分组；`step` 和 `tool` 行各自带它要显示的数，
  * 界面不再回头读消息。每行的 `id` 在一个会话里唯一。
@@ -124,6 +180,8 @@ export type Row =
       readonly label: Exclude<SessionMessageInfo["type"], "user" | "assistant">
       readonly created: number
       readonly text: string
+      /** 压缩事件的触发方式；非压缩事件或旧记录缺字段时为 undefined。 */
+      readonly compaction?: CompactionTrigger | undefined
     }
   | {
       /** 摘要行：一轮或一步的调用折起来后留在原地的占位。 */
@@ -269,7 +327,8 @@ export function buildRows(
   let turn = 0
   let stepInTurn = 0
 
-  for (const message of messages) {
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index]!
     const created = message.time.created
 
     if (message.type === "user") {
@@ -366,6 +425,7 @@ export function buildRows(
       continue
     }
 
+    const compaction = message.type === "compaction" ? compactionTrigger(messages, index) : undefined
     rows.push({
       kind: "event",
       id: `event/${message.id}`,
@@ -373,6 +433,7 @@ export function buildRows(
       label: message.type,
       created,
       text: preview(eventText(message)),
+      ...(compaction !== undefined ? { compaction } : {}),
     })
   }
 
