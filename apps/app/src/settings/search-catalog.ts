@@ -361,6 +361,12 @@ export const serverSettings: Entry<SettingsServerTab | "servers">[] = [
     label: "settings.pricing.title",
     keywords: "price pricing cost usd rate token reference",
   },
+  {
+    tab: "proactive-compaction",
+    label: "settings.proactiveCompaction.title",
+    description: "settings.proactiveCompaction.description",
+    keywords: "proactive compaction proactive compaction threshold water level summary prompt keep recent",
+  },
   { tab: "extensions", label: "settings.tab.extensions" },
   {
     tab: "extensions",

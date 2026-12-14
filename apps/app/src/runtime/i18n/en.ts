@@ -1757,6 +1757,60 @@ export const dict = {
   "settings.pricing.empty.custom": "All connected models already have official pricing.",
   "settings.pricing.placeholder": "—",
 
+  "settings.proactiveCompaction.title": "Proactive compaction",
+  "settings.proactiveCompaction.description":
+    "Remind the model when a session reaches a water-level threshold so it can trigger in-place proactive compaction at a clean task boundary. Official /compact and automatic compaction stay untouched.",
+  "settings.proactiveCompaction.loading": "Loading proactive compaction settings…",
+  "settings.proactiveCompaction.unavailable.title": "Proactive compaction is not loaded on this server",
+  "settings.proactiveCompaction.unavailable.description":
+    "Sync bundled plugins with `bun run plugins:sync` (or check that `-proactive-compaction` is not disabled in opencode.json), then retry.",
+  "settings.proactiveCompaction.unavailable.retry": "Retry",
+  "settings.proactiveCompaction.section.trigger": "Water level & proactive compaction",
+  "settings.proactiveCompaction.section.reminderPrompt": "Water-level reminder prompt",
+  "settings.proactiveCompaction.section.summaryPrompt": "Proactive compaction summary prompt",
+  "settings.proactiveCompaction.enabled.title": "Enable proactive compaction",
+  "settings.proactiveCompaction.enabled.description":
+    "Off by default. When off, no reminders are injected and the proactive compaction tool is hidden from the model.",
+  "settings.proactiveCompaction.thresholdMode.title": "Threshold mode",
+  "settings.proactiveCompaction.thresholdMode.description":
+    "Trigger by a percentage of the model's context window or by a fixed token count (useful on 1M-token windows).",
+  "settings.proactiveCompaction.mode.percent": "Window percentage",
+  "settings.proactiveCompaction.mode.tokens": "Fixed token count",
+  "settings.proactiveCompaction.thresholdPercent.title": "Water-level threshold",
+  "settings.proactiveCompaction.thresholdPercent.description":
+    "Threshold between {{min}}% and {{max}}%. Keep it below official OpenCode's automatic compaction ceiling (default 85%).",
+  "settings.proactiveCompaction.thresholdTokens.title": "Water-level threshold",
+  "settings.proactiveCompaction.thresholdTokens.description":
+    "Threshold between {{min}} and {{max}} tokens.",
+  "settings.proactiveCompaction.cooldown.title": "Reminder cooldown",
+  "settings.proactiveCompaction.cooldown.description":
+    "Minimum agent steps between reminders while above the threshold. Resets after compaction.",
+  "settings.proactiveCompaction.keepRecent.title": "Keep recent messages",
+  "settings.proactiveCompaction.keepRecent.description":
+    "Number of newest messages kept verbatim beside the proactive compaction summary (0 summarizes everything). Applies only to proactive compaction.",
+  "settings.proactiveCompaction.unit.steps": "steps",
+  "settings.proactiveCompaction.unit.messages": "msgs",
+  "settings.proactiveCompaction.reminderPreset.title": "Reminder preset",
+  "settings.proactiveCompaction.reminderPreset.description":
+    "Pick a research-backed reminder template or edit the prompt freely below.",
+  "settings.proactiveCompaction.reminderPreset.balanced": "Balanced advisory (default)",
+  "settings.proactiveCompaction.reminderPreset.minimal": "Minimal factual (ECC style)",
+  "settings.proactiveCompaction.reminderPreset.strict-rubric": "Four-condition rubric (SelfCompact / DCP)",
+  "settings.proactiveCompaction.reminderPreset.cache-aware": "Cache-aware boundary (CTXAgent)",
+  "settings.proactiveCompaction.summaryPreset.title": "Summary preset",
+  "settings.proactiveCompaction.summaryPreset.description":
+    "Summary instructions used only for proactive compaction triggered by the model. Does not affect /compact or official auto-compaction.",
+  "settings.proactiveCompaction.summaryPreset.five-point": "Five-section intersection (default)",
+  "settings.proactiveCompaction.summaryPreset.opencode-style": "Terse coding checkpoint",
+  "settings.proactiveCompaction.summaryPreset.codex-concise": "Concise handoff (Codex style)",
+  "settings.proactiveCompaction.summaryPreset.adk-grounding": "Tool-grounding focused (Google ADK)",
+  "settings.proactiveCompaction.summaryPreset.zh-ark": "Chinese structured checkpoint (Ark style)",
+  "settings.proactiveCompaction.preset.custom": "Custom",
+  "settings.proactiveCompaction.presetSource": "Source: {{source}}",
+  "settings.proactiveCompaction.customHint": "Edited prompt (saved as Custom).",
+  "settings.proactiveCompaction.action.save": "Save",
+  "settings.proactiveCompaction.action.resetDefault": "Reset to default",
+
   "settings.permissions.tool.read.title": "Read",
   "settings.permissions.tool.read.description": "Reading a file (matches the file path)",
   "settings.permissions.tool.edit.title": "Edit",

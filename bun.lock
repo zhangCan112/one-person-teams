@@ -43,6 +43,7 @@
         "@tanstack/solid-virtual": "catalog:",
         "effect": "catalog:",
         "fuzzysort": "catalog:",
+        "opencode-proactive-compaction": "workspace:*",
         "opencode-skill-trail": "workspace:*",
         "opencode-token-meter": "workspace:*",
         "qr-scanner": "1.4.2",
@@ -261,6 +262,19 @@
       "devDependencies": {
         "@tsconfig/bun": "catalog:",
         "@types/bun": "catalog:",
+        "@typescript/native": "catalog:",
+      },
+    },
+    "plugins/proactive-compaction": {
+      "name": "opencode-proactive-compaction",
+      "version": "0.1.0",
+      "dependencies": {
+        "@opencode/plugin": "workspace:*",
+      },
+      "devDependencies": {
+        "@tsconfig/bun": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
         "@typescript/native": "catalog:",
       },
     },
@@ -1785,6 +1799,8 @@
     "oniguruma-to-es": ["oniguruma-to-es@4.3.6", "", { "dependencies": { "oniguruma-parser": "^0.12.2", "regex": "^6.1.0", "regex-recursion": "^6.0.2" } }, "sha512-csuQ9x3Yr0cEIs/Zgx/OEt9iBw9vqIunAPQkx19R/fiMq2oGVTgcMqO/V3Ybqefr1TBvosI6jU539ksaBULJyA=="],
 
     "open": ["open@11.0.4", "", { "dependencies": { "default-browser": "^5.5.1", "define-lazy-prop": "^3.0.0", "is-in-ssh": "^1.0.0", "is-inside-container": "^1.0.0", "powershell-utils": "^0.2.1", "wsl-utils": "^1.0.0" } }, "sha512-++Zlftm0kVLPmzC06t6epuWmcRMDbI4z5P3NNX979WA/k23+NtSOynEGzsVfZwguKw2mi5umVgnBlJQMwRz4Pg=="],
+
+    "opencode-proactive-compaction": ["opencode-proactive-compaction@workspace:plugins/proactive-compaction"],
 
     "opencode-skill-trail": ["opencode-skill-trail@workspace:plugins/skill-trail"],
 

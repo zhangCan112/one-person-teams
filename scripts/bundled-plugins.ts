@@ -12,7 +12,7 @@ import { join, relative, resolve, sep } from "node:path"
 import { t } from "./cli-i18n"
 
 /** harness 自带的服务端插件，对应 `plugins/<名字>/`。 */
-export const BUNDLED_PLUGINS = ["harness-modes", "skill-trail", "token-meter", "goal-tool"] as const
+export const BUNDLED_PLUGINS = ["harness-modes", "skill-trail", "token-meter", "goal-tool", "proactive-compaction"] as const
 
 const STAMP = ".source-hash"
 /** 每个插件没装上时，用户会少什么。 */
@@ -32,6 +32,10 @@ const CONSEQUENCE: Record<(typeof BUNDLED_PLUGINS)[number], { zh: string; en: st
   "goal-tool": {
     zh: "模型不能自己给会话设目标（/goal 命令不受影响）",
     en: "The model cannot set a goal for the session itself (the /goal command still works)",
+  },
+  "proactive-compaction": {
+    zh: "设置页的「主动压缩」无法读写配置或注入提醒",
+    en: "Proactive compaction settings cannot sync or inject reminders",
   },
 }
 

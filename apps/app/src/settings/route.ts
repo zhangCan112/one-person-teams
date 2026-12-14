@@ -10,6 +10,7 @@ export type SettingsRootTab =
   | "providers"
   | "models"
   | "pricing"
+  | "proactive-compaction"
   | "extensions"
   | "servers"
   | "experimental"
@@ -21,7 +22,14 @@ declare const pluginTab: unique symbol
 export type SettingsPluginTab = string & { readonly [pluginTab]: true }
 
 /** Root pages that show one server's settings: the selected server, or the default one. */
-export type SettingsServerTab = "projects" | "workspaces" | "providers" | "models" | "pricing" | "extensions"
+export type SettingsServerTab =
+  | "projects"
+  | "workspaces"
+  | "providers"
+  | "models"
+  | "pricing"
+  | "proactive-compaction"
+  | "extensions"
 
 export type SettingsProjectTab = "general" | "workspaces" | "extensions"
 
@@ -56,6 +64,7 @@ const rootTabs: Record<SettingsRootTab, true> = {
   providers: true,
   models: true,
   pricing: true,
+  "proactive-compaction": true,
   extensions: true,
   servers: true,
   experimental: true,

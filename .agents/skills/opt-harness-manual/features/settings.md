@@ -1,6 +1,6 @@
 # 设置窗口
 
-设置是独立路由和可选独立窗口，包含偏好、外观、通知、快捷键、项目、工作区、供应商、模型、模型价格、扩展、服务器、实验性和关于，并提供跨页搜索。
+设置是独立路由和可选独立窗口，包含偏好、外观、通知、快捷键、项目、工作区、供应商、模型、模型价格、主动压缩、扩展、服务器、实验性和关于，并提供跨页搜索。
 
 ## 入口
 
@@ -16,7 +16,7 @@
 - `apps/app/src/settings/navigation.tsx`、`list.tsx`、`row.tsx` — 侧栏导航与行
 - `apps/app/src/settings/search.tsx`、`apps/app/src/settings/search-machine.ts`、`apps/app/src/settings/scroller.ts` — 设置搜索、高亮、滚动
 - `apps/app/src/settings/general/`、`appearance/`、`notifications/`、`experimental/`、`about/` — 各根页面
-- `apps/app/src/settings/providers/`、`models/`、`pricing/`、`servers/`、`workspaces/` — 数据型设置页（模型价格见 [model-pricing](model-pricing.md)）
+- `apps/app/src/settings/providers/`、`models/`、`pricing/`、`proactive-compaction/`、`servers/`、`workspaces/` — 数据型设置页（模型价格见 [model-pricing](model-pricing.md)，主动压缩见 [proactive-compaction](proactive-compaction.md)）
 - `apps/app/src/settings/keybinds/` — 快捷键编辑与旧 id 迁移
 - `apps/app/src/runtime/plugin/settings-page-view.tsx`、`settings-pages.ts` — 插件贡献的设置页
 - `apps/app/src/settings/server-scope.tsx` — 服务器范围选择

@@ -2009,6 +2009,60 @@ export const dict = {
   "settings.pricing.empty.custom": "当前接入的模型都已有官方价。",
   "settings.pricing.placeholder": "—",
 
+  "settings.proactiveCompaction.title": "主动压缩",
+  "settings.proactiveCompaction.description":
+    "会话上下文达到水位线时不强制压缩，而是客观提醒模型当前占用，由模型在合适的任务断点自主发起原地主动压缩。官方 /compact 与自动压缩不受影响。",
+  "settings.proactiveCompaction.loading": "正在读取主动压缩配置…",
+  "settings.proactiveCompaction.unavailable.title": "当前托管服务尚未加载主动压缩",
+  "settings.proactiveCompaction.unavailable.description":
+    "请先运行 `bun run plugins:sync` 同步自带插件（或检查全局 opencode.json 中未禁用 `-proactive-compaction`），然后点击重试。",
+  "settings.proactiveCompaction.unavailable.retry": "重试",
+  "settings.proactiveCompaction.section.trigger": "水位线与主动压缩",
+  "settings.proactiveCompaction.section.reminderPrompt": "水位提醒词",
+  "settings.proactiveCompaction.section.summaryPrompt": "主动压缩总结提示词",
+  "settings.proactiveCompaction.enabled.title": "启用主动压缩",
+  "settings.proactiveCompaction.enabled.description":
+    "默认关闭。关闭时不注入任何提醒，也不向模型暴露主动压缩工具，行为与官方 OpenCode 现状完全一致。",
+  "settings.proactiveCompaction.thresholdMode.title": "水位线计量方式",
+  "settings.proactiveCompaction.thresholdMode.description":
+    "可按模型上下文窗口的百分比触发，或按固定词元数触发（适合百万词元等超长窗口）。",
+  "settings.proactiveCompaction.mode.percent": "按窗口百分比",
+  "settings.proactiveCompaction.mode.tokens": "按固定词元数",
+  "settings.proactiveCompaction.thresholdPercent.title": "水位线",
+  "settings.proactiveCompaction.thresholdPercent.description":
+    "取值范围 {{min}}%–{{max}}%。建议低于官方 OpenCode 默认自动压缩线（85%）。",
+  "settings.proactiveCompaction.thresholdTokens.title": "水位线",
+  "settings.proactiveCompaction.thresholdTokens.description":
+    "取值范围 {{min}}–{{max}} 词元。",
+  "settings.proactiveCompaction.cooldown.title": "提醒冷却间隔",
+  "settings.proactiveCompaction.cooldown.description":
+    "越过水位线首次提醒后，至少间隔多少步才再次提醒；压缩完成后自动重置。",
+  "settings.proactiveCompaction.keepRecent.title": "压缩后保留末尾消息",
+  "settings.proactiveCompaction.keepRecent.description":
+    "主动压缩时原样保留在摘要之后的最近消息条数（填 0 表示全量摘要不留尾巴）。仅作用于主动压缩。",
+  "settings.proactiveCompaction.unit.steps": "步",
+  "settings.proactiveCompaction.unit.messages": "条",
+  "settings.proactiveCompaction.reminderPreset.title": "提醒词预设",
+  "settings.proactiveCompaction.reminderPreset.description":
+    "选择基于行业调研的推荐预设，或在下方文本框中自由调整。",
+  "settings.proactiveCompaction.reminderPreset.balanced": "平衡建议式（默认）",
+  "settings.proactiveCompaction.reminderPreset.minimal": "极简事实式（ECC 风格）",
+  "settings.proactiveCompaction.reminderPreset.strict-rubric": "严谨四条件判据（SelfCompact / DCP）",
+  "settings.proactiveCompaction.reminderPreset.cache-aware": "缓存经济优先（CTXAgent）",
+  "settings.proactiveCompaction.summaryPreset.title": "总结提示词预设",
+  "settings.proactiveCompaction.summaryPreset.description":
+    "仅用于模型响应提醒主动发起的主动压缩，不影响手动 /compact 或官方自动压缩。",
+  "settings.proactiveCompaction.summaryPreset.five-point": "五项交集结构化（默认）",
+  "settings.proactiveCompaction.summaryPreset.opencode-style": "精炼代码交接清单",
+  "settings.proactiveCompaction.summaryPreset.codex-concise": "极简交接式（Codex 风格）",
+  "settings.proactiveCompaction.summaryPreset.adk-grounding": "工具接地强化（Google ADK）",
+  "settings.proactiveCompaction.summaryPreset.zh-ark": "中文结构化摘要（火山方舟风格）",
+  "settings.proactiveCompaction.preset.custom": "自定义",
+  "settings.proactiveCompaction.presetSource": "来源：{{source}}",
+  "settings.proactiveCompaction.customHint": "已修改为自定义提示词。",
+  "settings.proactiveCompaction.action.save": "保存",
+  "settings.proactiveCompaction.action.resetDefault": "恢复默认",
+
   "settings.permissions.tool.shell.title": "Shell",
   "settings.permissions.tool.subagent.title": "子智能体",
 

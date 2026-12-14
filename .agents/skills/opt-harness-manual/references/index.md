@@ -33,6 +33,7 @@
 | 模式：极简模式、创造模式 | [modes](features/modes.md) | Agent 选择器 | `plugins/harness-modes`、`scripts/bundled-plugins.ts` |
 | 技能轨迹（skill-trail 插件） | [skill-trail](features/skill-trail.md) | 洞察页技能排行的取数 | `plugins/skill-trail` |
 | 词元去向（token-meter 插件） | [token-meter](features/token-meter.md) | 洞察页「词元去向」卡 | `plugins/token-meter` |
+| 主动压缩（proactive-compaction） | [proactive-compaction](features/proactive-compaction.md) | 设置 › 主动压缩（`/settings?tab=proactive-compaction`）、工具 `compact_context` | `plugins/proactive-compaction`、`apps/app/src/settings/proactive-compaction` |
 | 目标：`/goal`、目标胶囊、模型自设目标 | [goal](features/goal.md) | 输入框上方胶囊、命令 `/goal`、工具 `create_goal` | `apps/gui-plugins/src/goal`、`plugins/goal-tool` |
 | 上下文页签与上下文占用 | [context-panel](features/context-panel.md) | 会话侧栏 › Context | `apps/gui-plugins/src/context` |
 
@@ -74,6 +75,7 @@
 | 模式、极简模式、创造模式、内置模式、Agent preset、对照基线、harness-modes | [modes](features/modes.md) |
 | 技能轨迹、skill-trail、技能统计、技能排行 | [skill-trail](features/skill-trail.md) |
 | 词元去向、token-meter、词元统计、按用途归因、token 去向 | [token-meter](features/token-meter.md) |
+| 主动压缩、Proactive compaction、proactive-compaction、水位线、compact_context、压缩提示词、保留末尾消息 | [proactive-compaction](features/proactive-compaction.md) |
 | 上下文、Context、上下文占用、token 统计、context usage、导出会话 | [context-panel](features/context-panel.md) |
 | 数据层、API 客户端、事件流、event stream、同步、缓存、持久化、localStorage、schema | [runtime](features/runtime.md) |
 | 多语言、i18n、翻译、语言、locale、文案 | [localization](features/localization.md) |

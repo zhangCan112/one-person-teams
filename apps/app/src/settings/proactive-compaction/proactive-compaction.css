@@ -1,0 +1,179 @@
+.settings-proactive-compaction {
+  gap: 24px;
+}
+
+.settings-proactive-compaction-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 0;
+  color: var(--v2-text-text-muted);
+  font-size: 13px;
+  line-height: var(--line-height-base);
+}
+
+.settings-proactive-compaction-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px;
+  border-radius: 8px;
+  background-color: var(--v2-background-bg-layer-01);
+  box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted);
+  color: var(--v2-text-text-muted);
+  font-size: 13px;
+  line-height: var(--line-height-base);
+}
+
+.settings-proactive-compaction-banner-title {
+  color: var(--v2-text-text-base);
+  font-weight: 530;
+  line-height: var(--line-height-compact);
+}
+
+.settings-proactive-compaction-banner code {
+  font-family: var(--font-family-mono);
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: var(--v2-background-bg-layer-02);
+  color: var(--v2-text-text-base);
+}
+
+.settings-proactive-compaction-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding-inline: 10px;
+  border-radius: 6px;
+  background: var(--v2-background-bg-base);
+  box-shadow: inset 0 0 0 0.5px var(--v2-border-border-base);
+  transition: box-shadow 120ms ease;
+}
+
+.settings-proactive-compaction-number:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--v2-border-border-focus);
+}
+
+.settings-proactive-compaction-number[data-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--v2-state-fg-danger);
+}
+
+.settings-proactive-compaction-number[data-disabled="true"] {
+  opacity: 0.55;
+  background: color-mix(in oklab, var(--v2-background-bg-layer-02) 70%, transparent);
+}
+
+.settings-proactive-compaction-number input {
+  width: 84px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-text-text-base);
+  font-family: var(--font-family-mono);
+  font-size: 13px;
+  line-height: var(--line-height-compact);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  outline: none;
+}
+
+.settings-proactive-compaction-unit {
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+  user-select: none;
+}
+
+.settings-proactive-compaction-editor-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-block: 16px 20px;
+  border-bottom: 0.5px solid var(--v2-border-border-base);
+}
+
+.settings-proactive-compaction-editor-row:last-child {
+  border-bottom: none;
+}
+
+.settings-proactive-compaction-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.settings-proactive-compaction-source {
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+}
+
+.settings-proactive-compaction-textarea {
+  width: 100%;
+  min-height: 156px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--v2-background-bg-base);
+  box-shadow: inset 0 0 0 0.5px var(--v2-border-border-base);
+  color: var(--v2-text-text-base);
+  font-family: var(--font-family-mono);
+  font-size: 12px;
+  line-height: var(--line-height-base);
+  resize: vertical;
+  outline: none;
+  transition: box-shadow 120ms ease;
+}
+
+.settings-proactive-compaction-textarea:focus {
+  box-shadow: inset 0 0 0 1.5px var(--v2-border-border-focus);
+}
+
+.settings-proactive-compaction-textarea:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.settings-proactive-compaction-editor-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.settings-proactive-compaction-placeholders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  color: var(--v2-text-text-faint);
+}
+
+.settings-proactive-compaction-placeholders code {
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--v2-background-bg-layer-02);
+  color: var(--v2-text-text-muted);
+}
+
+.settings-proactive-compaction-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-proactive-compaction-section[data-disabled="true"] {
+  opacity: 0.65;
+}
