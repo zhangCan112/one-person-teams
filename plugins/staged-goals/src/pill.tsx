@@ -2,6 +2,7 @@
 import { For, Match, Show, Switch } from "solid-js"
 import { usePlugin, type ComposerPillMenuProps } from "@opencode/plugin/gui"
 import { currentStage, progress, type Queue } from "./stages"
+import { guardActivation } from "./keyboard"
 import type { StagesController } from "./types"
 import { queueErrorText, queueStatusMeta, stageStatusIcon } from "./view"
 
@@ -30,7 +31,7 @@ export function StagesPopover(props: { readonly input: ComposerPillMenuProps; re
         const isDanger = () => current().status === "failed"
 
         return (
-          <div data-component="staged-goals-popover">
+          <div data-component="staged-goals-popover" onKeyDown={guardActivation} onKeyUp={guardActivation}>
             <div data-slot="header">
               <div data-slot="header-meta">
                 <span data-slot="status" data-status={current().status}>

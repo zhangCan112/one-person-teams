@@ -1,19 +1,15 @@
 // 侧栏「阶段目标」页签：无队列时录入总目标发起侧通道规划；有队列时展示全文与评审理由，并支持编辑待开始阶段。
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
 import { usePlugin, type MountedSession } from "@opencode/plugin/gui"
 import { currentStage, MAX_OBJECTIVE, MAX_OVERALL, MAX_STAGES, progress, type Queue, type Stage } from "./stages"
+import { createDraftEditor } from "./draft"
+import { guardActivation } from "./keyboard"
 import type { StagesController } from "./types"
 import { queueErrorText, queueStatusMeta, stageReasonText, stageStatusIcon, stageStatusKey } from "./view"
 
-type DraftStage = {
-  readonly key: number
-  readonly id?: string
-  readonly text: string
-}
-
 export function StagesPanel(props: { readonly session: MountedSession; readonly controller: StagesController }) {
   return (
-    <div data-component="staged-goals-panel">
+    <div data-component="staged-goals-panel" onKeyDown={guardActivation} onKeyUp={guardActivation}>
       <div data-slot="scroll" data-scrollable>
         {/* 切换会话时按键重建子树，自动重置未保存的草稿与编辑态。 */}
         <Show when={props.session.key} keyed>
@@ -149,8 +145,19 @@ function QueueView(props: {
 }) {
   const ctx = usePlugin()
   const [editing, setEditing] = createSignal(false)
-  const [draft, setDraft] = createSignal<readonly DraftStage[]>([])
-  let nextDraftKey = 0
+  const draft = createDraftEditor()
+  // 记录当前挂载的各行输入框，便于在进入编辑态或点「添加阶段」后把焦点准确移到目标输入框。
+  const inputs = new Map<number, HTMLTextAreaElement>()
+
+  const focusRow = (key: number | undefined) => {
+    if (key === undefined) return
+    queueMicrotask(() => {
+      if (ctx.signal.aborted) return
+      const element = inputs.get(key)
+
+      if (element?.isConnected) element.focus()
+    })
+  }
 
   const meta = createMemo(() => queueStatusMeta(props.queue, props.controller.icons))
   const step = createMemo(() => progress(props.queue))
@@ -163,76 +170,30 @@ function QueueView(props: {
   const isEditing = () => editing() && editable()
 
   const startEdit = () => {
-    const existing: DraftStage[] = pendingStages().map((stage) => ({
-      key: ++nextDraftKey,
-      id: stage.id,
-      text: stage.objective,
-    }))
-
-    // 当前没有待开始阶段且未达上限时，默认起一条空输入，省一次点击。
-    if (existing.length === 0 && keptStages().length < MAX_STAGES) {
-      existing.push({ key: ++nextDraftKey, text: "" })
-    }
-
-    setDraft(existing)
+    const firstKey = draft.load(pendingStages(), keptStages().length)
     setEditing(true)
+    focusRow(firstKey)
   }
 
   const cancelEdit = () => {
     setEditing(false)
-    setDraft([])
+    draft.clear()
   }
 
   const addDraft = () => {
-    if (keptStages().length + draft().length >= MAX_STAGES) return
-    setDraft((items) => [...items, { key: ++nextDraftKey, text: "" }])
+    focusRow(draft.add(keptStages().length))
   }
 
-  const updateDraft = (key: number, value: string) => {
-    setDraft((items) => items.map((item) => (item.key === key ? { ...item, text: value } : item)))
-  }
-
-  const moveDraft = (index: number, delta: -1 | 1) => {
-    setDraft((items) => {
-      const target = index + delta
-
-      if (target < 0 || target >= items.length) return items
-
-      const copy = [...items]
-      const current = copy[index]
-      const swapped = copy[target]
-
-      if (!current || !swapped) return items
-
-      copy[index] = swapped
-      copy[target] = current
-      return copy
-    })
-  }
-
-  const removeDraft = (key: number) => {
-    setDraft((items) => items.filter((item) => item.key !== key))
-  }
-
-  const draftInvalid = createMemo(() => {
-    if (keptStages().length + draft().length > MAX_STAGES) return true
-
-    return draft().some((item) => {
-      const size = item.text.trim().length
-
-      return size === 0 || size > MAX_OBJECTIVE
-    })
-  })
+  const draftInvalid = createMemo(() => draft.invalid(keptStages().length))
 
   const saveEdit = async () => {
     if (draftInvalid() || busy()) return
 
-    const pending = draft().map((item) => ({ id: item.id, objective: item.text.trim() }))
-    const ok = await props.controller.run(props.session, { type: "update", pending })
+    const ok = await props.controller.run(props.session, { type: "update", pending: draft.toPending() })
 
     if (ok && !ctx.signal.aborted) {
       setEditing(false)
-      setDraft([])
+      draft.clear()
     }
   }
 
@@ -427,7 +388,7 @@ function QueueView(props: {
               }
             >
               <div data-slot="editor">
-                <For each={draft()}>
+                <For each={draft.items}>
                   {(item, index) => {
                     const size = () => item.text.trim().length
                     const empty = () => size() === 0
@@ -445,7 +406,7 @@ function QueueView(props: {
                                 size="small"
                                 label={ctx.t("action.moveUp")}
                                 disabled={index() === 0 || busy()}
-                                onClick={() => moveDraft(index(), -1)}
+                                onClick={() => draft.move(index(), -1)}
                               />
                             </ctx.ui.Tooltip>
                             <ctx.ui.Tooltip value={ctx.t("action.moveDown")}>
@@ -453,8 +414,8 @@ function QueueView(props: {
                                 icon={props.controller.icons.arrowDown}
                                 size="small"
                                 label={ctx.t("action.moveDown")}
-                                disabled={index() === draft().length - 1 || busy()}
-                                onClick={() => moveDraft(index(), 1)}
+                                disabled={index() === draft.items.length - 1 || busy()}
+                                onClick={() => draft.move(index(), 1)}
                               />
                             </ctx.ui.Tooltip>
                             <ctx.ui.Tooltip value={ctx.t("action.remove")}>
@@ -463,13 +424,20 @@ function QueueView(props: {
                                 size="small"
                                 label={ctx.t("action.remove")}
                                 disabled={busy()}
-                                onClick={() => removeDraft(item.key)}
+                                onClick={() => draft.remove(item.key)}
                               />
                             </ctx.ui.Tooltip>
                           </div>
                         </div>
 
                         <textarea
+                          ref={(element) => {
+                            const key = item.key
+                            inputs.set(key, element)
+                            onCleanup(() => {
+                              if (inputs.get(key) === element) inputs.delete(key)
+                            })
+                          }}
                           dir="auto"
                           data-slot="textarea"
                           data-compact="true"
@@ -477,7 +445,7 @@ function QueueView(props: {
                           placeholder={ctx.t("editor.placeholder")}
                           value={item.text}
                           disabled={busy()}
-                          onInput={(event) => updateDraft(item.key, event.currentTarget.value)}
+                          onInput={(event) => draft.setText(item.key, event.currentTarget.value)}
                         />
 
                         <Show when={empty()}>
@@ -493,7 +461,7 @@ function QueueView(props: {
                   }}
                 </For>
 
-                <Show when={keptStages().length + draft().length >= MAX_STAGES}>
+                <Show when={keptStages().length + draft.items.length >= MAX_STAGES}>
                   <p data-slot="hint">{ctx.t("section.maxStages", { max: MAX_STAGES })}</p>
                 </Show>
 
@@ -502,7 +470,7 @@ function QueueView(props: {
                     size="small"
                     variant="ghost"
                     icon="plus"
-                    disabled={keptStages().length + draft().length >= MAX_STAGES || busy()}
+                    disabled={keptStages().length + draft.items.length >= MAX_STAGES || busy()}
                     onClick={addDraft}
                   >
                     {ctx.t("action.addStage")}

@@ -12,7 +12,7 @@
   },
   "scripts": {
     "build": "bun --bun vite build",
-    "test": "bun test --only-failures",
+    "test": "bun test --conditions=browser --only-failures",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.gui.json"
   },
   "dependencies": {
