@@ -1,9 +1,14 @@
-// 主动压缩的配置定义、合法取值边界与规范化（服务端自定义插件与自有 Web UI 共用）。
+// 主动压缩的配置契约（服务端自定义插件与自有 Web UI 共用）：
+// 字段清单、边界、默认值、JSON Schema、配置比较、局部 patch / 存储快照解析以及提醒/总结两类提示词预设的操作都在这里。
 import {
   DEFAULT_REMINDER_PRESET,
   DEFAULT_SUMMARY_PRESET,
   findReminderPreset,
   findSummaryPreset,
+  REMINDER_PLACEHOLDERS,
+  REMINDER_PRESETS,
+  SUMMARY_PRESETS,
+  type PromptPreset,
   type ReminderPresetId,
   type SummaryPresetId,
 } from "./presets"
@@ -24,6 +29,7 @@ export type PromptKind = "reminder" | "summary"
 export type ThresholdMode = "percent" | "tokens"
 export type ReminderPresetSelection = ReminderPresetId | CustomPresetId | "custom"
 export type SummaryPresetSelection = SummaryPresetId | CustomPresetId | "custom"
+export type PromptSelection<K extends PromptKind> = K extends "reminder" ? ReminderPresetSelection : SummaryPresetSelection
 
 export interface ProactiveCompactionConfig {
   /** 总开关，默认关闭；关闭时不注入任何提醒、不向模型暴露主动压缩工具、行为与官方 OpenCode 现状一致。 */
@@ -62,19 +68,277 @@ export const LIMITS = {
   maxCustomPresetNameChars: 60,
 } as const
 
-export const DEFAULT_CONFIG: ProactiveCompactionConfig = {
-  enabled: false,
-  thresholdMode: "percent",
-  thresholdPercent: LIMITS.thresholdPercent.default,
-  thresholdTokens: LIMITS.thresholdTokens.default,
-  cooldownSteps: LIMITS.cooldownSteps.default,
-  keepRecentMessages: LIMITS.keepRecentMessages.default,
-  reminderPreset: DEFAULT_REMINDER_PRESET,
-  reminderPrompt: findReminderPreset(DEFAULT_REMINDER_PRESET)!.prompt,
-  customReminderPresets: [],
-  summaryPreset: DEFAULT_SUMMARY_PRESET,
-  summaryPrompt: findSummaryPreset(DEFAULT_SUMMARY_PRESET)!.prompt,
-  customSummaryPresets: [],
+type PromptKindInfo = {
+  readonly builtInPresets: readonly PromptPreset[]
+  readonly defaultPreset: string
+  readonly findBuiltIn: (id: string) => PromptPreset | undefined
+  readonly placeholders: readonly string[]
+}
+
+const PROMPT_KIND_ORDER = ["reminder", "summary"] as const satisfies readonly PromptKind[]
+
+const PROMPT_KINDS: Record<PromptKind, PromptKindInfo> = {
+  reminder: {
+    builtInPresets: REMINDER_PRESETS,
+    defaultPreset: DEFAULT_REMINDER_PRESET,
+    findBuiltIn: findReminderPreset,
+    placeholders: REMINDER_PLACEHOLDERS,
+  },
+  summary: {
+    builtInPresets: SUMMARY_PRESETS,
+    defaultPreset: DEFAULT_SUMMARY_PRESET,
+    findBuiltIn: findSummaryPreset,
+    placeholders: [],
+  },
+}
+
+const defaultPromptFor = (kind: PromptKind): string => {
+  const info = PROMPT_KINDS[kind]
+  return info.findBuiltIn(info.defaultPreset)!.prompt
+}
+
+type ConfigKey = keyof ProactiveCompactionConfig
+
+const CUSTOM_PRESET_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    name: { type: "string" },
+    prompt: { type: "string" },
+  },
+  required: ["id", "name", "prompt"],
+  additionalProperties: false,
+} as const
+
+type FieldBase = {
+  readonly promptKind?: PromptKind
+}
+
+type ConfigFieldDefinition =
+  | (FieldBase & { readonly kind: "boolean"; readonly default: boolean })
+  | (FieldBase & { readonly kind: "enum"; readonly values: readonly string[]; readonly default: string })
+  | (FieldBase & { readonly kind: "int"; readonly min: number; readonly max: number; readonly default: number })
+  | (FieldBase & { readonly kind: "presetSelection"; readonly default: string })
+  | (FieldBase & { readonly kind: "prompt"; readonly default: string })
+  | (FieldBase & { readonly kind: "customPresets"; readonly default: readonly CustomPromptPreset[] })
+
+/**
+ * 配置字段的唯一清单：字段增删必须同时改这里与 ProactiveCompactionConfig，类型检查会要求两边一致；
+ * 默认值、JSON Schema 和比较都从这份描述派生。
+ */
+const CONFIG_FIELDS = {
+  enabled: {
+    kind: "boolean",
+    default: false,
+  },
+  thresholdMode: {
+    kind: "enum",
+    values: ["percent", "tokens"],
+    default: "percent",
+  },
+  thresholdPercent: {
+    kind: "int",
+    min: LIMITS.thresholdPercent.min,
+    max: LIMITS.thresholdPercent.max,
+    default: LIMITS.thresholdPercent.default,
+  },
+  thresholdTokens: {
+    kind: "int",
+    min: LIMITS.thresholdTokens.min,
+    max: LIMITS.thresholdTokens.max,
+    default: LIMITS.thresholdTokens.default,
+  },
+  cooldownSteps: {
+    kind: "int",
+    min: LIMITS.cooldownSteps.min,
+    max: LIMITS.cooldownSteps.max,
+    default: LIMITS.cooldownSteps.default,
+  },
+  keepRecentMessages: {
+    kind: "int",
+    min: LIMITS.keepRecentMessages.min,
+    max: LIMITS.keepRecentMessages.max,
+    default: LIMITS.keepRecentMessages.default,
+  },
+  reminderPreset: {
+    kind: "presetSelection",
+    promptKind: "reminder",
+    default: PROMPT_KINDS.reminder.defaultPreset,
+  },
+  reminderPrompt: {
+    kind: "prompt",
+    promptKind: "reminder",
+    default: defaultPromptFor("reminder"),
+  },
+  customReminderPresets: {
+    kind: "customPresets",
+    promptKind: "reminder",
+    default: [] as readonly CustomPromptPreset[],
+  },
+  summaryPreset: {
+    kind: "presetSelection",
+    promptKind: "summary",
+    default: PROMPT_KINDS.summary.defaultPreset,
+  },
+  summaryPrompt: {
+    kind: "prompt",
+    promptKind: "summary",
+    default: defaultPromptFor("summary"),
+  },
+  customSummaryPresets: {
+    kind: "customPresets",
+    promptKind: "summary",
+    default: [] as readonly CustomPromptPreset[],
+  },
+} as const satisfies Record<ConfigKey, ConfigFieldDefinition>
+
+export const CONFIG_FIELD_KEYS = Object.keys(CONFIG_FIELDS) as ConfigKey[]
+
+export const DEFAULT_CONFIG: ProactiveCompactionConfig = Object.fromEntries(
+  CONFIG_FIELD_KEYS.map((key) => [key, CONFIG_FIELDS[key].default]),
+) as unknown as ProactiveCompactionConfig
+
+function configFieldSchema(field: ConfigFieldDefinition): Readonly<Record<string, unknown>> {
+  if (field.kind === "boolean") return { type: "boolean" }
+  if (field.kind === "enum") return { type: "string", enum: field.values }
+  if (field.kind === "int") return { type: "number" }
+  if (field.kind === "presetSelection" || field.kind === "prompt") return { type: "string" }
+  if (field.kind === "customPresets") return { type: "array", items: CUSTOM_PRESET_JSON_SCHEMA }
+
+  const exhaustive: never = field
+  throw new Error(`unhandled config field kind: ${String(exhaustive)}`)
+}
+
+export const CONFIG_JSON_SCHEMA = {
+  type: "object",
+  properties: Object.fromEntries(
+    CONFIG_FIELD_KEYS.map((key) => [key, configFieldSchema(CONFIG_FIELDS[key] as ConfigFieldDefinition)]),
+  ),
+  required: [...CONFIG_FIELD_KEYS],
+  additionalProperties: false,
+} as const
+
+type PromptSlotKeys = {
+  preset: ConfigKey
+  prompt: ConfigKey
+  customPresets: ConfigKey
+}
+
+const PROMPT_SLOT_KEYS = (() => {
+  const slots: Partial<Record<PromptKind, Partial<PromptSlotKeys>>> = {}
+
+  for (const key of CONFIG_FIELD_KEYS) {
+    const field: ConfigFieldDefinition = CONFIG_FIELDS[key]
+    if (!field.promptKind) continue
+    const slot = slots[field.promptKind] ?? {}
+    slots[field.promptKind] = slot
+    if (field.kind === "presetSelection") slot.preset = key
+    else if (field.kind === "prompt") slot.prompt = key
+    else if (field.kind === "customPresets") slot.customPresets = key
+  }
+
+  const result = {} as Record<PromptKind, PromptSlotKeys>
+  for (const kind of PROMPT_KIND_ORDER) {
+    const slot = slots[kind]
+    if (!slot?.preset || !slot.prompt || !slot.customPresets) throw new Error(`missing prompt fields for ${kind}`)
+    result[kind] = { preset: slot.preset, prompt: slot.prompt, customPresets: slot.customPresets }
+  }
+  return result
+})()
+
+export type PromptSlotView = {
+  readonly preset: string
+  readonly prompt: string
+  readonly customPresets: readonly CustomPromptPreset[]
+  readonly activeCustomPreset: CustomPromptPreset | undefined
+  readonly canCreateCustom: boolean
+  readonly isDefaultPreset: boolean
+  readonly isLegacyCustom: boolean
+  readonly defaultPreset: string
+  readonly placeholders: readonly string[]
+}
+
+export function promptSlot(config: ProactiveCompactionConfig, kind: PromptKind): PromptSlotView {
+  const keys = PROMPT_SLOT_KEYS[kind]
+  const preset = config[keys.preset] as string
+  const prompt = config[keys.prompt] as string
+  const customPresets = config[keys.customPresets] as readonly CustomPromptPreset[]
+  const info = PROMPT_KINDS[kind]
+
+  return {
+    preset,
+    prompt,
+    customPresets,
+    activeCustomPreset: customPresets.find((item) => item.id === preset),
+    canCreateCustom: customPresets.length < LIMITS.maxCustomPresets,
+    isDefaultPreset: preset === info.defaultPreset,
+    isLegacyCustom: preset === "custom",
+    defaultPreset: info.defaultPreset,
+    placeholders: info.placeholders,
+  }
+}
+
+export type PromptPresetOption<V extends string = string> = {
+  readonly value: V
+  readonly label: string
+  readonly group: string
+}
+
+export type PromptPresetOptionLabels = {
+  readonly customGroup: string
+  readonly builtInGroup: string
+  readonly custom: string
+  readonly builtIn: (kind: PromptKind, id: string) => string
+}
+
+/** 某一种提示词（提醒/总结）下拉框的选项：自定义、内置与兼容旧数据的未命名 custom。 */
+export function promptPresetOptions<K extends PromptKind>(
+  config: ProactiveCompactionConfig,
+  kind: K,
+  labels: PromptPresetOptionLabels,
+): PromptPresetOption<PromptSelection<K>>[] {
+  const view = promptSlot(config, kind)
+  const customGroup = view.customPresets.length > 0 ? labels.customGroup : ""
+  const builtInGroup = view.customPresets.length > 0 ? labels.builtInGroup : ""
+  const options: PromptPresetOption<PromptSelection<K>>[] = [
+    ...view.customPresets.map((item) => ({
+      value: item.id as PromptSelection<K>,
+      label: item.name,
+      group: customGroup,
+    })),
+    ...PROMPT_KINDS[kind].builtInPresets.map((item) => ({
+      value: item.id as PromptSelection<K>,
+      label: labels.builtIn(kind, item.id),
+      group: builtInGroup,
+    })),
+  ]
+
+  if (view.preset === "custom") {
+    options.unshift({
+      value: "custom" as PromptSelection<K>,
+      label: labels.custom,
+      group: customGroup,
+    })
+  }
+  return options
+}
+
+export type PromptPresetSourceLabels = {
+  readonly custom: (name: string) => string
+  readonly builtIn: (source: string) => string
+  readonly fallback: string
+}
+
+/** 当前选中预设的来源说明（自定义、内置或兼容旧数据的自定义提示词）。 */
+export function promptPresetSourceNote(
+  config: ProactiveCompactionConfig,
+  kind: PromptKind,
+  labels: PromptPresetSourceLabels,
+): string {
+  const view = promptSlot(config, kind)
+  if (view.activeCustomPreset) return labels.custom(view.activeCustomPreset.name)
+  const preset = PROMPT_KINDS[kind].findBuiltIn(view.preset)
+  return preset ? labels.builtIn(preset.source) : labels.fallback
 }
 
 export function isCustomPresetId(value: unknown): value is CustomPresetId {
@@ -147,17 +411,17 @@ function normalizeCustomPresets(
   return list
 }
 
-function resolvePromptFields<Id extends string>(options: {
+function resolvePromptFields(options: {
   readonly rawPreset: unknown
   readonly hasPreset: boolean
   readonly rawPrompt: unknown
   readonly hasPrompt: boolean
-  readonly basePreset: Id | CustomPresetId | "custom"
+  readonly basePreset: string
   readonly basePrompt: string
   readonly customPresets: readonly CustomPromptPreset[]
   readonly findBuiltIn: (id: string) => { readonly prompt: string } | undefined
-  readonly defaultPreset: Id
-}): { readonly preset: Id | CustomPresetId | "custom"; readonly prompt: string } {
+  readonly defaultPreset: string
+}): { readonly preset: string; readonly prompt: string } {
   const findPresetPrompt = (id: string): string | undefined => {
     if (id === "custom") return undefined
     const builtIn = options.findBuiltIn(id)
@@ -165,10 +429,10 @@ function resolvePromptFields<Id extends string>(options: {
     return options.customPresets.find((item) => item.id === id)?.prompt
   }
 
-  const normalizeSelection = (value: unknown): { readonly id: Id | CustomPresetId | "custom"; readonly fellBack: boolean } => {
+  const normalizeSelection = (value: unknown): { readonly id: string; readonly fellBack: boolean } => {
     if (value === "custom") return { id: "custom", fellBack: false }
     if (typeof value === "string" && findPresetPrompt(value) !== undefined) {
-      return { id: value as Id | CustomPresetId, fellBack: false }
+      return { id: value, fellBack: false }
     }
     return { id: options.defaultPreset, fellBack: true }
   }
@@ -194,83 +458,80 @@ function resolvePromptFields<Id extends string>(options: {
   return { preset, prompt }
 }
 
-/**
- * 将未知输入与基线配置合并并校正边界：非法值安全退回基线或钳入合法区间。
- * 若显式切换预设且未同时修改正文，则自动带出该预设（内置或自定义）的正文；
- * 若正文与所选预设不一致，自动归类为 "custom"；若所选自定义预设已被删除，自动回落到默认内置预设。
- */
-export function normalizeConfig(raw: unknown, base: ProactiveCompactionConfig = DEFAULT_CONFIG): ProactiveCompactionConfig {
-  const src = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
 
-  const enabled = typeof src.enabled === "boolean" ? src.enabled : base.enabled
-  const thresholdMode: ThresholdMode =
-    src.thresholdMode === "percent" || src.thresholdMode === "tokens" ? src.thresholdMode : base.thresholdMode
-  const thresholdPercent = clampInt(
-    src.thresholdPercent,
-    base.thresholdPercent,
-    LIMITS.thresholdPercent.min,
-    LIMITS.thresholdPercent.max,
-  )
-  const thresholdTokens = clampInt(
-    src.thresholdTokens,
-    base.thresholdTokens,
-    LIMITS.thresholdTokens.min,
-    LIMITS.thresholdTokens.max,
-  )
-  const cooldownSteps = clampInt(
-    src.cooldownSteps,
-    base.cooldownSteps,
-    LIMITS.cooldownSteps.min,
-    LIMITS.cooldownSteps.max,
-  )
-  const keepRecentMessages = clampInt(
-    src.keepRecentMessages,
-    base.keepRecentMessages,
-    LIMITS.keepRecentMessages.min,
-    LIMITS.keepRecentMessages.max,
-  )
+function resolveConfig(raw: unknown, base: ProactiveCompactionConfig): ProactiveCompactionConfig {
+  const src = isRecord(raw) ? raw : {}
+  const resolved = { ...base } as Record<ConfigKey, unknown>
 
-  const customReminderPresets = normalizeCustomPresets(src.customReminderPresets, base.customReminderPresets)
-  const customSummaryPresets = normalizeCustomPresets(src.customSummaryPresets, base.customSummaryPresets)
+  for (const key of CONFIG_FIELD_KEYS) {
+    const field = CONFIG_FIELDS[key]
+    if (field.kind === "presetSelection" || field.kind === "prompt") continue
+    const rawValue = src[key]
 
-  const reminder = resolvePromptFields({
-    rawPreset: src.reminderPreset,
-    hasPreset: "reminderPreset" in src && src.reminderPreset !== undefined,
-    rawPrompt: src.reminderPrompt,
-    hasPrompt: "reminderPrompt" in src && typeof src.reminderPrompt === "string",
-    basePreset: base.reminderPreset,
-    basePrompt: base.reminderPrompt,
-    customPresets: customReminderPresets,
-    findBuiltIn: findReminderPreset,
-    defaultPreset: DEFAULT_REMINDER_PRESET,
-  })
-
-  const summary = resolvePromptFields({
-    rawPreset: src.summaryPreset,
-    hasPreset: "summaryPreset" in src && src.summaryPreset !== undefined,
-    rawPrompt: src.summaryPrompt,
-    hasPrompt: "summaryPrompt" in src && typeof src.summaryPrompt === "string",
-    basePreset: base.summaryPreset,
-    basePrompt: base.summaryPrompt,
-    customPresets: customSummaryPresets,
-    findBuiltIn: findSummaryPreset,
-    defaultPreset: DEFAULT_SUMMARY_PRESET,
-  })
-
-  return {
-    enabled,
-    thresholdMode,
-    thresholdPercent,
-    thresholdTokens,
-    cooldownSteps,
-    keepRecentMessages,
-    reminderPreset: reminder.preset,
-    reminderPrompt: reminder.prompt,
-    customReminderPresets,
-    summaryPreset: summary.preset,
-    summaryPrompt: summary.prompt,
-    customSummaryPresets,
+    if (field.kind === "boolean") {
+      resolved[key] = typeof rawValue === "boolean" ? rawValue : base[key]
+    } else if (field.kind === "enum") {
+      resolved[key] =
+        typeof rawValue === "string" && (field.values as readonly string[]).includes(rawValue) ? rawValue : base[key]
+    } else if (field.kind === "int") {
+      resolved[key] = clampInt(rawValue, base[key] as number, field.min, field.max)
+    } else if (field.kind === "customPresets") {
+      resolved[key] = normalizeCustomPresets(rawValue, base[key] as readonly CustomPromptPreset[])
+    } else {
+      const exhaustive: never = field
+      throw new Error(`unhandled config field kind: ${String(exhaustive)}`)
+    }
   }
+
+  for (const kind of PROMPT_KIND_ORDER) {
+    const slot = PROMPT_SLOT_KEYS[kind]
+    const prompt = resolvePromptFields({
+      rawPreset: src[slot.preset],
+      hasPreset: slot.preset in src && src[slot.preset] !== undefined,
+      rawPrompt: src[slot.prompt],
+      hasPrompt: slot.prompt in src && typeof src[slot.prompt] === "string",
+      basePreset: base[slot.preset] as string,
+      basePrompt: base[slot.prompt] as string,
+      customPresets: resolved[slot.customPresets] as readonly CustomPromptPreset[],
+      findBuiltIn: PROMPT_KINDS[kind].findBuiltIn,
+      defaultPreset: PROMPT_KINDS[kind].defaultPreset,
+    })
+    resolved[slot.preset] = prompt.preset
+    resolved[slot.prompt] = prompt.prompt
+  }
+
+  return resolved as unknown as ProactiveCompactionConfig
+}
+
+/** 解析存储里的配置快照：缺失或损坏的字段按默认值与边界校正。 */
+export function parseStoredConfig(raw: unknown): ProactiveCompactionConfig {
+  return resolveConfig(raw, DEFAULT_CONFIG)
+}
+
+/** 把局部 patch 应用到基线配置：未出现的字段保持基线值。 */
+export function applyConfigPatch(base: ProactiveCompactionConfig, patch: unknown): ProactiveCompactionConfig {
+  return resolveConfig(patch, base)
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    return a.every((item, index) => valuesEqual(item, b[index]))
+  }
+  if (isRecord(a) && isRecord(b)) {
+    const keys = Object.keys(a)
+    if (keys.length !== Object.keys(b).length) return false
+    return keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && valuesEqual(a[key], b[key]))
+  }
+  return false
+}
+
+/** 比较完整配置；比较的字段来自 CONFIG_FIELD_KEYS，新增字段不会静默漏掉。 */
+export function sameConfig(a: ProactiveCompactionConfig, b: ProactiveCompactionConfig): boolean {
+  return CONFIG_FIELD_KEYS.every((key) => valuesEqual(a[key], b[key]))
 }
 
 /** 新增一份命名自定义预设并立即选中它。名称或正文为空、或达到数量上限时原样返回。 */
@@ -279,7 +540,8 @@ export function addCustomPreset(
   kind: PromptKind,
   input: { readonly name: string; readonly prompt: string },
 ): ProactiveCompactionConfig {
-  const existing = kind === "reminder" ? config.customReminderPresets : config.customSummaryPresets
+  const keys = PROMPT_SLOT_KEYS[kind]
+  const existing = config[keys.customPresets] as readonly CustomPromptPreset[]
   if (existing.length >= LIMITS.maxCustomPresets) return config
   const name = normalizeCustomPresetName(input.name)
   const prompt = input.prompt.trim().slice(0, LIMITS.maxPromptChars)
@@ -287,11 +549,11 @@ export function addCustomPreset(
 
   const id = createCustomPresetId(existing)
   const nextList: readonly CustomPromptPreset[] = [...existing, { id, name, prompt }]
-
-  if (kind === "reminder") {
-    return normalizeConfig({ customReminderPresets: nextList, reminderPreset: id, reminderPrompt: prompt }, config)
-  }
-  return normalizeConfig({ customSummaryPresets: nextList, summaryPreset: id, summaryPrompt: prompt }, config)
+  return applyConfigPatch(config, {
+    [keys.customPresets]: nextList,
+    [keys.preset]: id,
+    [keys.prompt]: prompt,
+  })
 }
 
 /** 更新指定自定义预设的名称和/或正文；若该预设正被选中且正文变化，同步更新当前生效正文。 */
@@ -301,7 +563,8 @@ export function updateCustomPreset(
   id: CustomPresetId,
   patch: { readonly name?: string; readonly prompt?: string },
 ): ProactiveCompactionConfig {
-  const existing = kind === "reminder" ? config.customReminderPresets : config.customSummaryPresets
+  const keys = PROMPT_SLOT_KEYS[kind]
+  const existing = config[keys.customPresets] as readonly CustomPromptPreset[]
   const index = existing.findIndex((item) => item.id === id)
   if (index === -1) return config
 
@@ -313,19 +576,9 @@ export function updateCustomPreset(
   if (nextName === current.name && nextPrompt === current.prompt) return config
 
   const nextList = existing.map((item, i) => (i === index ? { ...item, name: nextName, prompt: nextPrompt } : item))
-
-  if (kind === "reminder") {
-    const active = config.reminderPreset === id
-    return normalizeConfig(
-      active ? { customReminderPresets: nextList, reminderPrompt: nextPrompt } : { customReminderPresets: nextList },
-      config,
-    )
-  }
-  const active = config.summaryPreset === id
-  return normalizeConfig(
-    active ? { customSummaryPresets: nextList, summaryPrompt: nextPrompt } : { customSummaryPresets: nextList },
-    config,
-  )
+  const update: Record<string, unknown> = { [keys.customPresets]: nextList }
+  if (config[keys.preset] === id) update[keys.prompt] = nextPrompt
+  return applyConfigPatch(config, update)
 }
 
 /** 删除指定自定义预设；若它正被选中，自动回落到默认内置预设。 */
@@ -334,22 +587,31 @@ export function deleteCustomPreset(
   kind: PromptKind,
   id: CustomPresetId,
 ): ProactiveCompactionConfig {
-  const existing = kind === "reminder" ? config.customReminderPresets : config.customSummaryPresets
+  const keys = PROMPT_SLOT_KEYS[kind]
+  const existing = config[keys.customPresets] as readonly CustomPromptPreset[]
   if (!existing.some((item) => item.id === id)) return config
 
-  const nextList = existing.filter((item) => item.id !== id)
-  if (kind === "reminder") {
-    return normalizeConfig({ customReminderPresets: nextList }, config)
-  }
-  return normalizeConfig({ customSummaryPresets: nextList }, config)
+  return applyConfigPatch(config, { [keys.customPresets]: existing.filter((item) => item.id !== id) })
+}
+
+/** 选择某一种提示词的预设（内置或自定义）；未同时给正文时由补丁解析带出预设正文。 */
+export function selectPromptPreset(
+  config: ProactiveCompactionConfig,
+  kind: PromptKind,
+  preset: string,
+): ProactiveCompactionConfig {
+  return applyConfigPatch(config, { [PROMPT_SLOT_KEYS[kind].preset]: preset })
+}
+
+/** 恢复某一种提示词的默认内置预设。 */
+export function resetPromptPreset(config: ProactiveCompactionConfig, kind: PromptKind): ProactiveCompactionConfig {
+  return selectPromptPreset(config, kind, PROMPT_KINDS[kind].defaultPreset)
 }
 
 /** 从不可信 RPC 载荷收窄完整配置；字段缺失或类型不对时返回 undefined。 */
 export function sanitizeConfigResponse(raw: unknown): ProactiveCompactionConfig | undefined {
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined
-  const src = raw as Record<string, unknown>
+  if (!isRecord(raw)) return undefined
+  if (typeof raw.enabled !== "boolean") return undefined
 
-  if (typeof src.enabled !== "boolean") return undefined
-
-  return normalizeConfig(src, DEFAULT_CONFIG)
+  return parseStoredConfig(raw)
 }

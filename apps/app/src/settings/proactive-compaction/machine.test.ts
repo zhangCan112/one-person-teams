@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { addCustomPreset, DEFAULT_CONFIG, normalizeConfig, updateCustomPreset } from "opencode-proactive-compaction/config"
+import { addCustomPreset, applyConfigPatch, DEFAULT_CONFIG, updateCustomPreset } from "opencode-proactive-compaction/config"
 import {
   createProactiveCompactionPageState,
   initialLoadEffect,
@@ -50,8 +50,8 @@ describe("proactive-compaction settings machine", () => {
       config: DEFAULT_CONFIG,
     }).state
 
-    const firstNext = normalizeConfig({ enabled: true, thresholdPercent: 70 }, DEFAULT_CONFIG)
-    const secondNext = normalizeConfig({ enabled: true, thresholdPercent: 55 }, DEFAULT_CONFIG)
+    const firstNext = applyConfigPatch(DEFAULT_CONFIG, { enabled: true, thresholdPercent: 70 })
+    const secondNext = applyConfigPatch(DEFAULT_CONFIG, { enabled: true, thresholdPercent: 55 })
 
     const s1 = transitionProactiveCompactionPage(ready, { type: "save.requested", next: firstNext })
     expect(selectSaving(s1.state)).toBe(true)
@@ -88,7 +88,7 @@ describe("proactive-compaction settings machine", () => {
     const readyA = transitionProactiveCompactionPage(init, {
       type: "load.succeeded",
       attempt: 1,
-      config: normalizeConfig({ enabled: true }, DEFAULT_CONFIG),
+      config: applyConfigPatch(DEFAULT_CONFIG, { enabled: true }),
     }).state
 
     const switched = transitionProactiveCompactionPage(readyA, { type: "server.synced", serverKey: "srv-b" })
@@ -98,7 +98,7 @@ describe("proactive-compaction settings machine", () => {
   })
 
   test("renaming a custom preset emits a save effect even when active prompt text is unchanged", () => {
-    const withCustom = addCustomPreset(normalizeConfig({ enabled: true }, DEFAULT_CONFIG), "summary", {
+    const withCustom = addCustomPreset(applyConfigPatch(DEFAULT_CONFIG, { enabled: true }), "summary", {
       name: "Draft One",
       prompt: "Custom summary instructions",
     })

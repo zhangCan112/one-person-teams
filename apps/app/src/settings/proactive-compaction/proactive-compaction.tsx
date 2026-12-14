@@ -4,27 +4,22 @@ import { Select } from "@opt-harness/ui/select"
 import { Switch } from "@opt-harness/ui/switch"
 import {
   addCustomPreset,
+  applyConfigPatch,
   DEFAULT_CONFIG,
   deleteCustomPreset,
   LIMITS,
-  normalizeConfig,
+  promptPresetOptions,
+  promptPresetSourceNote,
+  promptSlot,
+  resetPromptPreset,
   sanitizeConfigResponse,
+  selectPromptPreset,
   updateCustomPreset,
   type CustomPromptPreset,
   type ProactiveCompactionConfig,
-  type ReminderPresetSelection,
-  type SummaryPresetSelection,
+  type PromptKind,
   type ThresholdMode,
 } from "opencode-proactive-compaction/config"
-import {
-  DEFAULT_REMINDER_PRESET,
-  DEFAULT_SUMMARY_PRESET,
-  findReminderPreset,
-  findSummaryPreset,
-  REMINDER_PLACEHOLDERS,
-  REMINDER_PRESETS,
-  SUMMARY_PRESETS,
-} from "opencode-proactive-compaction/presets"
 import { ProactiveCompaction } from "opencode-proactive-compaction/rpc"
 import {
   createEffect,
@@ -353,10 +348,130 @@ function PromptEditor(props: {
   )
 }
 
-type PresetOption<V extends string> = {
-  readonly value: V
-  readonly label: string
-  readonly group: string
+const PROMPT_SECTION_I18N = {
+  reminder: {
+    sectionTitle: "settings.proactiveCompaction.section.reminderPrompt",
+    presetTitle: "settings.proactiveCompaction.reminderPreset.title",
+    presetDescription: "settings.proactiveCompaction.reminderPreset.description",
+    presetAction: "settings-proactive-compaction-preset",
+    builtInLabel: "settings.proactiveCompaction.reminderPreset",
+    customNameKey: "settings.proactiveCompaction.defaultCustomName.reminder",
+  },
+  summary: {
+    sectionTitle: "settings.proactiveCompaction.section.summaryPrompt",
+    presetTitle: "settings.proactiveCompaction.summaryPreset.title",
+    presetDescription: "settings.proactiveCompaction.summaryPreset.description",
+    presetAction: "settings-proactive-compaction-summary-preset",
+    builtInLabel: "settings.proactiveCompaction.summaryPreset",
+    customNameKey: "settings.proactiveCompaction.defaultCustomName.summary",
+  },
+} as const
+
+function PromptSection(props: {
+  readonly kind: PromptKind
+  readonly config: ProactiveCompactionConfig
+  readonly disabled: boolean
+  readonly saving: boolean
+  readonly labels: PromptEditorLabels
+  readonly onApply: (next: ProactiveCompactionConfig) => void
+}) {
+  const language = useLanguage()
+  const keys = () => PROMPT_SECTION_I18N[props.kind]
+  const slot = createMemo(() => promptSlot(props.config, props.kind))
+  const options = createMemo(() =>
+    promptPresetOptions(props.config, props.kind, {
+      customGroup: language.t("settings.proactiveCompaction.presetGroup.custom"),
+      builtInGroup: language.t("settings.proactiveCompaction.presetGroup.builtin"),
+      custom: language.t("settings.proactiveCompaction.preset.custom"),
+      builtIn: (kind, id) =>
+        language.t(`${PROMPT_SECTION_I18N[kind].builtInLabel}.${id}` as Parameters<typeof language.t>[0]),
+    }),
+  )
+  const sourceNote = createMemo(() =>
+    promptPresetSourceNote(props.config, props.kind, {
+      custom: (name) => language.t("settings.proactiveCompaction.customPresetSource", { name }),
+      builtIn: (source) => language.t("settings.proactiveCompaction.presetSource", { source }),
+      fallback: language.t("settings.proactiveCompaction.customHint"),
+    }),
+  )
+
+  const nextCustomName = () => {
+    const existing = slot().customPresets
+    const taken = new Set(existing.map((item) => item.name))
+    const key = PROMPT_SECTION_I18N[props.kind].customNameKey
+    for (let n = 1; n <= existing.length + 1; n++) {
+      const candidate = language.t(key, { n: String(n) })
+      if (!taken.has(candidate)) return candidate
+    }
+    return language.t(key, { n: String(existing.length + 1) })
+  }
+
+  const updatePrompt = (prompt: string) => {
+    const current = slot().activeCustomPreset
+    if (current) props.onApply(updateCustomPreset(props.config, props.kind, current.id, { prompt }))
+  }
+
+  const createPreset = (name: string, prompt: string) =>
+    props.onApply(addCustomPreset(props.config, props.kind, { name, prompt }))
+
+  const renamePreset = (name: string) => {
+    const current = slot().activeCustomPreset
+    if (current) props.onApply(updateCustomPreset(props.config, props.kind, current.id, { name }))
+  }
+
+  const deletePreset = () => {
+    const current = slot().activeCustomPreset
+    if (current) props.onApply(deleteCustomPreset(props.config, props.kind, current.id))
+  }
+
+  return (
+    <section class="settings-section settings-proactive-compaction-section" data-disabled={props.disabled ? "true" : undefined}>
+      <h3 class="settings-section-title">{language.t(keys().sectionTitle)}</h3>
+      <SettingsList>
+        <SettingsRow
+          title={language.t(keys().presetTitle)}
+          description={language.t(keys().presetDescription)}
+        >
+          <Select
+            data-action={keys().presetAction}
+            options={options()}
+            current={options().find((opt) => opt.value === slot().preset)}
+            value={(opt) => opt.value}
+            label={(opt) => opt.label}
+            groupBy={(opt) => opt.group}
+            disabled={props.disabled}
+            placement="bottom-end"
+            gutter={6}
+            onSelect={(opt) => {
+              if (!opt || opt.value === "custom") return
+              props.onApply(selectPromptPreset(props.config, props.kind, opt.value))
+            }}
+          />
+        </SettingsRow>
+
+        <PromptEditor
+          presetKey={slot().preset}
+          value={slot().prompt}
+          disabled={props.disabled}
+          saving={props.saving}
+          ariaLabel={language.t(keys().sectionTitle)}
+          sourceNote={sourceNote()}
+          placeholders={slot().placeholders}
+          activeCustomPreset={slot().activeCustomPreset}
+          canCreateCustom={slot().canCreateCustom}
+          isDefaultPreset={slot().isDefaultPreset}
+          isLegacyCustom={slot().isLegacyCustom}
+          suggestedName={nextCustomName()}
+          labels={props.labels}
+          onUpdateCustom={updatePrompt}
+          onCreateCustom={createPreset}
+          onRenameCustom={renamePreset}
+          onDeleteCustom={deletePreset}
+          onResetDefault={() => props.onApply(resetPromptPreset(props.config, props.kind))}
+        />
+      </SettingsList>
+    </section>
+  )
 }
 
 export const SettingsProactiveCompaction: Component = () => {
@@ -461,108 +576,13 @@ export const SettingsProactiveCompaction: Component = () => {
   }
 
   const patchConfig = (patch: Partial<ProactiveCompactionConfig>) => {
-    applyConfig(normalizeConfig(patch, config()))
+    applyConfig(applyConfigPatch(config(), patch))
   }
 
   const thresholdModeOptions = createMemo((): { value: ThresholdMode; label: string }[] => [
     { value: "percent", label: language.t("settings.proactiveCompaction.mode.percent") },
     { value: "tokens", label: language.t("settings.proactiveCompaction.mode.tokens") },
   ])
-
-  const activeReminderCustom = createMemo(() =>
-    config().customReminderPresets.find((item) => item.id === config().reminderPreset),
-  )
-
-  const activeSummaryCustom = createMemo(() =>
-    config().customSummaryPresets.find((item) => item.id === config().summaryPreset),
-  )
-
-  const reminderPresetOptions = createMemo((): PresetOption<ReminderPresetSelection>[] => {
-    const customList = config().customReminderPresets
-    const useGroups = customList.length > 0
-    const customGroup = useGroups ? language.t("settings.proactiveCompaction.presetGroup.custom") : ""
-    const builtInGroup = useGroups ? language.t("settings.proactiveCompaction.presetGroup.builtin") : ""
-
-    const options: PresetOption<ReminderPresetSelection>[] = [
-      ...customList.map((item) => ({
-        value: item.id as ReminderPresetSelection,
-        label: item.name,
-        group: customGroup,
-      })),
-      ...REMINDER_PRESETS.map((item) => ({
-        value: item.id as ReminderPresetSelection,
-        label: language.t(`settings.proactiveCompaction.reminderPreset.${item.id}` as Parameters<typeof language.t>[0]),
-        group: builtInGroup,
-      })),
-    ]
-    if (config().reminderPreset === "custom") {
-      options.unshift({
-        value: "custom",
-        label: language.t("settings.proactiveCompaction.preset.custom"),
-        group: customGroup,
-      })
-    }
-    return options
-  })
-
-  const summaryPresetOptions = createMemo((): PresetOption<SummaryPresetSelection>[] => {
-    const customList = config().customSummaryPresets
-    const useGroups = customList.length > 0
-    const customGroup = useGroups ? language.t("settings.proactiveCompaction.presetGroup.custom") : ""
-    const builtInGroup = useGroups ? language.t("settings.proactiveCompaction.presetGroup.builtin") : ""
-
-    const options: PresetOption<SummaryPresetSelection>[] = [
-      ...customList.map((item) => ({
-        value: item.id as SummaryPresetSelection,
-        label: item.name,
-        group: customGroup,
-      })),
-      ...SUMMARY_PRESETS.map((item) => ({
-        value: item.id as SummaryPresetSelection,
-        label: language.t(`settings.proactiveCompaction.summaryPreset.${item.id}` as Parameters<typeof language.t>[0]),
-        group: builtInGroup,
-      })),
-    ]
-    if (config().summaryPreset === "custom") {
-      options.unshift({
-        value: "custom",
-        label: language.t("settings.proactiveCompaction.preset.custom"),
-        group: customGroup,
-      })
-    }
-    return options
-  })
-
-  const nudgeSourceNote = createMemo(() => {
-    const custom = activeReminderCustom()
-    if (custom) return language.t("settings.proactiveCompaction.customPresetSource", { name: custom.name })
-    const preset = findReminderPreset(config().reminderPreset)
-    return preset
-      ? language.t("settings.proactiveCompaction.presetSource", { source: preset.source })
-      : language.t("settings.proactiveCompaction.customHint")
-  })
-
-  const summarySourceNote = createMemo(() => {
-    const custom = activeSummaryCustom()
-    if (custom) return language.t("settings.proactiveCompaction.customPresetSource", { name: custom.name })
-    const preset = findSummaryPreset(config().summaryPreset)
-    return preset
-      ? language.t("settings.proactiveCompaction.presetSource", { source: preset.source })
-      : language.t("settings.proactiveCompaction.customHint")
-  })
-
-  const nextCustomName = (kind: "reminder" | "summary", existing: readonly CustomPromptPreset[]): string => {
-    const taken = new Set(existing.map((item) => item.name))
-    const key =
-      kind === "reminder"
-        ? "settings.proactiveCompaction.defaultCustomName.reminder"
-        : "settings.proactiveCompaction.defaultCustomName.summary"
-    for (let n = 1; n <= existing.length + 1; n++) {
-      const candidate = language.t(key, { n: String(n) })
-      if (!taken.has(candidate)) return candidate
-    }
-    return language.t(key, { n: String(existing.length + 1) })
-  }
 
   const editorLabels = createMemo(
     (): PromptEditorLabels => ({
@@ -732,120 +752,23 @@ export const SettingsProactiveCompaction: Component = () => {
               </SettingsList>
             </section>
 
-            <section class="settings-section settings-proactive-compaction-section" data-disabled={!active() ? "true" : undefined}>
-              <h3 class="settings-section-title">{language.t("settings.proactiveCompaction.section.reminderPrompt")}</h3>
-              <SettingsList>
-                <SettingsRow
-                  title={language.t("settings.proactiveCompaction.reminderPreset.title")}
-                  description={language.t("settings.proactiveCompaction.reminderPreset.description")}
-                >
-                  <Select
-                    data-action="settings-proactive-compaction-preset"
-                    options={reminderPresetOptions()}
-                    current={reminderPresetOptions().find((opt) => opt.value === config().reminderPreset)}
-                    value={(opt) => opt.value}
-                    label={(opt) => opt.label}
-                    groupBy={(opt) => opt.group}
-                    disabled={!active()}
-                    placement="bottom-end"
-                    gutter={6}
-                    onSelect={(opt) => {
-                      if (!opt || opt.value === "custom") return
-                      patchConfig({ reminderPreset: opt.value })
-                    }}
-                  />
-                </SettingsRow>
+            <PromptSection
+              kind="reminder"
+              config={config()}
+              disabled={!active()}
+              saving={saving()}
+              labels={editorLabels()}
+              onApply={applyConfig}
+            />
 
-                <PromptEditor
-                  presetKey={config().reminderPreset}
-                  value={config().reminderPrompt}
-                  disabled={!active()}
-                  saving={saving()}
-                  ariaLabel={language.t("settings.proactiveCompaction.section.reminderPrompt")}
-                  sourceNote={nudgeSourceNote()}
-                  placeholders={REMINDER_PLACEHOLDERS}
-                  activeCustomPreset={activeReminderCustom()}
-                  canCreateCustom={config().customReminderPresets.length < LIMITS.maxCustomPresets}
-                  isDefaultPreset={config().reminderPreset === DEFAULT_REMINDER_PRESET}
-                  isLegacyCustom={config().reminderPreset === "custom"}
-                  suggestedName={nextCustomName("reminder", config().customReminderPresets)}
-                  labels={editorLabels()}
-                  onUpdateCustom={(prompt) => {
-                    const current = activeReminderCustom()
-                    if (current) applyConfig(updateCustomPreset(config(), "reminder", current.id, { prompt }))
-                  }}
-                  onCreateCustom={(name, prompt) =>
-                    applyConfig(addCustomPreset(config(), "reminder", { name, prompt }))
-                  }
-                  onRenameCustom={(name) => {
-                    const current = activeReminderCustom()
-                    if (current) applyConfig(updateCustomPreset(config(), "reminder", current.id, { name }))
-                  }}
-                  onDeleteCustom={() => {
-                    const current = activeReminderCustom()
-                    if (current) applyConfig(deleteCustomPreset(config(), "reminder", current.id))
-                  }}
-                  onResetDefault={() => patchConfig({ reminderPreset: DEFAULT_REMINDER_PRESET })}
-                />
-              </SettingsList>
-            </section>
-
-            <section class="settings-section settings-proactive-compaction-section" data-disabled={!active() ? "true" : undefined}>
-              <h3 class="settings-section-title">{language.t("settings.proactiveCompaction.section.summaryPrompt")}</h3>
-              <SettingsList>
-                <SettingsRow
-                  title={language.t("settings.proactiveCompaction.summaryPreset.title")}
-                  description={language.t("settings.proactiveCompaction.summaryPreset.description")}
-                >
-                  <Select
-                    data-action="settings-proactive-compaction-summary-preset"
-                    options={summaryPresetOptions()}
-                    current={summaryPresetOptions().find((opt) => opt.value === config().summaryPreset)}
-                    value={(opt) => opt.value}
-                    label={(opt) => opt.label}
-                    groupBy={(opt) => opt.group}
-                    disabled={!active()}
-                    placement="bottom-end"
-                    gutter={6}
-                    onSelect={(opt) => {
-                      if (!opt || opt.value === "custom") return
-                      patchConfig({ summaryPreset: opt.value })
-                    }}
-                  />
-                </SettingsRow>
-
-                <PromptEditor
-                  presetKey={config().summaryPreset}
-                  value={config().summaryPrompt}
-                  disabled={!active()}
-                  saving={saving()}
-                  ariaLabel={language.t("settings.proactiveCompaction.section.summaryPrompt")}
-                  sourceNote={summarySourceNote()}
-                  activeCustomPreset={activeSummaryCustom()}
-                  canCreateCustom={config().customSummaryPresets.length < LIMITS.maxCustomPresets}
-                  isDefaultPreset={config().summaryPreset === DEFAULT_SUMMARY_PRESET}
-                  isLegacyCustom={config().summaryPreset === "custom"}
-                  suggestedName={nextCustomName("summary", config().customSummaryPresets)}
-                  labels={editorLabels()}
-                  onUpdateCustom={(prompt) => {
-                    const current = activeSummaryCustom()
-                    if (current) applyConfig(updateCustomPreset(config(), "summary", current.id, { prompt }))
-                  }}
-                  onCreateCustom={(name, prompt) =>
-                    applyConfig(addCustomPreset(config(), "summary", { name, prompt }))
-                  }
-                  onRenameCustom={(name) => {
-                    const current = activeSummaryCustom()
-                    if (current) applyConfig(updateCustomPreset(config(), "summary", current.id, { name }))
-                  }}
-                  onDeleteCustom={() => {
-                    const current = activeSummaryCustom()
-                    if (current) applyConfig(deleteCustomPreset(config(), "summary", current.id))
-                  }}
-                  onResetDefault={() => patchConfig({ summaryPreset: DEFAULT_SUMMARY_PRESET })}
-                />
-              </SettingsList>
-            </section>
+            <PromptSection
+              kind="summary"
+              config={config()}
+              disabled={!active()}
+              saving={saving()}
+              labels={editorLabels()}
+              onApply={applyConfig}
+            />
           </Match>
         </SolidSwitch>
       </div>

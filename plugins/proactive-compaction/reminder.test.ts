@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { DEFAULT_CONFIG, normalizeConfig } from "./config"
+import { applyConfigPatch, DEFAULT_CONFIG } from "./config"
 import {
   appendReminderToMessages,
   createSessionCompactionState,
@@ -18,7 +18,7 @@ import {
 } from "./reminder"
 
 const enabledConfig = (overrides: Record<string, unknown> = {}) =>
-  normalizeConfig({ enabled: true, ...overrides }, DEFAULT_CONFIG)
+  applyConfigPatch(DEFAULT_CONFIG, { enabled: true, ...overrides })
 
 /** 百万词元窗口：官方预写起点约 790k，不会干扰常规阈值测试。 */
 const WIDE = 1_000_000

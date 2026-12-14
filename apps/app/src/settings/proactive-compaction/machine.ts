@@ -1,4 +1,4 @@
-import type { CustomPromptPreset, ProactiveCompactionConfig } from "opencode-proactive-compaction/config"
+import { sameConfig, type ProactiveCompactionConfig } from "opencode-proactive-compaction/config"
 
 export const PROACTIVE_COMPACTION_TIMEOUT_MS = 15_000
 
@@ -65,31 +65,6 @@ export function createProactiveCompactionPageState(serverKey: string): Proactive
 export function initialLoadEffect(state: ProactiveCompactionPageState): readonly ProactiveCompactionPageEffect[] {
   if (state.status !== "loading") return []
   return [{ type: "load", attempt: state.attempt, serverKey: state.serverKey, timeoutMs: PROACTIVE_COMPACTION_TIMEOUT_MS }]
-}
-
-function sameCustomPresets(a: readonly CustomPromptPreset[], b: readonly CustomPromptPreset[]): boolean {
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    if (a[i]!.id !== b[i]!.id || a[i]!.name !== b[i]!.name || a[i]!.prompt !== b[i]!.prompt) return false
-  }
-  return true
-}
-
-function sameConfig(a: ProactiveCompactionConfig, b: ProactiveCompactionConfig): boolean {
-  return (
-    a.enabled === b.enabled &&
-    a.thresholdMode === b.thresholdMode &&
-    a.thresholdPercent === b.thresholdPercent &&
-    a.thresholdTokens === b.thresholdTokens &&
-    a.cooldownSteps === b.cooldownSteps &&
-    a.keepRecentMessages === b.keepRecentMessages &&
-    a.reminderPreset === b.reminderPreset &&
-    a.reminderPrompt === b.reminderPrompt &&
-    sameCustomPresets(a.customReminderPresets, b.customReminderPresets) &&
-    a.summaryPreset === b.summaryPreset &&
-    a.summaryPrompt === b.summaryPrompt &&
-    sameCustomPresets(a.customSummaryPresets, b.customSummaryPresets)
-  )
 }
 
 export function selectDisplayedConfig(state: ProactiveCompactionPageState): ProactiveCompactionConfig | undefined {
