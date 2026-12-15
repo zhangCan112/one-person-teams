@@ -10,10 +10,17 @@ export const PinpointSelection = Schema.Struct({
   comment: Schema.String,
 })
 
+export const PinpointChoiceAnswer = Schema.Struct({
+  selected: Schema.Array(Schema.String),
+  custom: Schema.String,
+  customSelected: Schema.Boolean,
+})
+
 export const PinpointDraft = Schema.Struct({
   overall: Schema.String,
   points: Schema.Record(Schema.String, Schema.String),
   selections: Schema.optional(Schema.Record(Schema.String, Schema.Array(PinpointSelection))),
+  answers: Schema.optional(Schema.Record(Schema.String, PinpointChoiceAnswer)),
   unannotated: Schema.Literals(["undecided", "agreed"]),
 })
 

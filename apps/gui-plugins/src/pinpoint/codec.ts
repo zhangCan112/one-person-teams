@@ -5,10 +5,22 @@ export const FEEDBACK_FIELD = "feedback"
 
 export type PinpointUnannotated = "undecided" | "agreed"
 
+export interface PinpointChoiceOption {
+  readonly id: string
+  readonly label: string
+  readonly description?: string
+}
+
+export interface PinpointChoices {
+  readonly multiple: boolean
+  readonly options: readonly PinpointChoiceOption[]
+}
+
 export interface PinpointPoint {
   readonly id: string
   readonly title?: string
   readonly content: string
+  readonly choices?: PinpointChoices
 }
 
 export interface PinpointReview {
@@ -32,12 +44,25 @@ export interface PinpointSelectionAnnotation {
   readonly comment: string
 }
 
+export interface PinpointChoiceDraft {
+  readonly selected: readonly string[]
+  readonly custom: string
+  readonly customSelected: boolean
+}
+
 export interface PinpointDraftLike {
   readonly overall: string
   readonly points: Readonly<Record<string, string>>
   readonly selections?: Readonly<Record<string, readonly PinpointSelectionAnnotation[]>>
+  readonly answers?: Readonly<Record<string, PinpointChoiceDraft | undefined>>
   readonly unannotated: PinpointUnannotated
 }
+
+const EMPTY_ANSWER: PinpointChoiceDraft = Object.freeze({
+  selected: Object.freeze([]),
+  custom: "",
+  customSelected: false,
+})
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -60,7 +85,36 @@ export function decodeReview(form: PinpointFormLike): PinpointReview | undefined
     if (item.title !== undefined && typeof item.title !== "string") return undefined
     seen.add(id)
     const title = typeof item.title === "string" && item.title.trim() ? item.title.trim() : undefined
-    points.push(title ? { id, title, content } : { id, content })
+    let choices: PinpointChoices | undefined
+    if (item.choices !== undefined) {
+      if (!isRecord(item.choices)) return undefined
+      const rawMultiple = item.choices.multiple
+      if (rawMultiple !== undefined && typeof rawMultiple !== "boolean") return undefined
+      const rawOptions = item.choices.options
+      if (!Array.isArray(rawOptions) || rawOptions.length === 0) return undefined
+      const optionIDs = new Set<string>()
+      const options: PinpointChoiceOption[] = []
+      for (const rawOption of rawOptions) {
+        if (!isRecord(rawOption)) return undefined
+        const optionID = typeof rawOption.id === "string" ? rawOption.id.trim() : ""
+        const label = typeof rawOption.label === "string" ? rawOption.label.trim() : ""
+        if (!optionID || optionIDs.has(optionID) || !label) return undefined
+        if (rawOption.description !== undefined && typeof rawOption.description !== "string") return undefined
+        optionIDs.add(optionID)
+        const description =
+          typeof rawOption.description === "string" && rawOption.description.trim()
+            ? rawOption.description.trim()
+            : undefined
+        options.push(description ? { id: optionID, label, description } : { id: optionID, label })
+      }
+      choices = { multiple: rawMultiple === true, options }
+    }
+    points.push({
+      id,
+      ...(title ? { title } : {}),
+      content,
+      ...(choices ? { choices } : {}),
+    })
   }
 
   if (metadata.summary !== undefined && typeof metadata.summary !== "string") return undefined
@@ -96,6 +150,21 @@ export function selectionsOf(draft: PinpointDraftLike, pointID: string): readonl
   return draft.selections?.[pointID] ?? []
 }
 
+/** 某个选择题要点的作答草稿；没有时给一个空答案。 */
+export function choiceAnswerOf(draft: PinpointDraftLike, pointID: string): PinpointChoiceDraft {
+  return draft.answers?.[pointID] ?? EMPTY_ANSWER
+}
+
+/** 选择题答案是否有实际内容：选了选项，或启用了自定义答案且输入非空。 */
+export function choiceAnswerPresent(answer: PinpointChoiceDraft): boolean {
+  return answer.selected.length > 0 || (answer.customSelected && answer.custom.trim().length > 0)
+}
+
+/** 一个选择题要点是否已作答。 */
+export function choiceAnswered(draft: PinpointDraftLike, pointID: string): boolean {
+  return choiceAnswerPresent(choiceAnswerOf(draft, pointID))
+}
+
 /** 一个要点下有内容的批注条数：整点批注 + 各条所选文字批注（空输入不算）。 */
 export function pointCommentCount(draft: PinpointDraftLike, pointID: string): number {
   const general = (draft.points[pointID] ?? "").trim() ? 1 : 0
@@ -110,22 +179,31 @@ export function annotationCount(review: PinpointReview, draft: PinpointDraftLike
   return count
 }
 
-/** 至少有一条批注的要点数量；进度条与“未批注要点”语义按要点算。 */
-export function annotatedPointCount(review: PinpointReview, draft: PinpointDraftLike): number {
+/** 已作答的选择题要点数量。 */
+export function answeredChoiceCount(review: PinpointReview, draft: PinpointDraftLike): number {
   let count = 0
   for (const point of review.points) {
-    if (pointCommentCount(draft, point.id) > 0) count++
+    if (point.choices && choiceAnswered(draft, point.id)) count++
   }
   return count
 }
 
-/** 尚未批注的要点数量。 */
+/** 至少有一条批注或已作答的选择题要点数量；进度条与“未批注要点”语义按要点算。 */
+export function addressedPointCount(review: PinpointReview, draft: PinpointDraftLike): number {
+  let count = 0
+  for (const point of review.points) {
+    if (pointCommentCount(draft, point.id) > 0 || (point.choices && choiceAnswered(draft, point.id))) count++
+  }
+  return count
+}
+
+/** 尚未批注且未作答的要点数量。 */
 export function unannotatedCount(review: PinpointReview, draft: PinpointDraftLike): number {
-  return review.points.length - annotatedPointCount(review, draft)
+  return review.points.length - addressedPointCount(review, draft)
 }
 
 export function draftIsEmpty(review: PinpointReview, draft: PinpointDraftLike): boolean {
-  return annotationCount(review, draft) === 0 && !draft.overall.trim()
+  return annotationCount(review, draft) === 0 && answeredChoiceCount(review, draft) === 0 && !draft.overall.trim()
 }
 
 /** 构造 session.form.reply 的 answer：feedback 字段是 JSON 字符串。 */
@@ -145,10 +223,23 @@ export function buildFeedbackAnswer(
     if (general) entries.push({ pointId: point.id, comment: general })
     return entries
   })
+  const answers = review.points.flatMap((point) => {
+    if (!point.choices) return []
+    const raw = choiceAnswerOf(draft, point.id)
+    let selected = point.choices.options
+      .filter((option) => raw.selected.includes(option.id))
+      .map((option) => option.id)
+    if (!point.choices.multiple) selected = selected.slice(0, 1)
+    const custom = raw.customSelected && raw.custom.trim() ? raw.custom.trim() : ""
+    if (!point.choices.multiple && custom) selected = []
+    if (selected.length === 0 && !custom) return []
+    return [{ pointId: point.id, selected, ...(custom ? { custom } : {}) }]
+  })
   const overall = draft.overall.trim()
   const payload = {
     version: PINPOINT_VERSION,
     annotations,
+    ...(answers.length > 0 ? { answers } : {}),
     ...(overall ? { overall } : {}),
     unannotated: draft.unannotated === "agreed" ? "agreed" : "undecided",
   }

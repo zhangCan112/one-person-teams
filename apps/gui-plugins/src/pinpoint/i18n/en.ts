@@ -10,12 +10,16 @@ export default {
   "pill.pending.other": "{{count}} Pinpoint reviews",
   "pill.notes.one": "Pinpoint · {{count}} note",
   "pill.notes.other": "Pinpoint · {{count}} notes",
+  "pill.answers.one": "Pinpoint · {{count}} answered",
+  "pill.answers.other": "Pinpoint · {{count}} answered",
 
   "header.kicker": "Pinpoint review",
   "header.points.one": "{{count}} point",
   "header.points.other": "{{count}} points",
   "header.notes.one": "{{count}} note",
   "header.notes.other": "{{count}} notes",
+  "header.answers.one": "{{count}} answered",
+  "header.answers.other": "{{count}} answered",
   "header.fallbackTitle": "Review request",
 
   "point.addNote": "Add a note",
@@ -23,6 +27,14 @@ export default {
   "point.noteAria": "Your note on point {{number}}",
   "point.notePlaceholder": "What should change here? Be specific…",
   "point.removeNote": "Remove",
+
+  "choice.singleHint": "Choose one",
+  "choice.multiHint": "Choose any that apply",
+  "choice.aria": "Choices for point {{number}}",
+  "choice.other": "Other",
+  "choice.otherHint": "Type your own answer",
+  "choice.customPlaceholder": "Type your own answer…",
+  "choice.customAria": "Your custom answer for point {{number}}",
 
   "selection.annotate": "Annotate selection",
   "selection.placeholder": "What should change in this passage?…",
@@ -35,12 +47,14 @@ export default {
   "unannotated.label": "Unannotated points",
   "unannotated.undecided": "Undecided",
   "unannotated.agreed": "Agree as-is",
-  "unannotated.none": "All points annotated",
+  "unannotated.none": "All points addressed",
   "unannotated.hint": "Tell the agent what the points you did not annotate mean.",
 
   "footer.noNotes": "No notes yet",
   "footer.notes.one": "{{count}} note",
   "footer.notes.other": "{{count}} notes",
+  "footer.answers.one": "{{count}} answer",
+  "footer.answers.other": "{{count}} answers",
   "footer.progress": "{{done}} of {{total}} points annotated",
 
   "actions.submit": "Send feedback",

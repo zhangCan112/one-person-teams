@@ -18,13 +18,20 @@ export const MAX_COMMENT = 8_000
 export const MAX_OVERALL = 8_000
 export const MAX_QUOTE = 1_000
 export const MAX_ANNOTATIONS = 100
+export const MAX_OPTIONS = 20
+export const MAX_OPTION_ID = 64
+export const MAX_OPTION_LABEL = 200
+export const MAX_OPTION_DESCRIPTION = 1_000
+export const MAX_CHOICE_CUSTOM = 2_000
 
 export const PINPOINT_DESCRIPTION =
-  "Ask the user to review a plan, proposal, or long text point by point in the Pinpoint panel, and wait for their annotations. " +
-  "Use it when the user should review or approve structured material before you continue, such as a handoff plan, a staged-goal plan, or a design draft. " +
-  "Split the material into self-contained points; each point becomes one review item the user can annotate, and they can also leave one overall note. " +
-  "The call blocks until the user submits their review, cancels it, or stops the call. Do not use it for quick questions with a few choices (use question), " +
-  "for trivial confirmation, or when you can resolve the matter yourself. When it returns annotations, revise the work accordingly; if the revision needs another review, call pinpoint again with the updated points."
+  "Ask the user to review a plan, proposal, or long text point by point in the Pinpoint panel, and wait for their annotations and answers. " +
+  "Use it when the user should review or approve structured material before you continue (such as a handoff plan, a staged-goal plan, or a design draft), or when you need one or more structured questions answered. " +
+  "Split the material into self-contained points; each point is either a text review item the user can annotate, or a choice question. " +
+  "A choice question sets `choices` with one or more options; single-select is the default and `multiple: true` makes it multi-select. " +
+  "The user can always type a custom answer, so do not add an 'Other' option yourself, and do not fake choices with Markdown checkboxes or lists. " +
+  "The review also has one overall note field. The call blocks until the user submits, cancels, or stops the call. " +
+  "When it returns annotations and answers, revise the work accordingly; if the revision needs another review, call pinpoint again with the updated points."
 
 export const PINPOINT_INPUT = {
   type: "object",
@@ -42,7 +49,7 @@ export const PINPOINT_INPUT = {
       minItems: 1,
       maxItems: MAX_POINTS,
       description:
-        "The review items, in reading order. Each item is shown as a numbered section with its own annotation field.",
+        "The review items, in reading order. Each item is shown as a numbered section with its own annotation field; items with `choices` also show selectable options.",
       items: {
         type: "object",
         properties: {
@@ -57,7 +64,47 @@ export const PINPOINT_INPUT = {
           },
           content: {
             type: "string",
-            description: "The point's content in Markdown. Keep it self-contained and focused on one reviewable idea.",
+            description:
+              "The point's content in Markdown. For a choice point this is the question or prompt shown above the options. Keep it self-contained and focused on one reviewable idea.",
+          },
+          choices: {
+            type: "object",
+            description:
+              "Turn this point into a selectable question. Single-select is the default; set `multiple: true` for multi-select. The user can always type a custom answer, so do not add an 'Other' option yourself.",
+            properties: {
+              multiple: {
+                type: "boolean",
+                description: "Allow selecting more than one option. Defaults to false (single-select).",
+              },
+              options: {
+                type: "array",
+                minItems: 1,
+                maxItems: MAX_OPTIONS,
+                description: "The offered options, in reading order.",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: {
+                      type: "string",
+                      description:
+                        "Optional stable identifier for this option (letters, digits, dot, dash, underscore; at most 64 characters). Unique within the point. Generated as o1, o2, ... when omitted.",
+                    },
+                    label: {
+                      type: "string",
+                      description: "Short option text shown next to the radio button or checkbox.",
+                    },
+                    description: {
+                      type: "string",
+                      description: "Optional supporting detail shown under the option label.",
+                    },
+                  },
+                  required: ["label"],
+                  additionalProperties: false,
+                },
+              },
+            },
+            required: ["options"],
+            additionalProperties: false,
           },
         },
         required: ["content"],
@@ -69,10 +116,22 @@ export const PINPOINT_INPUT = {
   additionalProperties: false,
 } as const
 
+export interface PinpointChoiceOption {
+  readonly id: string
+  readonly label: string
+  readonly description?: string
+}
+
+export interface PinpointChoices {
+  readonly multiple: boolean
+  readonly options: readonly PinpointChoiceOption[]
+}
+
 export interface PinpointPoint {
   readonly id: string
   readonly title?: string
   readonly content: string
+  readonly choices?: PinpointChoices
 }
 
 export interface PinpointReview {
@@ -91,6 +150,100 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
+}
+
+type ChoiceParseResult =
+  | { readonly ok: true; readonly choices?: PinpointChoices }
+  | { readonly ok: false; readonly error: string }
+
+function parseChoices(raw: unknown, index: number): ChoiceParseResult {
+  if (raw === undefined) return { ok: true }
+  if (!isRecord(raw)) return { ok: false, error: `points[${index}].choices must be an object when provided` }
+
+  const rawMultiple = raw.multiple
+  if (rawMultiple !== undefined && typeof rawMultiple !== "boolean")
+    return { ok: false, error: `points[${index}].choices.multiple must be a boolean when provided` }
+
+  const rawOptions = raw.options
+  if (!Array.isArray(rawOptions) || rawOptions.length === 0)
+    return { ok: false, error: `points[${index}].choices.options must be a non-empty array` }
+  if (rawOptions.length > MAX_OPTIONS)
+    return { ok: false, error: `points[${index}].choices.options is limited to ${MAX_OPTIONS} items` }
+
+  const explicit: (string | undefined)[] = []
+  const used = new Set<string>()
+  for (let optionIndex = 0; optionIndex < rawOptions.length; optionIndex++) {
+    const item = rawOptions[optionIndex]
+    if (!isRecord(item))
+      return { ok: false, error: `points[${index}].choices.options[${optionIndex}] must be an object` }
+    const id = item.id
+    if (id === undefined || id === null) {
+      explicit.push(undefined)
+      continue
+    }
+    if (typeof id !== "string")
+      return { ok: false, error: `points[${index}].choices.options[${optionIndex}].id must be a string when provided` }
+    const trimmed = id.trim()
+    if (!trimmed)
+      return { ok: false, error: `points[${index}].choices.options[${optionIndex}].id must not be empty` }
+    if (trimmed.length > MAX_OPTION_ID)
+      return {
+        ok: false,
+        error: `points[${index}].choices.options[${optionIndex}].id is limited to ${MAX_OPTION_ID} characters`,
+      }
+    if (!ID_PATTERN.test(trimmed))
+      return {
+        ok: false,
+        error: `points[${index}].choices.options[${optionIndex}].id may only use letters, digits, dots, dashes and underscores, and must start with a letter or digit`,
+      }
+    if (used.has(trimmed))
+      return { ok: false, error: `points[${index}].choices.options[${optionIndex}].id "${trimmed}" is used more than once` }
+    used.add(trimmed)
+    explicit.push(trimmed)
+  }
+
+  const options: PinpointChoiceOption[] = []
+  for (let optionIndex = 0; optionIndex < rawOptions.length; optionIndex++) {
+    const item = rawOptions[optionIndex] as Record<string, unknown>
+    const rawLabel = text(item.label)
+    const label = rawLabel?.trim() ?? ""
+    if (!label)
+      return {
+        ok: false,
+        error: `points[${index}].choices.options[${optionIndex}].label must be a non-empty string`,
+      }
+    if (label.length > MAX_OPTION_LABEL)
+      return {
+        ok: false,
+        error: `points[${index}].choices.options[${optionIndex}].label is limited to ${MAX_OPTION_LABEL} characters (got ${label.length})`,
+      }
+
+    const rawDescription = item.description
+    if (rawDescription !== undefined && typeof rawDescription !== "string")
+      return {
+        ok: false,
+        error: `points[${index}].choices.options[${optionIndex}].description must be a string when provided`,
+      }
+    const description = typeof rawDescription === "string" ? rawDescription.trim() : ""
+    if (description.length > MAX_OPTION_DESCRIPTION)
+      return {
+        ok: false,
+        error: `points[${index}].choices.options[${optionIndex}].description is limited to ${MAX_OPTION_DESCRIPTION} characters (got ${description.length})`,
+      }
+
+    let id = explicit[optionIndex]
+    if (id === undefined) {
+      const base = `o${optionIndex + 1}`
+      id = base
+      let suffix = 2
+      while (used.has(id)) id = `${base}-${suffix++}`
+      used.add(id)
+    }
+
+    options.push(description ? { id, label, description } : { id, label })
+  }
+
+  return { ok: true, choices: { multiple: rawMultiple === true, options } }
 }
 
 /** 模型给的参数 → 规范化评审快照，或者给模型看的错误原因。 */
@@ -165,6 +318,9 @@ export function parseReviewInput(input: unknown): ReviewParseResult {
         error: `points[${index}].title is limited to ${MAX_POINT_TITLE} characters (got ${pointTitle.length})`,
       }
 
+    const parsedChoices = parseChoices(item.choices, index)
+    if (!parsedChoices.ok) return { ok: false, error: parsedChoices.error }
+
     let id = explicit[index]
     if (id === undefined) {
       const base = `p${index + 1}`
@@ -174,7 +330,12 @@ export function parseReviewInput(input: unknown): ReviewParseResult {
       used.add(id)
     }
 
-    points.push(pointTitle ? { id, title: pointTitle, content } : { id, content })
+    points.push({
+      id,
+      ...(pointTitle ? { title: pointTitle } : {}),
+      content,
+      ...(parsedChoices.choices ? { choices: parsedChoices.choices } : {}),
+    })
   }
 
   return {
@@ -189,9 +350,16 @@ export interface PinpointAnnotation {
   readonly quote?: string
 }
 
+export interface PinpointChoiceAnswer {
+  readonly pointId: string
+  readonly selected: readonly string[]
+  readonly custom?: string
+}
+
 export interface PinpointFeedback {
   readonly version: 1
   readonly annotations: readonly PinpointAnnotation[]
+  readonly answers: readonly PinpointChoiceAnswer[]
   readonly overall?: string
   readonly unannotated: "undecided" | "agreed"
 }
@@ -248,6 +416,61 @@ export function parseFeedback(answer: unknown): FeedbackParseResult {
     annotations.push(quote ? { pointId, comment, quote } : { pointId, comment })
   }
 
+  const rawAnswers = decoded.answers
+  if (rawAnswers !== undefined && !Array.isArray(rawAnswers))
+    return { ok: false, error: "feedback.answers must be an array" }
+  if ((rawAnswers?.length ?? 0) > MAX_POINTS)
+    return { ok: false, error: `feedback.answers is limited to ${MAX_POINTS} entries` }
+  const answers: PinpointChoiceAnswer[] = []
+  const answeredPoints = new Set<string>()
+  for (let index = 0; index < (rawAnswers?.length ?? 0); index++) {
+    const item = (rawAnswers as unknown[])[index]
+    if (!isRecord(item)) return { ok: false, error: `feedback.answers[${index}] must be an object` }
+    const pointId = text(item.pointId)?.trim() ?? ""
+    if (!pointId) return { ok: false, error: `feedback.answers[${index}].pointId must be a non-empty string` }
+    if (answeredPoints.has(pointId))
+      return { ok: false, error: `feedback.answers has more than one entry for point "${pointId}"` }
+
+    const rawSelected = item.selected
+    if (rawSelected !== undefined && !Array.isArray(rawSelected))
+      return { ok: false, error: `feedback.answers[${index}].selected must be an array when provided` }
+    if ((rawSelected?.length ?? 0) > MAX_OPTIONS)
+      return { ok: false, error: `feedback.answers[${index}].selected is limited to ${MAX_OPTIONS} entries` }
+    const selected: string[] = []
+    const seenSelected = new Set<string>()
+    for (let selectedIndex = 0; selectedIndex < (rawSelected?.length ?? 0); selectedIndex++) {
+      const value = (rawSelected as unknown[])[selectedIndex]
+      if (typeof value !== "string")
+        return { ok: false, error: `feedback.answers[${index}].selected[${selectedIndex}] must be a string` }
+      const id = value.trim()
+      if (!id) return { ok: false, error: `feedback.answers[${index}].selected[${selectedIndex}] must not be empty` }
+      if (id.length > MAX_OPTION_ID || !ID_PATTERN.test(id))
+        return {
+          ok: false,
+          error: `feedback.answers[${index}].selected[${selectedIndex}] is not a valid option id`,
+        }
+      if (seenSelected.has(id))
+        return { ok: false, error: `feedback.answers[${index}].selected repeats option "${id}"` }
+      seenSelected.add(id)
+      selected.push(id)
+    }
+
+    const rawCustom = item.custom
+    if (rawCustom !== undefined && typeof rawCustom !== "string")
+      return { ok: false, error: `feedback.answers[${index}].custom must be a string when provided` }
+    const custom = typeof rawCustom === "string" ? rawCustom.trim() : ""
+    if (custom.length > MAX_CHOICE_CUSTOM)
+      return {
+        ok: false,
+        error: `feedback.answers[${index}].custom is limited to ${MAX_CHOICE_CUSTOM} characters (got ${custom.length})`,
+      }
+    if (selected.length === 0 && !custom)
+      return { ok: false, error: `feedback.answers[${index}] must select an option or provide custom text` }
+
+    answeredPoints.add(pointId)
+    answers.push(custom ? { pointId, selected, custom } : { pointId, selected })
+  }
+
   const rawOverall = decoded.overall
   if (rawOverall !== undefined && typeof rawOverall !== "string")
     return { ok: false, error: "feedback.overall must be a string when provided" }
@@ -265,6 +488,7 @@ export function parseFeedback(answer: unknown): FeedbackParseResult {
     feedback: {
       version: PINPOINT_VERSION,
       annotations,
+      answers,
       ...(overall ? { overall } : {}),
       unannotated,
     },
@@ -277,6 +501,7 @@ export interface PinpointToolResult {
     readonly outcome: "submitted" | "cancelled" | "invalid" | "unavailable" | "invalid-feedback"
     readonly reviewID?: string
     readonly annotationCount?: number
+    readonly answerCount?: number
     readonly unannotated?: "undecided" | "agreed"
   }
 }
@@ -293,21 +518,25 @@ function quoteComment(comment: string): string {
     .join("\n")
 }
 
-/** 用户提交后的模型可见摘要：总体意见、逐条批注（引用原文要点）、未批注要点及用户选定的含义。 */
+/** 用户提交后的模型可见摘要：总体意见、逐条批注（引用原文要点）、选择题答案、未批注要点及用户选定的含义。 */
 export function formatSubmitted(review: PinpointReview, feedback: PinpointFeedback): PinpointToolResult {
   const byID = new Map(review.points.map((point, index) => [point.id, { point, index }]))
   const annotations = feedback.annotations.flatMap((entry) => {
     const found = byID.get(entry.pointId)
-    return found ? [{ ...entry, ...found }] : []
+    return found ? [{ ...entry, point: found.point, index: found.index }] : []
   })
-  const annotated = new Set(annotations.map((entry) => entry.pointId))
-  const remaining = review.points.filter((point) => !annotated.has(point.id))
+  const answers = feedback.answers.flatMap((entry) => {
+    const found = byID.get(entry.pointId)
+    if (!found?.point.choices) return []
+    const options = new Map(found.point.choices.options.map((option) => [option.id, option]))
+    return [{ ...entry, point: found.point, index: found.index, options }]
+  })
+  const addressed = new Set([...annotations.map((entry) => entry.pointId), ...answers.map((entry) => entry.pointId)])
+  const remaining = review.points.filter((point) => !addressed.has(point.id))
 
   const lines: string[] = [`Pinpoint review "${review.title}" was submitted by the user.`]
-  if (annotations.length === 0 && !feedback.overall) {
-    lines.push(
-      "The user submitted no annotations and no overall note.",
-    )
+  if (annotations.length === 0 && answers.length === 0 && !feedback.overall) {
+    lines.push("The user submitted no annotations, answers, or overall note.")
   }
   if (feedback.overall) {
     lines.push("", "Overall note:", feedback.overall)
@@ -318,6 +547,20 @@ export function formatSubmitted(review: PinpointReview, feedback: PinpointFeedba
       lines.push(`${index + 1}. ${pointLabel(entry.index, entry.point)}`)
       if (entry.quote) lines.push(`  Quote: "${entry.quote}"`)
       lines.push(quoteComment(entry.comment))
+    })
+  }
+  if (answers.length > 0) {
+    lines.push("", `Answers (${answers.length}):`)
+    answers.forEach((entry, index) => {
+      lines.push(`${index + 1}. ${pointLabel(entry.index, entry.point)}`)
+      if (entry.selected.length > 0) {
+        const picked = entry.selected.map((id) => {
+          const option = entry.options.get(id)
+          return option ? `${option.label} [${id}]` : id
+        })
+        lines.push(`  Selected: ${picked.join(", ")}`)
+      }
+      if (entry.custom) lines.push(`  Custom: ${entry.custom}`)
     })
   }
   if (remaining.length > 0) {
@@ -331,7 +574,7 @@ export function formatSubmitted(review: PinpointReview, feedback: PinpointFeedba
       )
     }
   } else {
-    lines.push("", "Every point received an annotation.")
+    lines.push("", "Every point received an annotation or answer.")
   }
 
   return {
@@ -339,6 +582,7 @@ export function formatSubmitted(review: PinpointReview, feedback: PinpointFeedba
     metadata: {
       outcome: "submitted",
       annotationCount: annotations.length,
+      answerCount: answers.length,
       unannotated: feedback.unannotated,
     },
   }

@@ -7,12 +7,17 @@ import { usePlugin, type MountedSession } from "@opencode/plugin/gui"
 import { uuid } from "@opencode/util/uuid"
 import type definition from "./index"
 import {
-  annotatedPointCount,
+  addressedPointCount,
   annotationCount,
+  answeredChoiceCount,
   buildFeedbackAnswer,
+  choiceAnswered,
+  choiceAnswerOf,
   draftIsEmpty,
   selectionsOf,
   unannotatedCount,
+  type PinpointChoiceDraft,
+  type PinpointChoices,
   type PinpointPoint,
   type PinpointReview,
   type PinpointSelectionAnnotation,
@@ -32,10 +37,13 @@ import {
 
 const REQUEST_TIMEOUT_MS = 30_000
 
+type EditableAnswer = { selected: string[]; custom: string; customSelected: boolean }
+
 type EditableDraft = {
   overall: string
   points: Record<string, string>
   selections?: Record<string, Array<{ id: string; quote: string; comment: string }>>
+  answers?: Record<string, EditableAnswer | undefined>
   unannotated: PinpointUnannotated
 }
 
@@ -63,11 +71,12 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
   const store = () => ctx.stores.drafts(props.session)
   const draft = createMemo(() => draftOf(store().value, props.review.formID))
   const notes = createMemo(() => annotationCount(props.review, draft()))
-  const annotatedPoints = createMemo(() => annotatedPointCount(props.review, draft()))
+  const answered = createMemo(() => answeredChoiceCount(props.review, draft()))
+  const addressedPoints = createMemo(() => addressedPointCount(props.review, draft()))
   const remaining = createMemo(() => unannotatedCount(props.review, draft()))
   const progress = createMemo(() => {
     const total = props.review.points.length
-    return total === 0 ? 0 : Math.round((annotatedPoints() / total) * 100)
+    return total === 0 ? 0 : Math.round((addressedPoints() / total) * 100)
   })
   const title = () => props.review.title.trim() || ctx.t("header.fallbackTitle")
 
@@ -87,7 +96,7 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
       const reviews = value.reviews as Record<string, EditableDraft>
       let entry = reviews[props.review.formID]
       if (!entry) {
-        entry = { overall: "", points: {}, selections: {}, unannotated: "undecided" }
+        entry = { overall: "", points: {}, selections: {}, answers: {}, unannotated: "undecided" }
         reviews[props.review.formID] = entry
       }
       mutate(entry)
@@ -275,6 +284,55 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
     })
   }
 
+  const answerEntry = (entry: EditableDraft, pointID: string): EditableAnswer => {
+    const answers = (entry.answers ??= {})
+    let answer = answers[pointID]
+    if (!answer) {
+      answer = { selected: [], custom: "", customSelected: false }
+      answers[pointID] = answer
+    }
+    return answer
+  }
+
+  const pickChoice = (point: PinpointPoint, optionID: string) => {
+    mutateDraft((entry) => {
+      const answer = answerEntry(entry, point.id)
+      if (point.choices?.multiple) {
+        if (answer.selected.includes(optionID)) answer.selected = answer.selected.filter((id) => id !== optionID)
+        else answer.selected.push(optionID)
+        return
+      }
+      answer.selected = [optionID]
+      answer.customSelected = false
+    })
+  }
+
+  const setChoiceCustomSelected = (point: PinpointPoint, selected: boolean) => {
+    mutateDraft((entry) => {
+      const answer = answerEntry(entry, point.id)
+      answer.customSelected = selected
+      if (selected && !point.choices?.multiple) answer.selected = []
+    })
+  }
+
+  const setChoiceCustomText = (point: PinpointPoint, value: string) => {
+    mutateDraft((entry) => {
+      const answer = answerEntry(entry, point.id)
+      answer.custom = value
+      if (value.trim() && !answer.customSelected) {
+        answer.customSelected = true
+        if (!point.choices?.multiple) answer.selected = []
+      }
+    })
+  }
+
+  const footerSummary = () => {
+    const parts: string[] = []
+    if (notes() > 0) parts.push(ctx.plural("footer.notes", notes()))
+    if (answered() > 0) parts.push(ctx.plural("footer.answers", answered()))
+    return parts.length > 0 ? parts.join(" · ") : ctx.t("footer.noNotes")
+  }
+
   const submit = () => {
     if (state().status !== "editing") return
     dispatch({ type: "submit" })
@@ -356,6 +414,12 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
                 </span>
                 <span>{ctx.plural("header.notes", notes())}</span>
               </Show>
+              <Show when={answered() > 0}>
+                <span class="pp-meta-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span>{ctx.plural("header.answers", answered())}</span>
+              </Show>
             </span>
             <span class="pp-meter" aria-hidden="true">
               <span class="pp-meter-fill" style={{ width: `${progress()}%` }} />
@@ -372,13 +436,15 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
               const selections = () => selectionsOf(draft(), point.id)
               const annotated = () =>
                 note().trim().length > 0 || selections().some((item) => item.comment.trim().length > 0)
+              const answered = () => point.choices !== undefined && choiceAnswered(draft(), point.id)
               return (
                 <PointSection
                   point={point}
                   index={index()}
                   note={note()}
                   selections={selections()}
-                  annotated={annotated()}
+                  answer={choiceAnswerOf(draft(), point.id)}
+                  addressed={annotated() || answered()}
                   focusSelectionId={focusSelection()}
                   open={editorOpen(point.id, note())}
                   autofocus={!!editors[point.id] && note().trim().length === 0}
@@ -386,6 +452,9 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
                   onOpen={() => setEditors(point.id, true)}
                   onRemove={() => removeNote(point.id)}
                   onInput={(value) => setNote(point.id, value)}
+                  onChoicePick={(optionID) => pickChoice(point, optionID)}
+                  onChoiceCustomSelected={(selected) => setChoiceCustomSelected(point, selected)}
+                  onChoiceCustomInput={(value) => setChoiceCustomText(point, value)}
                   onSelectionInput={(id, value) => setSelectionNote(point.id, id, value)}
                   onSelectionRemove={(id) => removeSelectionNote(point.id, id)}
                 />
@@ -419,7 +488,7 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
           <div class="pp-footer-top">
             <div class="pp-footer-stat">
               <Icon name="comment" size="small" />
-              <span>{notes() === 0 ? ctx.t("footer.noNotes") : ctx.plural("footer.notes", notes())}</span>
+              <span>{footerSummary()}</span>
             </div>
             <Show
               when={remaining() > 0}
@@ -525,7 +594,8 @@ function PointSection(props: {
   index: number
   note: string
   selections: readonly PinpointSelectionAnnotation[]
-  annotated: boolean
+  answer: PinpointChoiceDraft
+  addressed: boolean
   focusSelectionId?: string
   open: boolean
   autofocus: boolean
@@ -533,13 +603,16 @@ function PointSection(props: {
   onOpen: () => void
   onRemove: () => void
   onInput: (value: string) => void
+  onChoicePick: (optionID: string) => void
+  onChoiceCustomSelected: (selected: boolean) => void
+  onChoiceCustomInput: (value: string) => void
   onSelectionInput: (id: string, value: string) => void
   onSelectionRemove: (id: string) => void
 }) {
   const ctx = usePlugin<typeof definition>()
 
   return (
-    <section class="pp-point" data-annotated={props.annotated || undefined} data-slot="pinpoint-point">
+    <section class="pp-point" data-annotated={props.addressed || undefined} data-slot="pinpoint-point">
       <div class="pp-point-rail" aria-hidden="true">
         <span class="pp-point-number">{formatNumber(props.index)}</span>
       </div>
@@ -554,6 +627,19 @@ function PointSection(props: {
         <div class="pp-point-content" data-slot="pinpoint-point-content" data-point-id={props.point.id} dir="auto">
           <Markdown text={props.point.content} />
         </div>
+        <Show when={props.point.choices}>
+          {(choices) => (
+            <ChoiceGroup
+              number={formatNumber(props.index)}
+              choices={choices()}
+              answer={props.answer}
+              disabled={props.disabled}
+              onPick={props.onChoicePick}
+              onCustomSelected={props.onChoiceCustomSelected}
+              onCustomInput={props.onChoiceCustomInput}
+            />
+          )}
+        </Show>
         <div class="pp-note">
           <For each={props.selections}>
             {(item) => (
@@ -593,6 +679,104 @@ function PointSection(props: {
         </div>
       </div>
     </section>
+  )
+}
+
+function ChoiceGroup(props: {
+  number: string
+  choices: PinpointChoices
+  answer: PinpointChoiceDraft
+  disabled: boolean
+  onPick: (optionID: string) => void
+  onCustomSelected: (selected: boolean) => void
+  onCustomInput: (value: string) => void
+}) {
+  const ctx = usePlugin<typeof definition>()
+  const radioName = createUniqueId()
+  const customSelected = () => props.answer.customSelected
+
+  return (
+    <div class="pp-choices" data-multiple={props.choices.multiple || undefined}>
+      <div class="pp-choices-mode">
+        {props.choices.multiple ? ctx.t("choice.multiHint") : ctx.t("choice.singleHint")}
+      </div>
+      <div
+        class="pp-choice-list"
+        role={props.choices.multiple ? "group" : "radiogroup"}
+        aria-label={ctx.t("choice.aria", { number: props.number })}
+      >
+        <For each={props.choices.options}>
+          {(option) => {
+            const picked = () => props.answer.selected.includes(option.id)
+            return (
+              <label
+                class="pp-choice-option"
+                data-picked={picked() || undefined}
+                data-disabled={props.disabled || undefined}
+                data-action="pinpoint-choice-option"
+                data-option-id={option.id}
+              >
+                <input
+                  class="pp-sr-only"
+                  type={props.choices.multiple ? "checkbox" : "radio"}
+                  name={props.choices.multiple ? undefined : `${radioName}-choice`}
+                  value={option.id}
+                  checked={picked()}
+                  disabled={props.disabled}
+                  onChange={() => props.onPick(option.id)}
+                />
+                <span class="pp-choice-mark" aria-hidden="true" />
+                <span class="pp-choice-copy">
+                  <span class="pp-choice-text" dir="auto">
+                    {option.label}
+                  </span>
+                  <Show when={option.description}>
+                    {(description) => (
+                      <span class="pp-choice-description" dir="auto">
+                        {description()}
+                      </span>
+                    )}
+                  </Show>
+                </span>
+              </label>
+            )
+          }}
+        </For>
+        <div
+          class="pp-choice-option pp-choice-other"
+          data-picked={customSelected() || undefined}
+          data-disabled={props.disabled || undefined}
+        >
+          <label class="pp-choice-other-head">
+            <input
+              class="pp-sr-only"
+              type={props.choices.multiple ? "checkbox" : "radio"}
+              name={props.choices.multiple ? undefined : `${radioName}-choice`}
+              value="__custom__"
+              checked={customSelected()}
+              disabled={props.disabled}
+              onChange={(event) => props.onCustomSelected(event.currentTarget.checked)}
+            />
+            <span class="pp-choice-mark" aria-hidden="true" />
+            <span class="pp-choice-copy">
+              <span class="pp-choice-text">{ctx.t("choice.other")}</span>
+              <span class="pp-choice-description">{ctx.t("choice.otherHint")}</span>
+            </span>
+          </label>
+          <textarea
+            class="pp-choice-other-input"
+            rows={1}
+            dir="auto"
+            value={props.answer.custom}
+            disabled={props.disabled}
+            placeholder={ctx.t("choice.customPlaceholder")}
+            aria-label={ctx.t("choice.customAria", { number: props.number })}
+            data-action="pinpoint-choice-custom"
+            onInput={(event) => props.onCustomInput(event.currentTarget.value)}
+          />
+        </div>
+      </div>
+    </div>
   )
 }
 

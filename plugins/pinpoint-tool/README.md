@@ -1,14 +1,14 @@
 # pinpoint-tool
 
-One Person Teams 自带的 Pinpoint 评审工具：让模型把方案或长文本按要点交给用户逐点批注，并把用户的结构化反馈返回给模型。它是一个只有服务端一半的自定义插件，由官方 OpenCode 托管服务加载；界面是同一时间加入的内置 GUI 插件 `apps/gui-plugins/src/pinpoint`。
+One Person Teams 自带的 Pinpoint 评审工具：让模型把方案或长文本按要点交给用户逐点批注，或就单选/多选问题收集答案与自由输入，并把用户的结构化反馈返回给模型。它是一个只有服务端一半的自定义插件，由官方 OpenCode 托管服务加载；界面是同一时间加入的内置 GUI 插件 `apps/gui-plugins/src/pinpoint`。
 
 ## 行为
 
-- 模型调用 `pinpoint({ title, summary?, points: [{ id?, title?, content }] })`。
-- 输入校验：`title` 非空、至多 200 字；`summary` 至多 1000 字；`points` 1–50 个；`id` 可省略（按顺序补 `p1`、`p2`…，避开显式 id 与重复），至多 64 字符；`content` 非空、单点至多 20000 字、总计至多 100000 字。
+- 模型调用 `pinpoint({ title, summary?, points: [{ id?, title?, content, choices? }] })`。
+- 输入校验：`title` 非空、至多 200 字；`summary` 至多 1000 字；`points` 1–50 个；`id` 可省略（按顺序补 `p1`、`p2`…，避开显式 id 与重复），至多 64 字符；`content` 非空、单点至多 20000 字、总计至多 100000 字。`choices` 可选：`{ multiple?, options: [{ id?, label, description? }] }`，`multiple` 默认 `false`，至多 20 个选项；选项 `id` 可省略（自动补 `o1`、`o2`… 并避开显式 id），`label` 必填、至多 200 字，`description` 至多 1000 字。界面始终为选择题提供“其他”自定义文本答案，模型不需要添加 Other 选项。
 - 插件通过官方公开的 `session.form.create` 创建一张待处理表单：`metadata` 携带 `kind: "pinpoint"`、`version: 1`、可选 `summary` 与要点快照；`fields` 只有一个隐藏字符串字段 `feedback`，界面提交的 `answer.feedback` 是 JSON 字符串。
 - 工具阻塞等待 `form.replied` / `form.cancelled`，先读一次表单详情覆盖竞态，事件流断了用低频轮询兜底；调用被停止时取消表单并返回“已取消”，不把中断当成同意。不设自动超时。
-- 反馈 JSON 形状：`{ version: 1, annotations: [{ pointId, comment, quote? }], overall?, unannotated: "undecided" | "agreed" }`。同一要点允许多条批注：不带 `quote` 的整点批注，以及带 `quote`（用户选中的文字，≤1000 字符）的引用批注；共至多 100 条。服务端校验后把批注映射回要点，返回给模型：总体意见、逐条批注（带要点 id、标题，引用批注附 `Quote: "…"`）、未批注要点，以及用户对未批注要点选的是“未表态”还是“同意”。
+- 反馈 JSON 形状：`{ version: 1, annotations: [{ pointId, comment, quote? }], answers?: [{ pointId, selected: string[], custom? }], overall?, unannotated: "undecided" | "agreed" }`。同一要点允许多条批注：不带 `quote` 的整点批注，以及带 `quote`（用户选中的文字，≤1000 字符）的引用批注；共至多 100 条。选择题每个要点最多一条答案：`selected` 是选中的选项 id，`custom` 是自定义答案（≤2000 字）。服务端校验后把批注与答案映射回要点，返回给模型：总体意见、逐条批注（带要点 id、标题，引用批注附 `Quote: "…"`）、选择题答案（带 `Selected: 选项标签 [id]` 与 `Custom: …`）、未批注要点，以及用户对未批注要点选的是“未表态”还是“同意”。
 - 只在顶层会话可用；子会话、自动化调用被拒绝。`options.codemode = false` 让它作为直接工具暴露。
 - 不存任何插件状态、不注册 RPC；表单随工具调用结束消失（与官方 Question 工具相同）。
 

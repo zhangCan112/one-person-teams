@@ -10,12 +10,16 @@ export default {
   "pill.pending.other": "{{count}} 个 Pinpoint 评审",
   "pill.notes.one": "Pinpoint · {{count}} 条批注",
   "pill.notes.other": "Pinpoint · {{count}} 条批注",
+  "pill.answers.one": "Pinpoint · 已回答 {{count}} 题",
+  "pill.answers.other": "Pinpoint · 已回答 {{count}} 题",
 
   "header.kicker": "Pinpoint 评审",
   "header.points.one": "{{count}} 个要点",
   "header.points.other": "{{count}} 个要点",
   "header.notes.one": "{{count}} 条批注",
   "header.notes.other": "{{count}} 条批注",
+  "header.answers.one": "已回答 {{count}} 题",
+  "header.answers.other": "已回答 {{count}} 题",
   "header.fallbackTitle": "评审方案",
 
   "point.addNote": "添加批注",
@@ -23,6 +27,14 @@ export default {
   "point.noteAria": "你对要点 {{number}} 的批注",
   "point.notePlaceholder": "这里哪里需要改？尽量写具体…",
   "point.removeNote": "移除",
+
+  "choice.singleHint": "单选",
+  "choice.multiHint": "可多选",
+  "choice.aria": "要点 {{number}} 的选项",
+  "choice.other": "其他",
+  "choice.otherHint": "直接输入你的答案",
+  "choice.customPlaceholder": "输入你的答案…",
+  "choice.customAria": "要点 {{number}} 的自定义答案",
 
   "selection.annotate": "批注所选",
   "selection.placeholder": "这段文字哪里需要改？…",
@@ -35,12 +47,14 @@ export default {
   "unannotated.label": "未批注要点",
   "unannotated.undecided": "未表态",
   "unannotated.agreed": "同意",
-  "unannotated.none": "全部要点已批注",
+  "unannotated.none": "全部要点已处理",
   "unannotated.hint": "告诉 Agent 你没批注的要点代表什么。",
 
   "footer.noNotes": "还没有批注",
   "footer.notes.one": "{{count}} 条批注",
   "footer.notes.other": "{{count}} 条批注",
+  "footer.answers.one": "已回答 {{count}} 题",
+  "footer.answers.other": "已回答 {{count}} 题",
   "footer.progress": "已批注 {{done}} / {{total}} 个要点",
 
   "actions.submit": "发送反馈",

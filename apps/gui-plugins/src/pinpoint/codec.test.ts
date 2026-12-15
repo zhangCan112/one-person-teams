@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import {
-  annotatedPointCount,
+  addressedPointCount,
   annotationCount,
+  answeredChoiceCount,
   buildFeedbackAnswer,
+  choiceAnswered,
+  choiceAnswerOf,
   decodePendingReviews,
   decodeReview,
   draftIsEmpty,
@@ -57,6 +60,59 @@ describe("decodeReview", () => {
     expect(bad([{ id: "", content: "x" }])).toBeUndefined()
     expect(bad([{ id: "a", content: "x" }, { id: "a", content: "y" }])).toBeUndefined()
     expect(bad([{ id: "a", title: 3, content: "x" }])).toBeUndefined()
+    expect(bad([{ id: "a", content: "x", choices: "yes" }])).toBeUndefined()
+    expect(bad([{ id: "a", content: "x", choices: { options: [] } }])).toBeUndefined()
+    expect(bad([{ id: "a", content: "x", choices: { multiple: "yes", options: [{ id: "o", label: "O" }] } }])).toBeUndefined()
+    expect(bad([{ id: "a", content: "x", choices: { options: [{ id: "o", label: " " }] } }])).toBeUndefined()
+    expect(bad([{ id: "a", content: "x", choices: { options: [{ id: "o", label: "A" }, { id: "o", label: "B" }] } }])).toBeUndefined()
+    expect(bad([{ id: "a", content: "x", choices: { options: [{ id: "o", label: "A", description: 5 }] } }])).toBeUndefined()
+  })
+
+  test("decodes choice points with multiple defaulting to false", () => {
+    const decoded = decodeReview(
+      form({
+        metadata: {
+          kind: "pinpoint",
+          version: 1,
+          points: [
+            {
+              id: "q",
+              content: "Which database?",
+              choices: {
+                options: [
+                  { id: "pg", label: "Postgres", description: "  Managed  " },
+                  { id: "sqlite", label: "SQLite" },
+                ],
+              },
+            },
+            {
+              id: "features",
+              content: "Pick features",
+              choices: { multiple: true, options: [{ id: "auth", label: "Auth" }] },
+            },
+          ],
+        },
+      }),
+    )
+
+    expect(decoded?.points).toEqual([
+      {
+        id: "q",
+        content: "Which database?",
+        choices: {
+          multiple: false,
+          options: [
+            { id: "pg", label: "Postgres", description: "Managed" },
+            { id: "sqlite", label: "SQLite" },
+          ],
+        },
+      },
+      {
+        id: "features",
+        content: "Pick features",
+        choices: { multiple: true, options: [{ id: "auth", label: "Auth" }] },
+      },
+    ])
   })
 
   test("optional fields are omitted when blank", () => {
@@ -152,9 +208,116 @@ describe("draft helpers and feedback payload", () => {
     expect(pointCommentCount(draft, "p2")).toBe(1)
     expect(pointCommentCount(draft, "p3")).toBe(0)
     expect(annotationCount(review, draft)).toBe(3)
-    expect(annotatedPointCount(review, draft)).toBe(2)
+    expect(addressedPointCount(review, draft)).toBe(2)
     expect(unannotatedCount(review, draft)).toBe(1)
     expect(draftIsEmpty(review, draft)).toBe(false)
+  })
+
+  test("counts choice answers as addressed points and respects custom selection state", () => {
+    const choiceReview: PinpointReview = {
+      formID: "frm_1",
+      sessionID: "ses_1",
+      title: "Choices",
+      points: [
+        {
+          id: "single",
+          content: "One",
+          choices: { multiple: false, options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] },
+        },
+        {
+          id: "multi",
+          content: "Many",
+          choices: { multiple: true, options: [{ id: "x", label: "X" }, { id: "y", label: "Y" }] },
+        },
+        { id: "text", content: "Text" },
+      ],
+    }
+    const draft: PinpointDraftLike = {
+      overall: "",
+      points: {},
+      answers: {
+        single: { selected: ["a"], custom: "ignored while not selected", customSelected: false },
+        multi: { selected: ["x", "missing"], custom: "  extra  ", customSelected: true },
+      },
+      unannotated: "undecided",
+    }
+
+    expect(choiceAnswerOf(draft, "single")).toEqual({
+      selected: ["a"],
+      custom: "ignored while not selected",
+      customSelected: false,
+    })
+    expect(choiceAnswerOf(draft, "text")).toEqual({ selected: [], custom: "", customSelected: false })
+    expect(choiceAnswered(draft, "single")).toBe(true)
+    expect(choiceAnswered(draft, "text")).toBe(false)
+    expect(answeredChoiceCount(choiceReview, draft)).toBe(2)
+    expect(addressedPointCount(choiceReview, draft)).toBe(2)
+    expect(unannotatedCount(choiceReview, draft)).toBe(1)
+    expect(draftIsEmpty(choiceReview, draft)).toBe(false)
+    expect(draftIsEmpty(choiceReview, { overall: "", points: {}, unannotated: "undecided" })).toBe(true)
+    expect(
+      choiceAnswered(
+        { overall: "", points: {}, answers: { single: { selected: [], custom: "x", customSelected: false } }, unannotated: "undecided" },
+        "single",
+      ),
+    ).toBe(false)
+  })
+
+  test("builds choice answers in review option order and omits empty or stale choices", () => {
+    const choiceReview: PinpointReview = {
+      formID: "frm_1",
+      sessionID: "ses_1",
+      title: "Choices",
+      points: [
+        {
+          id: "single",
+          content: "One",
+          choices: { multiple: false, options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] },
+        },
+        {
+          id: "multi",
+          content: "Many",
+          choices: { multiple: true, options: [{ id: "x", label: "X" }, { id: "y", label: "Y" }] },
+        },
+        { id: "text", content: "Text" },
+      ],
+    }
+
+    const answer = buildFeedbackAnswer(choiceReview, {
+      overall: "",
+      points: { text: "Keep it" },
+      answers: {
+        single: { selected: ["b", "a"], custom: "", customSelected: false },
+        multi: { selected: ["y", "x", "missing"], custom: "  also this  ", customSelected: true },
+      },
+      unannotated: "undecided",
+    })
+
+    expect(JSON.parse(answer[FEEDBACK_FIELD]!)).toEqual({
+      version: 1,
+      annotations: [{ pointId: "text", comment: "Keep it" }],
+      answers: [
+        { pointId: "single", selected: ["a"] },
+        { pointId: "multi", selected: ["x", "y"], custom: "also this" },
+      ],
+      unannotated: "undecided",
+    })
+
+    const singleCustom = buildFeedbackAnswer(choiceReview, {
+      overall: "",
+      points: {},
+      answers: {
+        single: { selected: ["a"], custom: "  DuckDB  ", customSelected: true },
+        multi: { selected: [], custom: "   ", customSelected: true },
+      },
+      unannotated: "undecided",
+    })
+    expect(JSON.parse(singleCustom[FEEDBACK_FIELD]!)).toEqual({
+      version: 1,
+      annotations: [],
+      answers: [{ pointId: "single", selected: [], custom: "DuckDB" }],
+      unannotated: "undecided",
+    })
   })
 
   test("builds quoted selection annotations in order and allows several per point", () => {
@@ -184,7 +347,13 @@ describe("draft helpers and feedback payload", () => {
   })
 
   test("reads empty drafts and prunes resolved reviews", () => {
-    expect(draftOf(undefined, "frm_1")).toEqual({ overall: "", points: {}, selections: {}, unannotated: "undecided" })
+    expect(draftOf(undefined, "frm_1")).toEqual({
+      overall: "",
+      points: {},
+      selections: {},
+      answers: {},
+      unannotated: "undecided",
+    })
     const value = {
       reviews: {
         a: { overall: "", points: {}, unannotated: "undecided" as const },

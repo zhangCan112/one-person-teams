@@ -1,9 +1,10 @@
-import type { PinpointDraftLike, PinpointReview, PinpointUnannotated } from "./codec"
+import type { PinpointChoiceDraft, PinpointDraftLike, PinpointReview, PinpointUnannotated } from "./codec"
 
 const EMPTY: PinpointDraftLike = Object.freeze({
   overall: "",
   points: Object.freeze({}),
   selections: Object.freeze({}),
+  answers: Object.freeze({}),
   unannotated: "undecided",
 })
 
@@ -20,9 +21,10 @@ export function emptyDraft(): {
   overall: string
   points: Record<string, string>
   selections: Record<string, Array<{ id: string; quote: string; comment: string }>>
+  answers: Record<string, PinpointChoiceDraft>
   unannotated: PinpointUnannotated
 } {
-  return { overall: "", points: {}, selections: {}, unannotated: "undecided" }
+  return { overall: "", points: {}, selections: {}, answers: {}, unannotated: "undecided" }
 }
 
 export { EMPTY as EMPTY_DRAFT }

@@ -28,4 +28,5 @@ One Person Teams 内置 Pinpoint 能力：Agent 通过工具 `pinpoint` 把方�
 - 所有会话（顶层、非自动化）里模型都能看到 `pinpoint` 工具；子会话与自动化调用被拒绝。要彻底关掉需在全局配置 `plugins` 里加 `-pinpoint-tool`。
 - 待处理请求随官方表单生命周期消失：刷新页面可恢复，托管服务重启/插件重载/工具调用中断会结束评审，不做持久化恢复与历史记录。
 - 批注粒度为一个要点一条整点批注 + 多条所选中文字引用批注（`annotations[].quote`，仅保存引用文本，不做字符偏移或跨要点选区）+ 一条总体意见，不做直接改写原文或原有标记协议；以后要做更细的锚点可在不可变快照上追加字段，不需要引入 master 文档。
+- 扩展：要点可通过 `choices` 成为单选/多选问题（`metadata.points[].choices`），界面始终提供“其他”自由输入，答案放在反馈的 `answers` 数组；文本要点与 `answers` 可混合在一个评审里。后续替换官方 Question 工具的能力就绪后，Pinpoint 可承接问题型评审点。
 - 沿用 `session.form` 公开契约（`metadata.kind = "pinpoint"`、隐藏字段 `feedback` 的 JSON 字符串、`form.created/replied/cancelled` 事件）；升级官方 OpenCode 后需复核这一契约。

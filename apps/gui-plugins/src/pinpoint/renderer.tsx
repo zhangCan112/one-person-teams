@@ -10,7 +10,7 @@ import {
 } from "@opencode/plugin/gui"
 import { BuiltinPanel, onIdle, type BuiltinPanelTab } from "@opencode/plugin/gui/builtin"
 import type definition from "./index"
-import { annotationCount, decodePendingReviews, decodeReview } from "./codec"
+import { annotationCount, answeredChoiceCount, decodePendingReviews, decodeReview } from "./codec"
 import { draftOf, pruneDrafts, reviewTitle } from "./drafts"
 import styles from "./styles.css?inline"
 
@@ -194,9 +194,16 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
       const reviews = pending(input.session)
       if (reviews.length === 0) return undefined
       const latest = reviews[reviews.length - 1]!
-      const notes = annotationCount(latest, draftOf(ctx.stores.drafts(input.session).value, latest.formID))
+      const latestDraft = draftOf(ctx.stores.drafts(input.session).value, latest.formID)
+      const notes = annotationCount(latest, latestDraft)
+      const answers = answeredChoiceCount(latest, latestDraft)
       const base = {
-        label: notes > 0 ? ctx.plural("pill.notes", notes) : ctx.plural("pill.pending", reviews.length),
+        label:
+          notes > 0
+            ? ctx.plural("pill.notes", notes)
+            : answers > 0
+              ? ctx.plural("pill.answers", answers)
+              : ctx.plural("pill.pending", reviews.length),
         icon: ctx.icons.pinpoint,
         tone: "warning" as const,
         title: reviewTitle(latest, ctx.t("tab.title")),
@@ -207,13 +214,21 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
       return {
         ...base,
         rows: reviews.map((review) => {
-          const count = annotationCount(review, draftOf(ctx.stores.drafts(input.session).value, review.formID))
+          const draft = draftOf(ctx.stores.drafts(input.session).value, review.formID)
+          const count = annotationCount(review, draft)
+          const selected = answeredChoiceCount(review, draft)
+          const detail =
+            count > 0
+              ? ctx.plural("footer.notes", count)
+              : selected > 0
+                ? ctx.plural("footer.answers", selected)
+                : undefined
           return {
             id: review.formID,
             label: reviewTitle(review, ctx.t("tab.title")),
             icon: ctx.icons.pinpoint,
             tone: "warning" as const,
-            ...(count > 0 ? { detail: ctx.plural("footer.notes", count) } : {}),
+            ...(detail ? { detail } : {}),
             run: () => openReview(input.session, review.formID),
           }
         }),

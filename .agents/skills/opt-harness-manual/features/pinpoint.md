@@ -1,6 +1,6 @@
 # Pinpoint
 
-Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点评审：会话里打开原生评审面板，用户可就整点写批注，也可在要点正文里选中一行/一段文字添加引用批注，再填总体意见并选择未批注要点的含义，提交或取消后把结构化反馈返回给模型。由内置 GUI 插件 `apps/gui-plugins/src/pinpoint` 与自带服务端插件 `plugins/pinpoint-tool` 两半实现，经官方公开的 `session.form` 请求连接。设计与调研见 `docs/pinpoint.md`，决定见 `docs/adr/0010-pinpoint-review-panel.md`。
+Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点评审，也可用选择题要点（单选/多选，带始终可用的“其他”自由输入）收集答案：会话里打开原生评审面板，用户可就整点写批注，也可在要点正文里选中一行/一段文字添加引用批注，再填总体意见并选择未批注要点的含义，提交或取消后把结构化反馈返回给模型。由内置 GUI 插件 `apps/gui-plugins/src/pinpoint` 与自带服务端插件 `plugins/pinpoint-tool` 两半实现，经官方公开的 `session.form` 请求连接。设计与调研见 `docs/pinpoint.md`，决定见 `docs/adr/0010-pinpoint-review-panel.md`。
 
 ## 入口
 
@@ -20,16 +20,16 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - `apps/gui-plugins/src/pinpoint/drafts.ts` — 草稿读取、空草稿、清理已结束评审的草稿
 - `apps/gui-plugins/src/pinpoint/review-machine.ts` — 提交/取消生命周期状态机（attempt 防迟到结果）
 - `apps/gui-plugins/src/pinpoint/renderer.tsx` — 面板注册、表单同步/自动打开/通知、草稿清理、胶囊、命令
-- `apps/gui-plugins/src/pinpoint/panel.tsx` — 评审面板：要点卡片与就地批注编辑器、总体意见、固定操作栏
+- `apps/gui-plugins/src/pinpoint/panel.tsx` — 评审面板：要点卡片与就地批注编辑器、选择题选项/自定义输入、总体意见、固定操作栏
 - `apps/gui-plugins/src/pinpoint/styles.css` — 面板样式（用 `--v2-*` 令牌，随主题切换）
 - `apps/gui-plugins/src/pinpoint/i18n/en.ts`、`apps/gui-plugins/src/pinpoint/icons/pinpoint.svg` — 英文源文案与自定义图标
 
 ## 数据
 
-- 官方表单 `session.form`：工具调用创建，`metadata` 为 `{ kind: "pinpoint", version: 1, summary?, points: [{ id, title?, content }] }`；`fields` 只有一个隐藏字符串字段 `feedback`
-- 用户提交：界面调 `session.form.reply`，`answer.feedback` 是 JSON 字符串 `{ version: 1, annotations: [{ pointId, comment, quote? }], overall?, unannotated: "undecided" | "agreed" }`；同一要点可有多条批注（整点批注不带 `quote`，所选文字批注带 `quote`，至多 1000 字符）；取消调 `session.form.cancel`
+- 官方表单 `session.form`：工具调用创建，`metadata` 为 `{ kind: "pinpoint", version: 1, summary?, points: [{ id, title?, content, choices? }] }`；`choices` 是 `{ multiple, options: [{ id, label, description? }] }`；`fields` 只有一个隐藏字符串字段 `feedback`
+- 用户提交：界面调 `session.form.reply`，`answer.feedback` 是 JSON 字符串 `{ version: 1, annotations: [{ pointId, comment, quote? }], answers?: [{ pointId, selected, custom? }], overall?, unannotated: "undecided" | "agreed" }`；同一要点可有多条批注（整点批注不带 `quote`，所选文字批注带 `quote`，至多 1000 字符）；`answers` 按要点顺序，`selected` 是选项 id（按选项顺序），`custom` 是自定义答案（≤2000 字符），空答案不提交；取消调 `session.form.cancel`
 - 事件：`form.replied`/`form.cancelled` 与带 `location` 的 `form.created` 由公开事件流与 `ServerRef.data.session.form` 维护；服务端插件创建的 `form.created` 不带 `location`（数据层会忽略），窗口在 `renderer.tsx` 里另听原始 `form.created`，对 Pinpoint 表单调用 `invalidate` + `form.sync` 拉取；会话挂载/重连时也会 `form.sync`
-- 窗口持久化：`Store.session` 的 `drafts` 键，形状 `{ reviews: { [formID]: { overall, points, selections?, unannotated } } }`，`selections[pointID]` 为 `{ id, quote, comment }[]`；`selections` 可选以兼容旧草稿；提交/取消/表单消失后清理
+- 窗口持久化：`Store.session` 的 `drafts` 键，形状 `{ reviews: { [formID]: { overall, points, selections?, answers?, unannotated } } }`，`selections[pointID]` 为 `{ id, quote, comment }[]`，`answers[pointID]` 为 `{ selected, custom, customSelected }`；`selections`、`answers` 可选以兼容旧草稿；提交/取消/表单消失后清理
 - 服务端插件无存储、无 RPC；`pinpoint-tool` 不写插件 storage
 
 ## 状态机
@@ -47,6 +47,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - 不要依赖数据层把服务端插件创建的 `form.created` 写进 store（事件无 `location`）；删掉 `renderer.tsx` 的原始事件监听会让工具调用后界面一直等不到评审面板
 - 评审快照不可变，批注按要点 id 对应；修订由 Agent 再次调用 `pinpoint`，不要引入原 pinpoint 的 master 标记协议
 - 选中文字批注从 `.pp-point-content[data-point-id]` 内的浏览器选区捕获（只认完全落在同一要点内的选区），保存规范化后的纯文本引用，不保存字符偏移；浮动按钮 `批注所选` 由选区矩形相对面板定位，选区折叠、滚动或点击别处收起；多条引用批注 + 一条整点批注同属该要点
+- 选择题：单选时选其他会清空选项、选选项会取消其他（保留已输入文本但不提交）；多选时其他可与选项并存，`customSelected` 决定是否提交自定义文本；输入非空自定义答案会自动切到其他。已作答的选择题算已处理（进度条与未批注/未作答计数），点击“其他”的 radio/checkbox 或直接在文本域输入都算切换
 - 改完界面代码后跑根 `bun run typecheck`、`bun run test`、`bun run lint`；改 `plugins/pinpoint-tool` 后跑该插件的 test/typecheck 并 `bun run plugins:sync`；停用服务端插件在全局配置 `plugins` 加 `-pinpoint-tool`
 
 ## 官方对应
@@ -56,7 +57,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 
 ## 测试
 
-- `plugins/pinpoint-tool/review.test.ts` — 输入校验与要点 id 生成、反馈 JSON（含 `quote` 与同要点多条批注）解析、模型可见摘要与各类结果
+- `plugins/pinpoint-tool/review.test.ts` — 输入校验与要点/选项 id 生成、单选多选 `choices` 解析、反馈 JSON（含 `quote`、同要点多条批注、`answers`）解析、模型可见摘要与各类结果
 - `plugins/pinpoint-tool/forms.test.ts` — 表单载荷契约、初始状态/事件/取消/中断等待行为
-- `apps/gui-plugins/src/pinpoint/codec.test.ts` — 表单 metadata 收窄、整点/引用批注计数、反馈载荷构造（含多条引用批注）、草稿清理
+- `apps/gui-plugins/src/pinpoint/codec.test.ts` — 表单 metadata 收窄（含选择题）、整点/引用批注与作答计数、反馈载荷构造（含多条引用批注与选择题答案/自定义答案）、草稿清理
 - `apps/gui-plugins/src/pinpoint/review-machine.test.ts` — 提交/取消生命周期、失败重试、迟到结果忽略、终态

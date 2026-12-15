@@ -6,7 +6,11 @@ import {
   formatInvalidFeedback,
   formatSubmitted,
   formatUnavailable,
+  MAX_CHOICE_CUSTOM,
   MAX_COMMENT,
+  MAX_OPTION_DESCRIPTION,
+  MAX_OPTION_LABEL,
+  MAX_OPTIONS,
   MAX_POINT_CONTENT,
   MAX_POINTS,
   parseFeedback,
@@ -20,6 +24,37 @@ const review: PinpointReview = {
   points: [
     { id: "brief", title: "Brief", content: "Background **context**." },
     { id: "stage-1", title: "Stage 1", content: "- Scope\n- Acceptance" },
+  ],
+}
+
+const choiceReview: PinpointReview = {
+  title: "Architecture choices",
+  points: [
+    {
+      id: "db",
+      title: "Database",
+      content: "Which database?",
+      choices: {
+        multiple: false,
+        options: [
+          { id: "pg", label: "Postgres", description: "Managed and mature" },
+          { id: "sqlite", label: "SQLite" },
+        ],
+      },
+    },
+    {
+      id: "features",
+      title: "Features",
+      content: "Pick features",
+      choices: {
+        multiple: true,
+        options: [
+          { id: "auth", label: "Auth" },
+          { id: "search", label: "Search" },
+        ],
+      },
+    },
+    { id: "notes", title: "Notes", content: "Anything else?" },
   ],
 }
 
@@ -101,6 +136,80 @@ describe("parseReviewInput", () => {
       error: "the total content of all points is limited to 100000 characters",
     })
   })
+
+  test("normalizes single and multiple choice points with generated option ids", () => {
+    const result = parseReviewInput({
+      title: "Pick a path",
+      points: [
+        {
+          content: "Which database?",
+          choices: { options: [{ label: "Postgres" }, { id: "o1", label: "SQLite", description: "  " }] },
+        },
+        {
+          id: "features",
+          content: "Which features?",
+          choices: {
+            multiple: true,
+            options: [
+              { label: "  Auth  ", description: "  Sign in  " },
+              { id: "search", label: "Search" },
+            ],
+          },
+        },
+      ],
+    })
+
+    expect(result).toEqual({
+      ok: true,
+      review: {
+        title: "Pick a path",
+        points: [
+          {
+            id: "p1",
+            content: "Which database?",
+            choices: {
+              multiple: false,
+              options: [{ id: "o1-2", label: "Postgres" }, { id: "o1", label: "SQLite" }],
+            },
+          },
+          {
+            id: "features",
+            content: "Which features?",
+            choices: {
+              multiple: true,
+              options: [
+                { id: "o1", label: "Auth", description: "Sign in" },
+                { id: "search", label: "Search" },
+              ],
+            },
+          },
+        ],
+      },
+    })
+  })
+
+  test("rejects malformed choice points with model-readable reasons", () => {
+    const invalidChoices: unknown[] = [
+      null,
+      "yes",
+      {},
+      { options: [] },
+      { options: [{ label: "" }] },
+      { options: [{ label: "x".repeat(MAX_OPTION_LABEL + 1) }] },
+      { options: [{ label: "a", description: 5 }] },
+      { options: [{ label: "a", description: "x".repeat(MAX_OPTION_DESCRIPTION + 1) }] },
+      { options: [{ label: "a", id: "-bad" }] },
+      { options: [{ label: "a", id: "dup" }, { label: "b", id: "dup" }] },
+      { options: Array.from({ length: MAX_OPTIONS + 1 }, (_, index) => ({ label: `Option ${index}` })) },
+      { options: [{ label: "a" }], multiple: "yes" },
+    ]
+
+    for (const choices of invalidChoices) {
+      const result = parseReviewInput({ title: "Plan", points: [{ content: "Question", choices }] })
+      expect(result.ok).toBe(false)
+      if (!result.ok) expect(result.error.length).toBeGreaterThan(0)
+    }
+  })
 })
 
 describe("parseFeedback", () => {
@@ -129,8 +238,37 @@ describe("parseFeedback", () => {
           { pointId: "stage-1", quote: "Keep the acceptance criteria.", comment: "Make it measurable." },
           { pointId: "brief", comment: "No quote stored." },
         ],
+        answers: [],
         overall: "Looks close.",
         unannotated: "agreed",
+      },
+    })
+  })
+
+  test("reads single, multiple, and custom choice answers", () => {
+    const result = parseFeedback(
+      encode({
+        version: 1,
+        annotations: [],
+        answers: [
+          { pointId: "db", selected: ["  pg  "] },
+          { pointId: "features", selected: ["auth", "search"], custom: "  dark mode  " },
+          { pointId: "notes", custom: "  keep it short  " },
+        ],
+      }),
+    )
+
+    expect(result).toEqual({
+      ok: true,
+      feedback: {
+        version: 1,
+        annotations: [],
+        answers: [
+          { pointId: "db", selected: ["pg"] },
+          { pointId: "features", selected: ["auth", "search"], custom: "dark mode" },
+          { pointId: "notes", selected: [], custom: "keep it short" },
+        ],
+        unannotated: "undecided",
       },
     })
   })
@@ -140,7 +278,7 @@ describe("parseFeedback", () => {
 
     expect(result).toEqual({
       ok: true,
-      feedback: { version: 1, annotations: [], unannotated: "undecided" },
+      feedback: { version: 1, annotations: [], answers: [], unannotated: "undecided" },
     })
   })
 
@@ -161,6 +299,29 @@ describe("parseFeedback", () => {
       encode({ version: 1, annotations: [{ pointId: "a", quote: "x".repeat(1001), comment: "x" }] }),
       encode({ version: 1, annotations: [], overall: 5 }),
       encode({ version: 1, annotations: [], unannotated: "yes" }),
+      encode({ version: 1, annotations: [], answers: "x" }),
+      encode({ version: 1, annotations: [], answers: [null] }),
+      encode({ version: 1, annotations: [], answers: [{ pointId: "", selected: ["a"] }] }),
+      encode({ version: 1, annotations: [], answers: [{ pointId: "a", selected: "x" }] }),
+      encode({ version: 1, annotations: [], answers: [{ pointId: "a", selected: [5] }] }),
+      encode({ version: 1, annotations: [], answers: [{ pointId: "a", selected: [""] }] }),
+      encode({ version: 1, annotations: [], answers: [{ pointId: "a", selected: ["bad id"] }] }),
+      encode({ version: 1, annotations: [], answers: [{ pointId: "a", selected: ["x", "x"] }] }),
+      encode({ version: 1, annotations: [], answers: [{ pointId: "a", selected: [] }] }),
+      encode({ version: 1, annotations: [], answers: [{ pointId: "a", selected: ["x"], custom: 5 }] }),
+      encode({
+        version: 1,
+        annotations: [],
+        answers: [{ pointId: "a", selected: ["x"], custom: "x".repeat(MAX_CHOICE_CUSTOM + 1) }],
+      }),
+      encode({
+        version: 1,
+        annotations: [],
+        answers: [
+          { pointId: "a", selected: ["x"] },
+          { pointId: "a", selected: ["y"] },
+        ],
+      }),
     ]
 
     for (const input of inputs) {
@@ -179,6 +340,7 @@ describe("formatting tool results", () => {
         { pointId: "stage-1", quote: "Split stage 1", comment: "Name the two slices." },
         { pointId: "missing", comment: "ignored" },
       ],
+      answers: [],
       overall: "Tighten the brief.",
       unannotated: "undecided",
     })
@@ -191,20 +353,66 @@ describe("formatting tool results", () => {
     expect(result.content).toContain('2. [stage-1] Stage 1\n  Quote: "Split stage 1"\n  Name the two slices.')
     expect(result.content).toContain("Unannotated points (1): [brief] Brief")
     expect(result.content).toContain("Do not treat them as approved")
-    expect(result.metadata).toEqual({ outcome: "submitted", annotationCount: 2, unannotated: "undecided" })
+    expect(result.metadata).toEqual({
+      outcome: "submitted",
+      annotationCount: 2,
+      answerCount: 0,
+      unannotated: "undecided",
+    })
+  })
+
+  test("formats choice answers with selected option labels, custom text, and ignored non-choice points", () => {
+    const result = formatSubmitted(choiceReview, {
+      version: 1,
+      annotations: [{ pointId: "notes", comment: "Keep it short." }],
+      answers: [
+        { pointId: "db", selected: ["pg"] },
+        { pointId: "features", selected: ["auth", "search"], custom: "Dark mode" },
+        { pointId: "notes", selected: ["ignored"] },
+        { pointId: "missing", selected: ["pg"] },
+      ],
+      unannotated: "undecided",
+    })
+
+    expect(result.content).toContain("Answers (2):")
+    expect(result.content).toContain("1. [db] Database\n  Selected: Postgres [pg]")
+    expect(result.content).toContain(
+      "2. [features] Features\n  Selected: Auth [auth], Search [search]\n  Custom: Dark mode",
+    )
+    expect(result.content).toContain("Annotations (1):\n1. [notes] Notes\n  Keep it short.")
+    expect(result.content).toContain("Every point received an annotation or answer.")
+    expect(result.metadata).toEqual({
+      outcome: "submitted",
+      annotationCount: 1,
+      answerCount: 2,
+      unannotated: "undecided",
+    })
+  })
+
+  test("leaves unanswered choice points in the unannotated list", () => {
+    const result = formatSubmitted(choiceReview, {
+      version: 1,
+      annotations: [],
+      answers: [{ pointId: "db", selected: ["sqlite"] }],
+      unannotated: "undecided",
+    })
+
+    expect(result.content).toContain("Unannotated points (2): [features] Features, [notes] Notes")
+    expect(result.content).toContain("Do not treat them as approved")
   })
 
   test("agreed unannotated points and empty submissions are explicit", () => {
     const agreed = formatSubmitted(review, {
       version: 1,
       annotations: [{ pointId: "brief", comment: "Update dates." }],
+      answers: [],
       unannotated: "agreed",
     })
     expect(agreed.content).toContain("agreed as-is")
     expect(agreed.metadata.annotationCount).toBe(1)
 
-    const empty = formatSubmitted(review, { version: 1, annotations: [], unannotated: "agreed" })
-    expect(empty.content).toContain("no annotations and no overall note")
+    const empty = formatSubmitted(review, { version: 1, annotations: [], answers: [], unannotated: "agreed" })
+    expect(empty.content).toContain("no annotations, answers, or overall note")
     expect(empty.content).toContain("agreed as-is")
 
     const all = formatSubmitted(review, {
@@ -213,9 +421,10 @@ describe("formatting tool results", () => {
         { pointId: "brief", comment: "A" },
         { pointId: "stage-1", quote: "Scope", comment: "B" },
       ],
+      answers: [],
       unannotated: "undecided",
     })
-    expect(all.content).toContain("Every point received an annotation.")
+    expect(all.content).toContain("Every point received an annotation or answer.")
     expect(all.metadata.annotationCount).toBe(2)
   })
 
