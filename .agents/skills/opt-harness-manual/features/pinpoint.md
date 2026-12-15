@@ -28,7 +28,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 
 - 官方表单 `session.form`：工具调用创建，`metadata` 为 `{ kind: "pinpoint", version: 1, summary?, points: [{ id, title?, content }] }`；`fields` 只有一个隐藏字符串字段 `feedback`
 - 用户提交：界面调 `session.form.reply`，`answer.feedback` 是 JSON 字符串 `{ version: 1, annotations: [{ pointId, comment, quote? }], overall?, unannotated: "undecided" | "agreed" }`；同一要点可有多条批注（整点批注不带 `quote`，所选文字批注带 `quote`，至多 1000 字符）；取消调 `session.form.cancel`
-- 事件：`form.created`、`form.replied`、`form.cancelled` 由公开事件流与 `ServerRef.data.session.form` 维护；窗口在会话挂载/重连时调 `form.sync`
+- 事件：`form.replied`/`form.cancelled` 与带 `location` 的 `form.created` 由公开事件流与 `ServerRef.data.session.form` 维护；服务端插件创建的 `form.created` 不带 `location`（数据层会忽略），窗口在 `renderer.tsx` 里另听原始 `form.created`，对 Pinpoint 表单调用 `invalidate` + `form.sync` 拉取；会话挂载/重连时也会 `form.sync`
 - 窗口持久化：`Store.session` 的 `drafts` 键，形状 `{ reviews: { [formID]: { overall, points, selections?, unannotated } } }`，`selections[pointID]` 为 `{ id, quote, comment }[]`；`selections` 可选以兼容旧草稿；提交/取消/表单消失后清理
 - 服务端插件无存储、无 RPC；`pinpoint-tool` 不写插件 storage
 
@@ -44,6 +44,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - **未批注 ≠ 同意**：默认 `unannotated: "undecided"`，用户可在底部显式改为 `agreed`；取消和中断返回 `cancelled`，摘要明确不能当作批准
 - 不设自动超时；只在用户点取消或 `context.signal` 中断时取消表单；取消调用前不传已中断的 signal
 - `transient` 面板在表单加载完成前保留隐藏的已存页签，避免刷新后表单还没同步就被清理；自动打开用 `opened` 集合记录，用户手动关掉页签后不反复弹开
+- 不要依赖数据层把服务端插件创建的 `form.created` 写进 store（事件无 `location`）；删掉 `renderer.tsx` 的原始事件监听会让工具调用后界面一直等不到评审面板
 - 评审快照不可变，批注按要点 id 对应；修订由 Agent 再次调用 `pinpoint`，不要引入原 pinpoint 的 master 标记协议
 - 选中文字批注从 `.pp-point-content[data-point-id]` 内的浏览器选区捕获（只认完全落在同一要点内的选区），保存规范化后的纯文本引用，不保存字符偏移；浮动按钮 `批注所选` 由选区矩形相对面板定位，选区折叠、滚动或点击别处收起；多条引用批注 + 一条整点批注同属该要点
 - 改完界面代码后跑根 `bun run typecheck`、`bun run test`、`bun run lint`；改 `plugins/pinpoint-tool` 后跑该插件的 test/typecheck 并 `bun run plugins:sync`；停用服务端插件在全局配置 `plugins` 加 `-pinpoint-tool`

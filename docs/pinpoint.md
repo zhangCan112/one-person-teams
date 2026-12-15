@@ -100,7 +100,7 @@ Agent 调用 pinpoint({ title, summary?, points })
 只使用公开插件 SDK 与公开 HTTP API，不碰官方内部模块：
 
 - 服务端：`ctx.tool.transform`（注册 `pinpoint`）、`ctx.session.get`（拒绝子会话）、`ctx.session.form.create/get/cancel`（等待 `ctx.event.subscribe` 的 `form.replied`/`form.cancelled` 事件）、`ctx.event.subscribe`、`context.signal`。不写插件存储、不注册 RPC。
-- 窗口：内置 GUI 插件 SDK（`BuiltinPanel`、`ComposerPill`、`Command`、`Style`、`ctx.stores`、`ctx.layout`、`ctx.attention`、`ctx.dialogs`）与 `ServerRef.data.session.form` 的 `list/sync/reply/cancel`。表单事件由数据层统一更新。
+- 窗口：内置 GUI 插件 SDK（`BuiltinPanel`、`ComposerPill`、`Command`、`Style`、`ctx.stores`、`ctx.layout`、`ctx.attention`、`ctx.dialogs`）与 `ServerRef.data.session.form` 的 `list/sync/reply/cancel`。带 `location` 的 `form.created` 由数据层写入；服务端插件创建的 `form.created` 事件不带 `location`，会被数据层忽略，所以窗口同时监听 `data.on("form.created")` 原始事件，遇到无 `location` 的 Pinpoint 表单时先 `invalidate` 再 `form.sync` 主动拉取列表。事件流本身仍负责 `form.replied`/`form.cancelled`。
 
 ## 五、验证记录
 
@@ -121,10 +121,16 @@ Agent 调用 pinpoint({ title, summary?, points })
   - 成功路径：服务端插件在会话上创建表单，脚本回填 `E2E-COMMENT-42` 与 `E2E overview` 后，工具调用完成并把 `outcome: submitted`、逐条批注与总体意见返回给模型（模型消息里出现 `Pinpoint review "E2E reply" was submitted by the user...` 与批注原文）。
   - 取消路径：非交互 runner 无法回答表单时，工具收到 `form.cancelled` 并以 `outcome: cancelled` 返回“没有收到反馈、不要当作同意”的摘要；没有挂起或异常。临时会话均已删除。
 
+### 修复：真实工具调用时面板不出现
+
+2026-12-15 在 `main` 上用浏览器自动化复测真实工具调用流程时发现：模型调用 `pinpoint` 后表单已在服务端创建，但界面没有打开面板，回合一直停在等待状态。原因是服务端插件经 `ctx.session.form.create` 创建的表单发出的 `form.created` 事件没有 `location`，而窗口数据层只接收带 `location` 的事件；官方 Question 工具创建的表单事件带 `location`，所以不会触发。
+
+修复后窗口监听原始 `form.created` 事件，对无 `location` 的 Pinpoint 表单执行 `invalidate` + `form.sync` 拉取列表。复测（临时会话，模型自动调用 `pinpoint`，真实面板操作）：表单创建后约 1 秒侧栏面板自动打开；点击「添加批注」、输入「UI 实测批注 88」并点击「发送反馈」后，表单清空、模型收到批注并完成回复；临时会话已删除。
+
 ## 六、已知限制
 
 - 和官方 Question 一样，待处理表单是托管服务里的运行时请求：页面刷新不影响，但托管服务重启、插件重载或工具调用被中断会结束本次评审；Agent 需要重新调用 `pinpoint`。没有跨会话的评审历史，历史留在会话的工具调用记录里。
 - 内置 GUI 插件在 Web UI 始终运行；若在全局配置里禁用 `pinpoint-tool`，模型就看不到 `pinpoint` 工具。
 - 批注粒度是“整点批注 + 所选文字引用批注 + 总体意见”，不做直接改写原文；所选文字以文本引用保存，不保存字符偏移，也不支持跨要点的选区（选区必须落在同一个要点正文内）。
 - 工具调用会阻塞模型的回合，用户读多久都等多久（不设自动超时，避免把阅读掐断）；用户不提交时只能取消评审或停止这次调用。
-- 依赖官方 `session.form` 的表单字段校验与公开事件载荷；升级官方 OpenCode 后应复核 `form.created`/`form.replied`/`form.cancelled` 的形状与 `session.form.create` 行为（与服务端插件的 `pinpoint-tool` 单测和手动验收一起看）。
+- 依赖官方 `session.form` 的表单字段校验与公开事件载荷；升级官方 OpenCode 后应复核 `form.created`/`form.replied`/`form.cancelled` 的形状与 `session.form.create` 行为（与服务端插件的 `pinpoint-tool` 单测和手动验收一起看）。服务端插件创建的表单事件目前不带 `location`，窗口为此保留了原始事件监听 + `form.sync` 兜底；若官方修正事件携带 `location`，该兜底不会造成额外请求。
