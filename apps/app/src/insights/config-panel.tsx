@@ -535,10 +535,11 @@ export function CardConfigPanel(props: CardConfigPanelProps) {
 
   return (
     <Portal>
-      <div class="ins-config-backdrop" data-floating-overlay="" onClick={() => props.onClose()}>
+      <div class="ins-config-backdrop" onClick={() => props.onClose()}>
         <aside
           ref={panel}
           class="ins-config-panel"
+          data-floating-overlay=""
           role="dialog"
           aria-modal="true"
           aria-label={language.t("insights.config.title")}

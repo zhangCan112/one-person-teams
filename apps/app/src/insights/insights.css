@@ -1288,8 +1288,6 @@
   align-items: stretch;
   justify-content: flex-end;
   isolation: isolate;
-  background: var(--v2-overlay-simple-overlay-scrim);
-  animation: ins-config-fade 160ms ease-out;
 }
 
 .ins-config-panel {
@@ -1561,12 +1559,6 @@
 .ins-config-check input:disabled {
   opacity: 0.4;
   cursor: not-allowed;
-}
-
-@keyframes ins-config-fade {
-  from {
-    opacity: 0;
-  }
 }
 
 @keyframes ins-config-slide {
@@ -2048,7 +2040,6 @@
     transform: none;
   }
 
-  .ins-config-backdrop,
   .ins-config-panel {
     animation: none;
   }
