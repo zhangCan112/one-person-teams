@@ -37,6 +37,7 @@
 | 目标：`/goal`、目标胶囊、模型自设目标、自动恢复 | [goal](features/goal.md) | 输入框上方胶囊、命令 `/goal`、工具 `create_goal`、自动恢复 `plugins/goal-tool/resume.ts` | `apps/gui-plugins/src/goal`、`plugins/goal-tool` |
 | 阶段目标：`/stages`、阶段胶囊、侧栏页签 | [staged-goals](features/staged-goals.md) | 输入框上方阶段胶囊、侧栏「阶段目标」页签、命令 `/stages` | `plugins/staged-goals`、`scripts/bundled-plugins.ts` |
 | 上下文页签与上下文占用 | [context-panel](features/context-panel.md) | 会话侧栏 › Context | `apps/gui-plugins/src/context` |
+| Pinpoint 逐点评审 | [pinpoint](features/pinpoint.md) | 工具 `pinpoint`、会话侧栏 Pinpoint 页签、输入框上方胶囊、命令 `pinpoint.open` | `apps/gui-plugins/src/pinpoint`、`plugins/pinpoint-tool` |
 
 ## 跨区能力
 
@@ -79,6 +80,7 @@
 | 词元去向、token-meter、词元统计、按用途归因、token 去向 | [token-meter](features/token-meter.md) |
 | 主动压缩、Proactive compaction、proactive-compaction、水位线、compact_context、压缩提示词、保留末尾消息 | [proactive-compaction](features/proactive-compaction.md) |
 | 上下文、Context、上下文占用、token 统计、context usage、导出会话 | [context-panel](features/context-panel.md) |
+| Pinpoint、pinpoint、pinpoint-tool、逐点评审、批注、评审面板、审批方案 | [pinpoint](features/pinpoint.md) |
 | 数据层、API 客户端、事件流、event stream、同步、缓存、持久化、localStorage、schema | [runtime](features/runtime.md) |
 | 多语言、i18n、翻译、语言、locale、文案 | [localization](features/localization.md) |
 | 组件库、design tokens、主题、theme、字体、font、Spinner、Loader、滚动条、动效、Lab | [ui-kit](features/ui-kit.md) |

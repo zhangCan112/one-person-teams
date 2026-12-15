@@ -40,6 +40,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 内置插件（`apps/gui-plugins/src/`）：
 
 - `btw/` — `/btw` 侧问，不写回会话
+- `pinpoint/` — Pinpoint 逐点评审侧栏页签与胶囊（配合 `plugins/pinpoint-tool`），见 [pinpoint](pinpoint.md)
 - `context/` — Context 页签与上下文占用，见 [context-panel](context-panel.md)
 - `debug/` — 调试条、堆快照、内存/动效诊断
 - `details/` — 会话详情与“移动到 worktree”
@@ -62,13 +63,14 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - `plugins/goal-tool/` — 让模型用 `create_goal` 自己给会话设目标，续行沿用官方 `/goal`；目标因意外中断被官方暂停后，会话重新跑起来并成功收尾时自动执行 `/goal resume`（用户主动暂停的不恢复）；启动时自动同步到全局插件目录；见 [goal](goal.md)
 - `plugins/proactive-compaction/` — 主动压缩（水位提醒与隔离式原地压缩），经 RPC 与设置页同步配置；启动时自动同步到全局插件目录；见 [proactive-compaction](proactive-compaction.md)
 - `plugins/staged-goals/` — 阶段目标（侧通道规划 + 逐阶段委托官方 `/goal`，自带 `./gui-experimental` 阶段胶囊与侧栏页签）；启动时自动构建并同步到全局插件目录；见 [staged-goals](staged-goals.md)
+- `plugins/pinpoint-tool/` — Pinpoint 服务端工具 `pinpoint`：用官方 `session.form` 把评审快照交给内置 `pinpoint` 界面并阻塞等待批注；启动时自动同步到全局插件目录；见 [pinpoint](pinpoint.md)
 
 ## 数据
 
 - 第三方 GUI 插件清单与代码包来自托管服务公开接口：`GET /api/plugin`、`GET /api/plugin/gui?id=…`；`plugin.updated` 事件触发重新拉取和求值
 - 内置插件用 `ctx` 注册贡献，数据通过 `ctx.sessions`、`ctx.layout`、`ctx.storage`、各 contract 读取；没有模块级状态
 - 插件存储键有命名空间：窗口 `plugin.<id>.<key>`，主进程 `plugin.<id>`；迁移用 `from` / `legacy`，不丢用户数据
-- 自定义插件跑在托管服务侧，存储和会话接口由官方 SDK 提供，都装在全局插件目录才生效。`plugins/harness-modes`、`plugins/skill-trail`、`plugins/token-meter`、`plugins/goal-tool`、`plugins/proactive-compaction` 与 `plugins/staged-goals` 由启动脚本自动同步（`scripts/bundled-plugins.ts`，带界面代码包的会先构建再拷贝）；`plugins/glm-quota-wakeup` 要手动跑 `plugins/glm-quota-wakeup/scripts/sync-global.ts`。托管服务监听全局目录、同步落盘即热装载（2026-12-09 实证：落盘与 `loading plugin` 日志同秒），新实例接着记账，不用重启。
+- 自定义插件跑在托管服务侧，存储和会话接口由官方 SDK 提供，都装在全局插件目录才生效。`plugins/harness-modes`、`plugins/skill-trail`、`plugins/token-meter`、`plugins/goal-tool`、`plugins/proactive-compaction`、`plugins/staged-goals` 与 `plugins/pinpoint-tool` 由启动脚本自动同步（`scripts/bundled-plugins.ts`，带界面代码包的会先构建再拷贝）；`plugins/glm-quota-wakeup` 要手动跑 `plugins/glm-quota-wakeup/scripts/sync-global.ts`。托管服务监听全局目录、同步落盘即热装载（2026-12-09 实证：落盘与 `loading plugin` 日志同秒），新实例接着记账，不用重启。
 - 服务端插件按 location 各建一套实例：托管服务为一个工作目录建一套（`Plugin.Context.location`），按需启动、闲置后回收；所有实例共用同一份插件 storage，插件 RPC 可能落在任意一个实例上（2026-12-09 实证，见 ADR 0003 的修订）。所以自定义插件的状态只能放 storage：读走 `ctx.storage.scan`，写按键分区保证单写者。
 - 实例之间的四条事实（2026-12-10 在官方 OpenCode 2.4.2 上实测，细节见 ADR 0003 的修订）：事件订阅送到**全部** location 的实例（同一个事件 7 个实例同毫秒收到），钩子只在会话所属的实例触发；事件自带 `location`；所有实例共用同一个 JS realm；热装载时同一目录的旧实例先销毁、新实例随后建立，不重叠。靠事件采集的插件必须自己保证同一条数据只记一次：按事件的 `location` 过滤、按天然身份在进程级去重表里只放行一次、同一个键的读-改-写全进程串行。`plugins/token-meter/coord.ts` 与 `plugins/skill-trail/coord.ts` 是同一份模式，新插件照抄。
 - 记录的形状由消费方倒推：合计在写入时累加，存储里只留界面要的数，不存没人读的明细——逐步明细会带来两头的上限（每会话最多几步、最多留几个会话），2026-12-10 两个插件都为此改过。

@@ -266,6 +266,18 @@
         "@typescript/native": "catalog:",
       },
     },
+    "plugins/pinpoint-tool": {
+      "name": "@opt-harness/plugin-pinpoint-tool",
+      "version": "0.1.0",
+      "dependencies": {
+        "@opencode/plugin": "workspace:*",
+      },
+      "devDependencies": {
+        "@tsconfig/bun": "catalog:",
+        "@types/bun": "catalog:",
+        "@typescript/native": "catalog:",
+      },
+    },
     "plugins/proactive-compaction": {
       "name": "opencode-proactive-compaction",
       "version": "0.1.0",
@@ -838,6 +850,8 @@
     "@opt-harness/plugin-goal-tool": ["@opt-harness/plugin-goal-tool@workspace:plugins/goal-tool"],
 
     "@opt-harness/plugin-harness-modes": ["@opt-harness/plugin-harness-modes@workspace:plugins/harness-modes"],
+
+    "@opt-harness/plugin-pinpoint-tool": ["@opt-harness/plugin-pinpoint-tool@workspace:plugins/pinpoint-tool"],
 
     "@opt-harness/plugin-staged-goals": ["@opt-harness/plugin-staged-goals@workspace:plugins/staged-goals"],
 

@@ -1,0 +1,376 @@
+// pinpoint 工具的纯逻辑：输入校验与要点编号、批注结果的解析与给模型的摘要。不碰 SDK，便于测试。
+//
+// 一次调用是一份不可变评审快照：模型给标题、可选摘要和若干要点，用户在界面上逐点批注后提交。
+// 快照在评审期间不变，所以反馈直接用要点 id 对应，不需要原 pinpoint 的 master 标记、重锚或孤儿守卫。
+
+export const PINPOINT_KIND = "pinpoint"
+export const PINPOINT_VERSION = 1
+export const FEEDBACK_FIELD = "feedback"
+
+export const MAX_TITLE = 200
+export const MAX_SUMMARY = 1_000
+export const MAX_POINTS = 50
+export const MAX_POINT_ID = 64
+export const MAX_POINT_TITLE = 200
+export const MAX_POINT_CONTENT = 20_000
+export const MAX_TOTAL_CONTENT = 100_000
+export const MAX_COMMENT = 8_000
+export const MAX_OVERALL = 8_000
+export const MAX_QUOTE = 1_000
+export const MAX_ANNOTATIONS = 100
+
+export const PINPOINT_DESCRIPTION =
+  "Ask the user to review a plan, proposal, or long text point by point in the Pinpoint panel, and wait for their annotations. " +
+  "Use it when the user should review or approve structured material before you continue, such as a handoff plan, a staged-goal plan, or a design draft. " +
+  "Split the material into self-contained points; each point becomes one review item the user can annotate, and they can also leave one overall note. " +
+  "The call blocks until the user submits their review, cancels it, or stops the call. Do not use it for quick questions with a few choices (use question), " +
+  "for trivial confirmation, or when you can resolve the matter yourself. When it returns annotations, revise the work accordingly; if the revision needs another review, call pinpoint again with the updated points."
+
+export const PINPOINT_INPUT = {
+  type: "object",
+  properties: {
+    title: {
+      type: "string",
+      description: "Short title of the review, shown in the panel and the session tab.",
+    },
+    summary: {
+      type: "string",
+      description: "Optional one-line context shown under the title. Not a review item.",
+    },
+    points: {
+      type: "array",
+      minItems: 1,
+      maxItems: MAX_POINTS,
+      description:
+        "The review items, in reading order. Each item is shown as a numbered section with its own annotation field.",
+      items: {
+        type: "object",
+        properties: {
+          id: {
+            type: "string",
+            description:
+              "Optional stable identifier for this point (letters, digits, dot, dash, underscore; at most 64 characters). Unique within the call. Generated as p1, p2, ... when omitted.",
+          },
+          title: {
+            type: "string",
+            description: "Optional short heading for this point.",
+          },
+          content: {
+            type: "string",
+            description: "The point's content in Markdown. Keep it self-contained and focused on one reviewable idea.",
+          },
+        },
+        required: ["content"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["title", "points"],
+  additionalProperties: false,
+} as const
+
+export interface PinpointPoint {
+  readonly id: string
+  readonly title?: string
+  readonly content: string
+}
+
+export interface PinpointReview {
+  readonly title: string
+  readonly summary?: string
+  readonly points: readonly PinpointPoint[]
+}
+
+export type ReviewParseResult = { readonly ok: true; readonly review: PinpointReview } | { readonly ok: false; readonly error: string }
+
+const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined
+}
+
+/** 模型给的参数 → 规范化评审快照，或者给模型看的错误原因。 */
+export function parseReviewInput(input: unknown): ReviewParseResult {
+  if (!isRecord(input)) return { ok: false, error: "pass an object with title and points" }
+
+  const rawTitle = text(input.title)
+  const title = rawTitle?.trim() ?? ""
+  if (!title) return { ok: false, error: "title must be a non-empty string" }
+  if (title.length > MAX_TITLE) return { ok: false, error: `title is limited to ${MAX_TITLE} characters (got ${title.length})` }
+
+  const rawSummary = input.summary
+  if (rawSummary !== undefined && typeof rawSummary !== "string")
+    return { ok: false, error: "summary must be a string when provided" }
+  const summary = typeof rawSummary === "string" ? rawSummary.trim() : ""
+  if (summary.length > MAX_SUMMARY)
+    return { ok: false, error: `summary is limited to ${MAX_SUMMARY} characters (got ${summary.length})` }
+
+  if (!Array.isArray(input.points)) return { ok: false, error: "points must be a non-empty array" }
+  if (input.points.length === 0) return { ok: false, error: "points must contain at least one point" }
+  if (input.points.length > MAX_POINTS)
+    return { ok: false, error: `points is limited to ${MAX_POINTS} items (got ${input.points.length})` }
+
+  const explicit: (string | undefined)[] = []
+  const used = new Set<string>()
+  for (let index = 0; index < input.points.length; index++) {
+    const item = input.points[index]
+    if (!isRecord(item)) return { ok: false, error: `points[${index}] must be an object` }
+    const id = item.id
+    if (id === undefined || id === null) {
+      explicit.push(undefined)
+      continue
+    }
+    if (typeof id !== "string") return { ok: false, error: `points[${index}].id must be a string when provided` }
+    const trimmed = id.trim()
+    if (!trimmed) return { ok: false, error: `points[${index}].id must not be empty` }
+    if (trimmed.length > MAX_POINT_ID)
+      return { ok: false, error: `points[${index}].id is limited to ${MAX_POINT_ID} characters` }
+    if (!ID_PATTERN.test(trimmed))
+      return {
+        ok: false,
+        error: `points[${index}].id may only use letters, digits, dots, dashes and underscores, and must start with a letter or digit`,
+      }
+    if (used.has(trimmed)) return { ok: false, error: `points[${index}].id "${trimmed}" is used more than once` }
+    used.add(trimmed)
+    explicit.push(trimmed)
+  }
+
+  const points: PinpointPoint[] = []
+  let total = 0
+  for (let index = 0; index < input.points.length; index++) {
+    const item = input.points[index] as Record<string, unknown>
+    const rawContent = text(item.content)
+    const content = rawContent?.trim() ?? ""
+    if (!content) return { ok: false, error: `points[${index}].content must be a non-empty string` }
+    if (content.length > MAX_POINT_CONTENT)
+      return {
+        ok: false,
+        error: `points[${index}].content is limited to ${MAX_POINT_CONTENT} characters (got ${content.length})`,
+      }
+    total += content.length
+    if (total > MAX_TOTAL_CONTENT)
+      return { ok: false, error: `the total content of all points is limited to ${MAX_TOTAL_CONTENT} characters` }
+
+    const rawPointTitle = item.title
+    if (rawPointTitle !== undefined && typeof rawPointTitle !== "string")
+      return { ok: false, error: `points[${index}].title must be a string when provided` }
+    const pointTitle = typeof rawPointTitle === "string" ? rawPointTitle.trim() : ""
+    if (pointTitle.length > MAX_POINT_TITLE)
+      return {
+        ok: false,
+        error: `points[${index}].title is limited to ${MAX_POINT_TITLE} characters (got ${pointTitle.length})`,
+      }
+
+    let id = explicit[index]
+    if (id === undefined) {
+      const base = `p${index + 1}`
+      id = base
+      let suffix = 2
+      while (used.has(id)) id = `${base}-${suffix++}`
+      used.add(id)
+    }
+
+    points.push(pointTitle ? { id, title: pointTitle, content } : { id, content })
+  }
+
+  return {
+    ok: true,
+    review: summary ? { title, summary, points } : { title, points },
+  }
+}
+
+export interface PinpointAnnotation {
+  readonly pointId: string
+  readonly comment: string
+  readonly quote?: string
+}
+
+export interface PinpointFeedback {
+  readonly version: 1
+  readonly annotations: readonly PinpointAnnotation[]
+  readonly overall?: string
+  readonly unannotated: "undecided" | "agreed"
+}
+
+export type FeedbackParseResult =
+  | { readonly ok: true; readonly feedback: PinpointFeedback }
+  | { readonly ok: false; readonly error: string }
+
+/** 表单回答里 feedback 字段的 JSON → 结构化反馈。界面构造的载荷也再检查一遍，形状不对就说清楚。 */
+export function parseFeedback(answer: unknown): FeedbackParseResult {
+  if (!isRecord(answer)) return { ok: false, error: "form answer is missing" }
+  const raw = answer[FEEDBACK_FIELD]
+  if (typeof raw !== "string" || !raw.trim()) return { ok: false, error: "form answer has no feedback payload" }
+
+  let decoded: unknown
+  try {
+    decoded = JSON.parse(raw)
+  } catch (error) {
+    return {
+      ok: false,
+      error: `feedback is not valid JSON (${error instanceof Error ? error.message : String(error)})`,
+    }
+  }
+  if (!isRecord(decoded)) return { ok: false, error: "feedback must be a JSON object" }
+  if (decoded.version !== PINPOINT_VERSION) return { ok: false, error: "feedback has an unsupported version" }
+
+  const rawAnnotations = decoded.annotations
+  if (rawAnnotations !== undefined && !Array.isArray(rawAnnotations))
+    return { ok: false, error: "feedback.annotations must be an array" }
+  if ((rawAnnotations?.length ?? 0) > MAX_ANNOTATIONS)
+    return { ok: false, error: `feedback.annotations is limited to ${MAX_ANNOTATIONS} entries` }
+  const annotations: PinpointAnnotation[] = []
+  for (let index = 0; index < (rawAnnotations?.length ?? 0); index++) {
+    const item = (rawAnnotations as unknown[])[index]
+    if (!isRecord(item)) return { ok: false, error: `feedback.annotations[${index}] must be an object` }
+    const pointId = text(item.pointId)?.trim() ?? ""
+    if (!pointId) return { ok: false, error: `feedback.annotations[${index}].pointId must be a non-empty string` }
+    const comment = text(item.comment)?.trim() ?? ""
+    if (!comment) return { ok: false, error: `feedback.annotations[${index}].comment must be a non-empty string` }
+    if (comment.length > MAX_COMMENT)
+      return {
+        ok: false,
+        error: `feedback.annotations[${index}].comment is limited to ${MAX_COMMENT} characters (got ${comment.length})`,
+      }
+    const rawQuote = item.quote
+    if (rawQuote !== undefined && typeof rawQuote !== "string")
+      return { ok: false, error: `feedback.annotations[${index}].quote must be a string when provided` }
+    const quote = typeof rawQuote === "string" ? rawQuote.trim() : ""
+    if (quote.length > MAX_QUOTE)
+      return {
+        ok: false,
+        error: `feedback.annotations[${index}].quote is limited to ${MAX_QUOTE} characters (got ${quote.length})`,
+      }
+    annotations.push(quote ? { pointId, comment, quote } : { pointId, comment })
+  }
+
+  const rawOverall = decoded.overall
+  if (rawOverall !== undefined && typeof rawOverall !== "string")
+    return { ok: false, error: "feedback.overall must be a string when provided" }
+  const overall = typeof rawOverall === "string" ? rawOverall.trim() : ""
+  if (overall.length > MAX_OVERALL)
+    return { ok: false, error: `feedback.overall is limited to ${MAX_OVERALL} characters (got ${overall.length})` }
+
+  const rawUnannotated = decoded.unannotated
+  if (rawUnannotated !== undefined && rawUnannotated !== "undecided" && rawUnannotated !== "agreed")
+    return { ok: false, error: "feedback.unannotated must be undecided or agreed" }
+  const unannotated = rawUnannotated === "agreed" ? "agreed" : "undecided"
+
+  return {
+    ok: true,
+    feedback: {
+      version: PINPOINT_VERSION,
+      annotations,
+      ...(overall ? { overall } : {}),
+      unannotated,
+    },
+  }
+}
+
+export interface PinpointToolResult {
+  readonly content: string
+  readonly metadata: {
+    readonly outcome: "submitted" | "cancelled" | "invalid" | "unavailable" | "invalid-feedback"
+    readonly reviewID?: string
+    readonly annotationCount?: number
+    readonly unannotated?: "undecided" | "agreed"
+  }
+}
+
+function pointLabel(index: number, point: PinpointPoint): string {
+  const title = point.title ? `${point.title}` : `Point ${index + 1}`
+  return `[${point.id}] ${title}`
+}
+
+function quoteComment(comment: string): string {
+  return comment
+    .split(/\r?\n/)
+    .map((line) => (line ? `  ${line}` : ""))
+    .join("\n")
+}
+
+/** 用户提交后的模型可见摘要：总体意见、逐条批注（引用原文要点）、未批注要点及用户选定的含义。 */
+export function formatSubmitted(review: PinpointReview, feedback: PinpointFeedback): PinpointToolResult {
+  const byID = new Map(review.points.map((point, index) => [point.id, { point, index }]))
+  const annotations = feedback.annotations.flatMap((entry) => {
+    const found = byID.get(entry.pointId)
+    return found ? [{ ...entry, ...found }] : []
+  })
+  const annotated = new Set(annotations.map((entry) => entry.pointId))
+  const remaining = review.points.filter((point) => !annotated.has(point.id))
+
+  const lines: string[] = [`Pinpoint review "${review.title}" was submitted by the user.`]
+  if (annotations.length === 0 && !feedback.overall) {
+    lines.push(
+      "The user submitted no annotations and no overall note.",
+    )
+  }
+  if (feedback.overall) {
+    lines.push("", "Overall note:", feedback.overall)
+  }
+  if (annotations.length > 0) {
+    lines.push("", `Annotations (${annotations.length}):`)
+    annotations.forEach((entry, index) => {
+      lines.push(`${index + 1}. ${pointLabel(entry.index, entry.point)}`)
+      if (entry.quote) lines.push(`  Quote: "${entry.quote}"`)
+      lines.push(quoteComment(entry.comment))
+    })
+  }
+  if (remaining.length > 0) {
+    const labels = remaining.map((point) => `[${point.id}]${point.title ? ` ${point.title}` : ""}`).join(", ")
+    lines.push("", `Unannotated points (${remaining.length}): ${labels}`)
+    if (feedback.unannotated === "agreed") {
+      lines.push("The user marked the unannotated points as agreed as-is.")
+    } else {
+      lines.push(
+        "The user left the unannotated points undecided. Do not treat them as approved; ask the user or keep them in mind when revising.",
+      )
+    }
+  } else {
+    lines.push("", "Every point received an annotation.")
+  }
+
+  return {
+    content: lines.join("\n"),
+    metadata: {
+      outcome: "submitted",
+      annotationCount: annotations.length,
+      unannotated: feedback.unannotated,
+    },
+  }
+}
+
+export function formatCancelled(review: PinpointReview, reason: "user" | "aborted" = "user"): PinpointToolResult {
+  return {
+    content:
+      reason === "aborted"
+        ? `Pinpoint review "${review.title}" was cancelled because the tool call was stopped before the user submitted feedback.`
+        : `Pinpoint review "${review.title}" was cancelled by the user without submitting feedback. Do not treat it as approval; ask the user how to proceed.`,
+    metadata: { outcome: "cancelled" },
+  }
+}
+
+export function formatInvalid(error: string): PinpointToolResult {
+  return {
+    content: `Pinpoint review was not opened: ${error}.`,
+    metadata: { outcome: "invalid" },
+  }
+}
+
+export function formatUnavailable(review: PinpointReview | undefined, error: string): PinpointToolResult {
+  return {
+    content: `Pinpoint review${review ? ` "${review.title}"` : ""} is unavailable: ${error}.`,
+    metadata: { outcome: "unavailable" },
+  }
+}
+
+export function formatInvalidFeedback(review: PinpointReview, error: string): PinpointToolResult {
+  return {
+    content: `The user submitted Pinpoint review "${review.title}", but its feedback could not be read (${error}). Ask the user to submit the review again.`,
+    metadata: { outcome: "invalid-feedback" },
+  }
+}
