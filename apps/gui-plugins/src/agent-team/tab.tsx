@@ -4,15 +4,17 @@ import type definition from "./index"
 import { AgentTeamCanvas } from "./canvas"
 import { hueClass, workspaceTitle } from "./labels"
 import { AgentTeamInspector } from "./inspector"
-import { layoutTopology, type LayoutDirection } from "./layout"
+import { layoutTopology } from "./layout"
 import { createServerDataSync, createSessionSync } from "./session-sync"
 import {
   buildTopology,
   directoryLabel,
   filterTopology,
+  formatClock,
   formatCost,
   formatTokenCount,
   tokenShares,
+  type CommEvent,
   type FilterMode,
   type TokenShare,
   type TokenShareMode,
@@ -27,21 +29,38 @@ import {
   type ViewportAlign,
 } from "./viewport"
 
-/** One selection: a node to inspect, or the parent→child edge whose communication to inspect. */
+/** One selection: a node to inspect, a parent→child hierarchy edge, or a main-agent peer pair. */
 export type Selection =
   | { readonly kind: "node"; readonly id: string }
   | { readonly kind: "edge"; readonly childID: string }
+  | { readonly kind: "peer"; readonly pairID: string }
   | null
+
+/** The relation kind emphasized in the canvas, or null for no emphasis. */
+export type RelationEmphasis = "hierarchy" | "spawn" | "message" | null
+
+type TimelineScope = "all" | "current"
+
+type RailEvent = {
+  readonly event: CommEvent
+  readonly pairID: string
+  readonly fromTitle: string
+  readonly toTitle: string
+}
 
 export default function AgentTeamTab(props: { session: MountedSession }) {
   const ctx = usePlugin<typeof definition>()
 
-  const [direction, setDirection] = createSignal<LayoutDirection>("lr")
   const [filter, setFilter] = createSignal<FilterMode>("all")
   const [selection, setSelection] = createSignal<Selection>(null)
   const [syncing, setSyncing] = createSignal(false)
   const [refreshTick, setRefreshTick] = createSignal(0)
   const [clockTick, setClockTick] = createSignal(0)
+  const [focusMode, setFocusMode] = createSignal(false)
+  const [focusMain, setFocusMain] = createSignal<string | null>(null)
+  const [timelineOpen, setTimelineOpen] = createSignal(false)
+  const [timelineScope, setTimelineScope] = createSignal<TimelineScope>("all")
+  const [emphasis, setEmphasis] = createSignal<RelationEmphasis>(null)
 
   const [pan, setPan] = createSignal({ x: 24, y: 24 })
   const [zoom, setZoom] = createSignal(1)
@@ -94,7 +113,7 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     })
   })
 
-  // Pull newly created subagents & grandchildren automatically as live SSE events update `session.list()`.
+  // Pull newly created subagents, descendants and peer main agents automatically as live SSE events update.
   const liveNodeSignature = createMemo(() => {
     const graph = fullGraph()
     if (!graph) return ""
@@ -104,7 +123,10 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
   createKeyed(liveNodeSignature, () => {
     const graph = fullGraph()
     if (!graph) return
-    const parentIDs = graph.orderedNodeIDs.filter((id) => (graph.nodes.get(id)?.children.length ?? 0) > 0)
+    const parentIDs = graph.orderedNodeIDs.filter((id) => {
+      const node = graph.nodes.get(id)
+      return node !== undefined && (node.isMain || node.children.length > 0)
+    })
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     void sync.catchUp({ nodeIDs: graph.orderedNodeIDs, parentIDs }, controller.signal)
@@ -124,21 +146,74 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     return filterTopology(graph, filter())
   })
 
+  const focusedMainID = createMemo(() => {
+    const graph = fullGraph()
+    if (!graph) return undefined
+    const chosen = focusMain()
+    if (chosen && graph.nodes.get(chosen)?.isMain) return chosen
+    return graph.mainIDs[0] ?? graph.rootID
+  })
+
+  const focusedMain = createMemo(() => {
+    const graph = fullGraph()
+    const id = focusedMainID()
+    return id ? graph?.nodes.get(id) : undefined
+  })
+
   const layout = createMemo(() => {
     const graph = visibleGraph()
     if (!graph) return null
-    return layoutTopology(graph, direction(), { viewportWidth: canvasSize().width })
+    return layoutTopology(graph, { focusMainID: focusMode() ? focusedMainID() : null })
   })
 
   const align = (): ViewportAlign => ctx.stores.viewport.value.align
   const shareMode = (): TokenShareMode => ctx.stores.viewport.value.shareMode
 
-  // Percentages always reflect the full tree, unaffected by the "running only" filter.
+  // Percentages always reflect the full tree, unaffected by the "running only" filter or focus mode.
   const shares = createMemo<ReadonlyMap<string, TokenShare>>(() => {
     const graph = fullGraph()
     if (!graph) return new Map()
     return tokenShares(graph, shareMode())
   })
+
+  const railAllEvents = createMemo<RailEvent[]>(() => {
+    const graph = fullGraph()
+    if (!graph) return []
+    return graph.peerEvents.map((event) => {
+      const [aID, bID] = event.fromID < event.toID ? [event.fromID, event.toID] : [event.toID, event.fromID]
+      const pairID = `${aID}<->${bID}`
+      return {
+        event,
+        pairID: graph.pairById.get(pairID)?.id ?? pairID,
+        fromTitle: graph.nodes.get(event.fromID)?.title ?? event.fromID,
+        toTitle: graph.nodes.get(event.toID)?.title ?? event.toID,
+      }
+    })
+  })
+
+  const railEvents = createMemo(() => {
+    const all = railAllEvents()
+    if (timelineScope() !== "current") return all
+    const subject = focusedMainID()
+    if (!subject) return all
+    return all.filter(({ event }) => event.fromID === subject || event.toID === subject)
+  })
+
+  const hierarchyRelationCount = createMemo(() => fullGraph()?.edges.length ?? 0)
+  const spawnRelationCount = createMemo(
+    () => fullGraph()?.peerEvents.filter((event) => event.kind === "spawn").length ?? 0,
+  )
+  const messageRelationCount = createMemo(
+    () => fullGraph()?.peerEvents.filter((event) => event.kind === "message").length ?? 0,
+  )
+
+  const handleSelect = (next: Selection) => {
+    setSelection(next)
+    if (next?.kind === "node") {
+      const node = fullGraph()?.nodes.get(next.id)
+      if (node?.isMain) setFocusMain(node.id)
+    }
+  }
 
   const fitToView = (targetAlign: ViewportAlign = align()) => {
     const lay = layout()
@@ -183,14 +258,15 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     onCleanup(() => window.removeEventListener("keydown", onKeyDown))
   })
 
-  // Auto-fit once per (root session, layout direction, filter mode) when canvas dimensions are ready.
+  // Auto-fit once per (root session, filter mode, focus target) when canvas dimensions are ready.
   createKeyed(
     () => {
       const lay = layout()
       const size = canvasSize()
       const root = fullGraph()?.rootID ?? ""
       if (!lay || lay.nodes.length === 0 || size.width <= 0 || size.height <= 0) return ""
-      return `${root}|${direction()}|${filter()}|${lay.nodes.length > 1 ? "multi" : "single"}`
+      const focusKey = focusMode() ? `focus:${focusedMainID() ?? ""}` : "all"
+      return `${root}|${filter()}|${focusKey}|${lay.nodes.length > 1 ? "multi" : "single"}`
     },
     (fitKey) => {
       if (!fitKey || fitKey === autoFittedKey) return
@@ -199,11 +275,12 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     },
   )
 
-  // Reset inspector selection when navigating to a different root session family.
+  // Reset inspector selection and focus target when navigating to a different root session family.
   createKeyed(
     () => fullGraph()?.rootID ?? "",
     () => {
       setSelection(null)
+      setFocusMain(null)
     },
   )
 
@@ -230,6 +307,10 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     if (next.zoom === zoom() && next.x === currentPan.x && next.y === currentPan.y) return
     setPan({ x: next.x, y: next.y })
     setZoom(next.zoom)
+  }
+
+  const toggleEmphasis = (kind: Exclude<RelationEmphasis, null>) => {
+    setEmphasis((prev) => (prev === kind ? null : kind))
   }
 
   return (
@@ -337,24 +418,77 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                   </button>
                 </div>
 
-                <div class="at-segmented" role="group">
+                <div class="at-legend" role="group" aria-label={ctx.t("toolbar.legend.label")}>
                   <button
                     type="button"
-                    class="at-seg-btn"
-                    data-active={direction() === "lr" ? "true" : undefined}
-                    onClick={() => setDirection("lr")}
+                    class="at-legend-btn"
+                    data-active={emphasis() === "hierarchy" ? "true" : undefined}
+                    title={ctx.t("toolbar.legend.tip", { kind: ctx.t("toolbar.legend.hierarchy") })}
+                    onClick={() => toggleEmphasis("hierarchy")}
                   >
-                    {ctx.t("toolbar.layout.lr")}
+                    <span class="at-legend-swatch" data-kind="hierarchy" aria-hidden="true" />
+                    {ctx.t("toolbar.legend.hierarchy")}
+                    <b>{hierarchyRelationCount()}</b>
                   </button>
                   <button
                     type="button"
-                    class="at-seg-btn"
-                    data-active={direction() === "tb" ? "true" : undefined}
-                    onClick={() => setDirection("tb")}
+                    class="at-legend-btn"
+                    data-active={emphasis() === "spawn" ? "true" : undefined}
+                    title={ctx.t("toolbar.legend.tip", { kind: ctx.t("toolbar.legend.spawn") })}
+                    onClick={() => toggleEmphasis("spawn")}
                   >
-                    {ctx.t("toolbar.layout.tb")}
+                    <span class="at-legend-swatch" data-kind="spawn" aria-hidden="true" />
+                    {ctx.t("toolbar.legend.spawn")}
+                    <b>{spawnRelationCount()}</b>
+                  </button>
+                  <button
+                    type="button"
+                    class="at-legend-btn"
+                    data-active={emphasis() === "message" ? "true" : undefined}
+                    title={ctx.t("toolbar.legend.tip", { kind: ctx.t("toolbar.legend.message") })}
+                    onClick={() => toggleEmphasis("message")}
+                  >
+                    <span class="at-legend-swatch" data-kind="message" aria-hidden="true" />
+                    {ctx.t("toolbar.legend.message")}
+                    <b>{messageRelationCount()}</b>
                   </button>
                 </div>
+
+                <div class="at-segmented" role="group" aria-label={ctx.t("toolbar.focus.label")}>
+                  <button
+                    type="button"
+                    class="at-seg-btn"
+                    data-active={!focusMode() ? "true" : undefined}
+                    title={ctx.t("toolbar.focus.allTip")}
+                    onClick={() => setFocusMode(false)}
+                  >
+                    {ctx.t("toolbar.focus.all")}
+                  </button>
+                  <button
+                    type="button"
+                    class="at-seg-btn at-focus-btn"
+                    data-active={focusMode() ? "true" : undefined}
+                    title={ctx.t("toolbar.focus.oneTip")}
+                    onClick={() => setFocusMode(true)}
+                  >
+                    {ctx.t("toolbar.focus.one", { main: focusedMain()?.title ?? focusedMainID() ?? "" })}
+                  </button>
+                </div>
+
+                <ctx.ui.Tooltip value={ctx.t("toolbar.timeline.toggleTip")}>
+                  <button
+                    type="button"
+                    class="at-timeline-btn"
+                    data-active={timelineOpen() ? "true" : undefined}
+                    aria-pressed={timelineOpen()}
+                    aria-label={ctx.t("toolbar.timeline")}
+                    onClick={() => setTimelineOpen((open) => !open)}
+                  >
+                    <ctx.ui.Icon name="sidebar" size="small" />
+                    <span>{ctx.t("toolbar.timeline")}</span>
+                    <b class="at-timeline-count">{graph().peerEvents.length}</b>
+                  </button>
+                </ctx.ui.Tooltip>
 
                 <div class="at-segmented" role="group">
                   <button
@@ -458,7 +592,11 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                 clockTick={clockTick}
                 selection={selection}
                 showSoloBanner={() => graph().stats.total === 1 && filter() === "all"}
-                onSelect={setSelection}
+                focusedMainID={focusedMainID}
+                focusedMainTitle={() => focusedMain()?.title}
+                focusMode={focusMode}
+                emphasis={emphasis}
+                onSelect={handleSelect}
                 onOpenSession={openSession}
                 onShowAll={() => setFilter("all")}
                 onPan={setPan}
@@ -466,12 +604,108 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                 onFit={() => fitToView()}
                 onResize={setCanvasSize}
               />
+              <Show when={timelineOpen()}>
+                <aside class="at-rail" aria-label={ctx.t("rail.title")}>
+                  <div class="at-rail-head">
+                    <div class="at-rail-title-row">
+                      <span class="at-rail-title">{ctx.t("rail.title")}</span>
+                      <span class="at-rail-count">{railAllEvents().length}</span>
+                      <button
+                        type="button"
+                        class="at-icon-btn"
+                        aria-label={ctx.t("rail.collapse")}
+                        title={ctx.t("rail.collapse")}
+                        onClick={() => setTimelineOpen(false)}
+                      >
+                        <ctx.ui.Icon name="close-small" size="small" />
+                      </button>
+                    </div>
+                    <div class="at-rail-sub">{ctx.plural("rail.events", railAllEvents().length)}</div>
+                    <div class="at-segmented at-rail-scope" role="group" aria-label={ctx.t("rail.scope.label")}>
+                      <button
+                        type="button"
+                        class="at-seg-btn"
+                        data-active={timelineScope() === "all" ? "true" : undefined}
+                        onClick={() => setTimelineScope("all")}
+                      >
+                        {ctx.t("rail.scope.all")}
+                      </button>
+                      <button
+                        type="button"
+                        class="at-seg-btn"
+                        data-active={timelineScope() === "current" ? "true" : undefined}
+                        title={ctx.t("rail.scope.currentTip")}
+                        onClick={() => setTimelineScope("current")}
+                      >
+                        {ctx.t("rail.scope.current")}
+                      </button>
+                    </div>
+                  </div>
+                  <div class="at-rail-list" data-scrollable="">
+                    <Show
+                      when={railEvents().length > 0}
+                      fallback={
+                        <p class="at-rail-empty">
+                          {timelineScope() === "current" ? ctx.t("rail.empty.current") : ctx.t("rail.empty.all")}
+                        </p>
+                      }
+                    >
+                      <For each={railEvents()}>
+                        {(item) => {
+                          const isSelected = () => {
+                            const sel = selection()
+                            return sel?.kind === "peer" && sel.pairID === item.pairID
+                          }
+                          const snippet = () => item.event.description ?? item.event.body ?? ""
+                          return (
+                            <button
+                              type="button"
+                              class="at-rail-row"
+                              data-interactive="true"
+                              data-kind={item.event.kind}
+                              data-selected={isSelected() ? "true" : undefined}
+                              title={ctx.t("peer.inspect", { a: item.fromTitle, b: item.toTitle })}
+                              onClick={() => handleSelect({ kind: "peer", pairID: item.pairID })}
+                            >
+                              <span class="at-rail-time">
+                                {formatClock(item.event.time, ctx.locale.locale())}
+                              </span>
+                              <span class="at-rail-body">
+                                <span class="at-rail-line">
+                                  <span class="at-peer-pill" data-kind={item.event.kind}>
+                                    <ctx.ui.Icon
+                                      name={item.event.kind === "spawn" ? "plus" : "comment"}
+                                      size="small"
+                                    />
+                                    {item.event.kind === "spawn"
+                                      ? ctx.t("peer.spawn")
+                                      : ctx.t("peer.message")}
+                                  </span>
+                                  <b class="at-rail-name">{item.fromTitle}</b>
+                                  <span class="at-rail-arrow" aria-hidden="true">
+                                    {"→"}
+                                  </span>
+                                  <b class="at-rail-name">{item.toTitle}</b>
+                                </span>
+                                <Show when={snippet().length > 0}>
+                                  <span class="at-rail-desc">{snippet()}</span>
+                                </Show>
+                              </span>
+                            </button>
+                          )
+                        }}
+                      </For>
+                    </Show>
+                  </div>
+                  <div class="at-rail-foot">{ctx.t("rail.foot")}</div>
+                </aside>
+              </Show>
               <AgentTeamInspector
                 graph={graph}
                 selection={selection}
                 shares={shares}
                 clockTick={clockTick}
-                onSelect={setSelection}
+                onSelect={handleSelect}
                 onOpenSession={openSession}
                 onFocusNode={focusNode}
                 parentHasMore={(parentID) => Boolean(parentID && data().session.message.more(parentID))}

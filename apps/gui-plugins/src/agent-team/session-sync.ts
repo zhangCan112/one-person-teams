@@ -1,6 +1,6 @@
 import type { ModelInfo, SessionInfo, SessionMessageInfo } from "@opencode/client/promise"
 import type { Data } from "@opencode/client/solid"
-import { discoverMentionedChildIDs } from "./topology"
+import { discoverMentionedChildIDs, discoverMentionedPeerIDs, MAX_PEER_MAINS } from "./topology"
 
 /** How far the family sync walks upward through `parentID` before it stops, guarding against parent cycles. */
 const MAX_ANCESTOR_HOPS = 32
@@ -42,6 +42,8 @@ export type SessionSync = {
    * 2. BFS downward to cover every nested subagent (child -> grandchild -> …).
    * 3. Sync messages on root and parent sessions so native `subagent` delegations and `<background-result>`
    *    reports appear.
+   * 4. Follow spawn/message tool calls in a main session's messages to peer top-level main sessions and repeat
+   *    the subtree pass for each peer, transitively and bounded by `MAX_PEER_MAINS`.
    * With `force`, re-syncs everything it covers even when cached. Sessions already synced stay untouched; a
    * session whose sync fails or whose signal aborts stays unsynced, so a later sync retries it.
    */
@@ -118,6 +120,8 @@ export function createSessionSync(input: {
     if (ok) syncedMessages.add(key)
   }
 
+  const lookup = (id: string): SessionInfo | undefined => client.listSessions().find((item) => item.id === id)
+
   const syncFamily = async (
     startID: string,
     options: {
@@ -135,8 +139,6 @@ export function createSessionSync(input: {
     }
     if (client.listModels(location) === undefined) void client.syncModels(location).catch(() => undefined)
 
-    const lookup = (id: string): SessionInfo | undefined => client.listSessions().find((item) => item.id === id)
-
     let rootID = startID
     const seenAncestors = new Set<string>([rootID])
     for (let hop = 0; hop < MAX_ANCESTOR_HOPS; hop++) {
@@ -153,32 +155,57 @@ export function createSessionSync(input: {
       rootID = parent
     }
 
-    const queue: string[] = [rootID]
     const visited = new Set<string>()
+    const mainQueue: string[] = [rootID]
+    const seenMains = new Set<string>([rootID])
 
-    while (queue.length > 0 && visited.size < MAX_TREE_SYNC_NODES) {
+    while (mainQueue.length > 0) {
       if (aborted(signal)) return
-      const current = queue.shift()!
-      if (!current || visited.has(current)) continue
-      visited.add(current)
+      const mainRoot = mainQueue.shift()!
+      const queue: string[] = [mainRoot]
 
-      await syncChildrenOnce(current, signal, force)
-      if (aborted(signal)) return
-
-      const directChildren = client.listSessions().filter((item) => item.id && item.parentID === current)
-
-      if (directChildren.length > 0 || current === rootID || current === startID) {
-        await syncMessagesOnce(current, signal, force)
+      while (queue.length > 0 && visited.size < MAX_TREE_SYNC_NODES) {
         if (aborted(signal)) return
-      }
+        const current = queue.shift()!
+        if (!current || visited.has(current)) continue
+        visited.add(current)
 
-      for (const child of directChildren) {
-        if (!visited.has(child.id)) queue.push(child.id)
-      }
+        await syncChildrenOnce(current, signal, force)
+        if (aborted(signal)) return
 
-      const mentioned = discoverMentionedChildIDs(client.listMessages(current))
-      for (const mentionedID of mentioned) {
-        if (!visited.has(mentionedID)) queue.push(mentionedID)
+        // A peer ID pulled from a message can turn out to be a hierarchy child; keep it in its parent's tree.
+        if (current !== rootID && current === mainRoot) {
+          const info = lookup(mainRoot)
+          if (info?.parentID) continue
+        }
+
+        const directChildren = client.listSessions().filter((item) => item.id && item.parentID === current)
+
+        if (directChildren.length > 0 || current === mainRoot || current === startID) {
+          await syncMessagesOnce(current, signal, force)
+          if (aborted(signal)) return
+        }
+
+        for (const child of directChildren) {
+          if (!visited.has(child.id)) queue.push(child.id)
+        }
+
+        const mentioned = discoverMentionedChildIDs(client.listMessages(current))
+        for (const mentionedID of mentioned) {
+          if (!visited.has(mentionedID)) queue.push(mentionedID)
+        }
+
+        if (current === mainRoot) {
+          const peerIDs = discoverMentionedPeerIDs(client.listMessages(current), current)
+          for (const peerID of peerIDs) {
+            if (!peerID || seenMains.has(peerID)) continue
+            if (seenMains.size >= MAX_PEER_MAINS) break
+            const known = lookup(peerID)
+            if (known?.parentID) continue
+            seenMains.add(peerID)
+            mainQueue.push(peerID)
+          }
+        }
       }
     }
   }
@@ -203,10 +230,24 @@ export function createSessionSync(input: {
     try {
       await client.loadMoreMessages(parentID, { signal })
       if (aborted(signal)) return
-      const mentioned = discoverMentionedChildIDs(client.listMessages(parentID))
+      const messages = client.listMessages(parentID)
+      const mentioned = discoverMentionedChildIDs(messages)
       for (const id of mentioned) {
         if (aborted(signal)) return
         await syncChildrenOnce(id, signal)
+      }
+      const parentInfo = lookup(parentID)
+      if (!parentInfo?.parentID) {
+        const peerIDs = discoverMentionedPeerIDs(messages, parentID).slice(0, MAX_PEER_MAINS)
+        for (const peerID of peerIDs) {
+          if (aborted(signal)) return
+          const known = lookup(peerID)
+          if (known?.parentID) continue
+          await syncChildrenOnce(peerID, signal)
+          if (aborted(signal)) return
+          if (lookup(peerID)?.parentID) continue
+          await syncMessagesOnce(peerID, signal)
+        }
       }
     } catch {
       // Ignore cancellation or transient network errors: an unloaded page stays loadable.

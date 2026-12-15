@@ -8,18 +8,19 @@ import {
   hueClass,
   modelLabel,
   nodeRoleLabel,
+  peerEdgeBadgeText,
   shareRatio,
   statusLabel,
   workspaceIcon,
   workspaceTitle,
 } from "./labels"
-import type { PositionedEdge, PositionedNode, TopologyLayout } from "./layout"
+import type { PositionedEdge, PositionedNode, PositionedPeerEdge, TopologyLayout } from "./layout"
 import { formatDuration, formatTokenCount, nodeDurationMs, type TokenShare } from "./topology"
-import type { Selection } from "./tab"
+import type { RelationEmphasis, Selection } from "./tab"
 
 /** The topology canvas surface: SVG edges, edge badges, node cards, empty states and the pan / zoom gestures. */
 export function AgentTeamCanvas(props: {
-  /** The laid-out tree; the stage is sized and placed from it. */
+  /** The laid-out two-storey graph; the stage is sized and placed from it. */
   layout: () => TopologyLayout | null
   /** Token shares over the full tree, keyed by node id. */
   shares: () => ReadonlyMap<string, TokenShare>
@@ -33,6 +34,14 @@ export function AgentTeamCanvas(props: {
   selection: () => Selection
   /** Whether the solo-session banner shows: exactly one node with no filter on. */
   showSoloBanner: () => boolean
+  /** The main agent whose subagents the focus mode keeps in the execution layer. */
+  focusedMainID: () => string | undefined
+  /** The focused main agent's title, for the execution band caption. */
+  focusedMainTitle: () => string | undefined
+  /** Whether the focus toggle is on. */
+  focusMode: () => boolean
+  /** The relation kind currently emphasized, or null for no emphasis. */
+  emphasis: () => RelationEmphasis
   onSelect: (selection: Selection) => void
   onOpenSession: (sessionID: string) => void
   /** Clears the running-only filter, from the empty state's "show all" button. */
@@ -51,6 +60,9 @@ export function AgentTeamCanvas(props: {
   const arrowId = `at-arrow-${createUniqueId()}`
   const arrowActiveId = `at-arrow-active-${createUniqueId()}`
   const arrowErrorId = `at-arrow-error-${createUniqueId()}`
+  const arrowPeerSpawnId = `at-arrow-peer-spawn-${createUniqueId()}`
+  const arrowPeerMessageId = `at-arrow-peer-message-${createUniqueId()}`
+  const arrowPeerSelectedId = `at-arrow-peer-selected-${createUniqueId()}`
 
   const [panning, setPanning] = createSignal(false)
 
@@ -116,6 +128,21 @@ export function AgentTeamCanvas(props: {
     props.onZoom(factor, canvasAnchor(event.clientX, event.clientY))
   }
 
+  const bandTitle = (kind: "collaboration" | "execution"): string =>
+    kind === "collaboration" ? ctx.t("band.collaboration.title") : ctx.t("band.execution.title")
+
+  const bandSubtitle = (kind: "collaboration" | "execution"): string => {
+    if (kind === "collaboration") return ctx.t("band.collaboration.subtitle")
+    const title = props.focusedMainTitle()
+    if (props.focusMode() && title) return ctx.t("band.execution.subtitleFocus", { main: title })
+    return ctx.t("band.execution.subtitle")
+  }
+
+  const peerMarker = (item: PositionedPeerEdge, selected: boolean): string => {
+    if (selected) return `url(#${arrowPeerSelectedId})`
+    return item.edge.kind === "spawn" ? `url(#${arrowPeerSpawnId})` : `url(#${arrowPeerMessageId})`
+  }
+
   return (
     <div
       ref={canvasEl}
@@ -144,12 +171,39 @@ export function AgentTeamCanvas(props: {
       >
         <div
           class="at-stage"
+          data-emphasis={props.emphasis() ?? undefined}
           style={{
             width: `${props.layout()!.width}px`,
             height: `${props.layout()!.height}px`,
             transform: `translate3d(${props.pan().x}px, ${props.pan().y}px, 0) scale(${props.zoom()})`,
           }}
         >
+          <For each={props.layout()!.bands}>
+            {(band) => (
+              <>
+                <div
+                  class="at-band"
+                  data-kind={band.kind}
+                  style={{
+                    left: `${band.x}px`,
+                    top: `${band.y}px`,
+                    width: `${band.width}px`,
+                    height: `${band.height}px`,
+                  }}
+                />
+                <div
+                  class="at-band-label"
+                  style={{ left: `${band.x + 14}px`, top: `${band.y + 10}px` }}
+                >
+                  <span class="at-band-title" data-kind={band.kind}>
+                    <ctx.ui.Icon name={band.kind === "collaboration" ? "branch-out" : "branch"} size="small" />
+                    {bandTitle(band.kind)}
+                  </span>
+                  <span class="at-band-sub">{bandSubtitle(band.kind)}</span>
+                </div>
+              </>
+            )}
+          </For>
           <svg
             class="at-edges-svg"
             width={props.layout()!.width}
@@ -190,6 +244,39 @@ export function AgentTeamCanvas(props: {
               >
                 <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--icon-critical-base)" />
               </marker>
+              <marker
+                id={arrowPeerSpawnId}
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--at-purple)" />
+              </marker>
+              <marker
+                id={arrowPeerMessageId}
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--text-base)" />
+              </marker>
+              <marker
+                id={arrowPeerSelectedId}
+                viewBox="0 0 10 10"
+                refX="8"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--text-interactive-base)" />
+              </marker>
             </defs>
 
             <For each={props.layout()!.edges}>
@@ -207,6 +294,7 @@ export function AgentTeamCanvas(props: {
                   <g>
                     <path
                       class="at-edge-path"
+                      data-rel="hierarchy"
                       d={item.path}
                       data-active={item.edge.active ? "true" : undefined}
                       data-failed={item.edge.failed ? "true" : undefined}
@@ -218,6 +306,37 @@ export function AgentTeamCanvas(props: {
                       data-interactive="true"
                       d={item.path}
                       onClick={() => props.onSelect({ kind: "edge", childID: item.edge.childID })}
+                    />
+                  </g>
+                )
+              }}
+            </For>
+
+            <For each={props.layout()!.peerEdges}>
+              {(item: PositionedPeerEdge) => {
+                const isSelected = () => {
+                  const sel = props.selection()
+                  return sel?.kind === "peer" && sel.pairID === item.edge.pairID
+                }
+                const marker = () => peerMarker(item, isSelected())
+                return (
+                  <g>
+                    <path
+                      class="at-peer-path"
+                      data-kind={item.edge.kind}
+                      data-rel={item.edge.kind}
+                      d={item.path}
+                      data-active={item.edge.active ? "true" : undefined}
+                      data-failed={item.edge.failed ? "true" : undefined}
+                      data-selected={isSelected() ? "true" : undefined}
+                      marker-end={marker()}
+                      marker-start={item.bidirectional ? marker() : undefined}
+                    />
+                    <path
+                      class="at-edge-hit"
+                      data-interactive="true"
+                      d={item.path}
+                      onClick={() => props.onSelect({ kind: "peer", pairID: item.edge.pairID })}
                     />
                   </g>
                 )
@@ -242,6 +361,7 @@ export function AgentTeamCanvas(props: {
                     item.edge.changesWorkspace ? hueClass(childNode()?.workspace.tone ?? -1) : ""
                   }`}
                   data-interactive="true"
+                  data-rel="hierarchy"
                   data-ws={item.edge.changesWorkspace ? "true" : undefined}
                   data-active={item.edge.active ? "true" : undefined}
                   data-selected={isSelected() ? "true" : undefined}
@@ -256,6 +376,42 @@ export function AgentTeamCanvas(props: {
                     <ctx.ui.Icon name={workspaceIcon(childNode()?.workspace.kind ?? "other")} size="small" />
                   </Show>
                   {edgeBadgeText(ctx.t, ctx.plural, item.edge)}
+                </button>
+              )
+            }}
+          </For>
+
+          <For each={props.layout()!.peerEdges}>
+            {(item: PositionedPeerEdge) => {
+              const isSelected = () => {
+                const sel = props.selection()
+                return sel?.kind === "peer" && sel.pairID === item.edge.pairID
+              }
+              const aTitle = () => props.layout()?.nodeById.get(item.edge.aID)?.node.title ?? item.edge.aID
+              const bTitle = () => props.layout()?.nodeById.get(item.edge.bID)?.node.title ?? item.edge.bID
+              return (
+                <button
+                  type="button"
+                  class="at-edge-badge at-peer-badge"
+                  data-interactive="true"
+                  data-kind={item.edge.kind}
+                  data-rel={item.edge.kind}
+                  data-active={item.edge.active ? "true" : undefined}
+                  data-selected={isSelected() ? "true" : undefined}
+                  style={{ left: `${item.labelX}px`, top: `${item.labelY}px` }}
+                  title={ctx.t("peer.inspect", { a: aTitle(), b: bTitle() })}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    props.onSelect({ kind: "peer", pairID: item.edge.pairID })
+                  }}
+                >
+                  <ctx.ui.Icon name={item.edge.kind === "spawn" ? "plus" : "comment"} size="small" />
+                  {peerEdgeBadgeText(ctx.t, item.edge)}
+                  <Show when={item.bidirectional}>
+                    <span class="at-peer-bi" aria-hidden="true">
+                      {"⇄"}
+                    </span>
+                  </Show>
                 </button>
               )
             }}
@@ -276,6 +432,10 @@ export function AgentTeamCanvas(props: {
                   tabIndex={0}
                   data-interactive="true"
                   data-status={node().status}
+                  data-main={node().isMain ? "true" : undefined}
+                  data-focus-team={
+                    props.focusMode() && node().isMain && node().id === props.focusedMainID() ? "true" : undefined
+                  }
                   data-current={node().isCurrent ? "true" : undefined}
                   data-selected={isSelected() ? "true" : undefined}
                   data-ws={node().workspace.tone >= 0 ? "true" : undefined}
@@ -307,7 +467,7 @@ export function AgentTeamCanvas(props: {
                     <div class="at-node-tags">
                       <span
                         class="at-pill"
-                        data-kind={node().isRoot ? "root" : "agent"}
+                        data-kind={node().isMain ? "root" : "agent"}
                         title={nodeRoleLabel(ctx.t, node())}
                       >
                         {nodeRoleLabel(ctx.t, node())}

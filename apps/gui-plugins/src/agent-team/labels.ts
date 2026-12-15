@@ -4,6 +4,8 @@ import {
   formatVariant,
   type CommEvent,
   type NodeStatus,
+  type PeerEdge,
+  type PeerPair,
   type TokenShare,
   type TopologyEdge,
   type TopologyNode,
@@ -41,6 +43,10 @@ export const commKindLabel = (t: Translate, kind: CommEvent["kind"]): string => 
       return t("comm.report")
     case "handoff":
       return t("comm.handoff")
+    case "spawn":
+      return t("comm.spawn")
+    case "message":
+      return t("comm.message")
   }
 }
 
@@ -70,9 +76,16 @@ export const edgeBadgeText = (t: Translate, plural: Plural, edge: TopologyEdge):
   return parts.join(" · ")
 }
 
+/** A peer edge's badge copy: the spawn label or `Message ×N`. */
+export const peerEdgeBadgeText = (t: Translate, edge: PeerEdge): string => {
+  if (edge.kind === "spawn") return t("peer.spawn")
+  return t("peer.messageCount", { count: edge.count })
+}
+
 export const nodeRoleLabel = (t: Translate, node: TopologyNode): string => {
+  if (node.isMain) return t("node.root")
   if (node.agent) return node.agent
-  return node.isRoot ? t("node.root") : t("node.subagentFallback")
+  return t("node.subagentFallback")
 }
 
 /** `glm-5.4 · Low`: the model with its thinking effort; either half is omitted when the session does not report it. */
@@ -133,3 +146,72 @@ export const billingTagLabel = (t: Translate, node: TopologyNode): string | unde
 /** What a workspace chip says when rested on: how it stands to the main agent, then where it is. */
 export const workspaceTitle = (t: Translate, kind: WorkspaceKind, directory: string | undefined): string =>
   [workspaceKindLabel(t, kind), directory].filter(Boolean).join(" · ")
+
+/** One relative peer-relation pill in the inspector and timeline. */
+export type PeerPill = {
+  readonly kind: "spawn" | "message"
+  readonly label: string
+}
+
+/** The compact arrow beside a peer relation, relative to `subjectID`: outgoing, incoming or two-way. */
+export const peerDirectionGlyph = (pair: PeerPair, subjectID: string): "→" | "←" | "⇄" => {
+  let outgoing = false
+  let incoming = false
+  for (const event of pair.events) {
+    if (event.fromID === subjectID) outgoing = true
+    if (event.toID === subjectID) incoming = true
+  }
+  if (outgoing && incoming) return "⇄"
+  return outgoing ? "→" : "←"
+}
+
+/** Relative pills for one main agent's interest in a peer pair: spawn direction plus sent/received message counts. */
+export const peerRelativePills = (t: Translate, pair: PeerPair, subjectID: string): PeerPill[] => {
+  const pills: PeerPill[] = []
+  if (pair.spawnEdge) {
+    pills.push({
+      kind: "spawn",
+      label: pair.spawnEdge.fromID === subjectID ? t("peer.pill.spawnOut") : t("peer.pill.spawnIn"),
+    })
+  }
+  if (pair.messageCount > 0) {
+    let sent = 0
+    let received = 0
+    for (const event of pair.events) {
+      if (event.kind !== "message") continue
+      if (event.fromID === subjectID) sent += 1
+      if (event.toID === subjectID) received += 1
+    }
+    const label =
+      sent > 0 && received > 0
+        ? t("peer.pill.messageBoth", { sent, received })
+        : sent > 0
+          ? t("peer.pill.messageOut", { count: sent })
+          : t("peer.pill.messageIn", { count: received })
+    pills.push({ kind: "message", label })
+  }
+  return pills
+}
+
+/** One line per message direction of a pair, e.g. `Main A → Main B · 2`. */
+export const peerMessageDirections = (
+  t: Translate,
+  pair: PeerPair,
+  titleOf: (id: string) => string,
+): string[] => {
+  const counts = new Map<string, { readonly fromID: string; readonly toID: string; count: number }>()
+  for (const event of pair.events) {
+    if (event.kind !== "message") continue
+    const key = `${event.fromID}>${event.toID}`
+    const entry = counts.get(key)
+    if (entry) entry.count += 1
+    else counts.set(key, { fromID: event.fromID, toID: event.toID, count: 1 })
+  }
+  return [...counts.values()].map((entry) =>
+    t("peer.messageDirection", {
+      from: titleOf(entry.fromID),
+      to: titleOf(entry.toID),
+      count: entry.count,
+    }),
+  )
+}

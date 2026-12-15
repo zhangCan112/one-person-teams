@@ -20,7 +20,48 @@ export type TokenShare = {
  */
 export type BillingKind = ResolvedCost["kind"]
 
-export type CommKind = "delegate" | "followup" | "report" | "handoff"
+export type CommKind = "delegate" | "followup" | "report" | "handoff" | "spawn" | "message"
+
+/** A main-agent peer relation kind: `spawn` opened another main agent, `message` sent it a message. */
+export type PeerKind = "spawn" | "message"
+
+/** One grouped peer edge between two main agents; a pair can have one spawn edge and one message edge. */
+export type PeerEdge = {
+  readonly id: string
+  /** The canonical pair this edge belongs to, shared by the spawn and message edges of the same pair. */
+  readonly pairID: string
+  readonly kind: PeerKind
+  /** The two main endpoints, sorted canonically. */
+  readonly aID: string
+  readonly bID: string
+  /** The arrow source; for a two-way relation the canonical first endpoint. */
+  readonly fromID: string
+  /** The arrow target; for a two-way relation the canonical second endpoint. */
+  readonly toID: string
+  readonly count: number
+  readonly events: readonly CommEvent[]
+  readonly bidirectional: boolean
+  readonly active: boolean
+  readonly failed: boolean
+  readonly lastTime: number
+}
+
+/** Both directions of communication between one pair of main agents, as the inspector shows them. */
+export type PeerPair = {
+  readonly id: string
+  readonly aID: string
+  readonly bID: string
+  /** Every spawn and message event of the pair, sorted by time. */
+  readonly events: readonly CommEvent[]
+  readonly spawnCount: number
+  readonly messageCount: number
+  readonly spawnEdge: PeerEdge | undefined
+  readonly messageEdge: PeerEdge | undefined
+  readonly lastTime: number
+}
+
+/** How many main agents one family build or sync may cover, including the current root main agent. */
+export const MAX_PEER_MAINS = 24
 
 /**
  * Where a session runs, against the root's directory.
@@ -70,8 +111,12 @@ export type CommEvent = {
 export type TopologyNode = {
   readonly id: string
   readonly parentID: string | undefined
+  /** The top-level main agent this node belongs to; equals `id` for a main agent. */
+  readonly mainID: string
   readonly depth: number
   readonly isRoot: boolean
+  /** True for every top-level main agent, not only the root of the current session. */
+  readonly isMain: boolean
   readonly isCurrent: boolean
   readonly title: string
   readonly agent: string | undefined
@@ -121,10 +166,19 @@ export type TopologyGraph = {
   readonly currentID: string
   /** The root session's directory, which every other workspace is named against. */
   readonly mainDirectory: string | undefined
+  /** The main agents in the connected collaboration team, current root first, then discovered peers. */
+  readonly mainIDs: readonly string[]
   readonly nodes: ReadonlyMap<string, TopologyNode>
   readonly orderedNodeIDs: readonly string[]
   readonly edges: readonly TopologyEdge[]
   readonly edgeByChild: ReadonlyMap<string, TopologyEdge>
+  /** Peer relation edges between main agents: one spawn and/or one message edge per pair. */
+  readonly peers: readonly PeerEdge[]
+  readonly peerById: ReadonlyMap<string, PeerEdge>
+  readonly peerPairs: readonly PeerPair[]
+  readonly pairById: ReadonlyMap<string, PeerPair>
+  /** Every main-agent peer event on screen, sorted by time. */
+  readonly peerEvents: readonly CommEvent[]
   /** Every directory outside the root's on screen, in order of first appearance. */
   readonly workspaces: readonly WorkspaceEntry[]
   readonly stats: {
@@ -221,6 +275,8 @@ function extractSessionIDFromText(text: string): string | undefined {
   if (explicit?.[1]) return explicit[1]
   const attr = /\bsessionID="([^"]+)"/.exec(text)
   if (attr?.[1]) return attr[1]
+  const json = /"sessionID"\s*:\s*"([^"]+)"/.exec(text)
+  if (json?.[1]) return json[1]
   return undefined
 }
 
@@ -294,6 +350,139 @@ export function discoverMentionedChildIDs(messages: readonly SessionMessageInfo[
         if (id) ids.add(id)
       }
     }
+  }
+  return [...ids]
+}
+
+const SESSION_TARGET_KEYS = [
+  "sessionID",
+  "sessionId",
+  "targetSessionID",
+  "targetSessionId",
+  "toSessionID",
+  "toSessionId",
+  "childSessionID",
+  "childSessionId",
+] as const
+
+function toolNameTokens(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 0)
+}
+
+/**
+ * Which main-agent collaboration a tool call expresses, by its name:
+ * - `spawn`: a tool that opens a new top-level main agent session (`session_create`, `spawn_session`, …)
+ * - `message`: a tool that sends a message to another top-level main agent (`send_message`, `session_message`, …)
+ * - `undefined`: any other tool, including the native `subagent` hierarchy tool.
+ */
+export function peerKindOfToolName(name: string): PeerKind | undefined {
+  const tokens = toolNameTokens(name)
+  if (tokens.length === 0) return undefined
+  const tokenSet = new Set(tokens)
+  if (tokenSet.has("subagent")) return undefined
+  const hasSession = tokenSet.has("session") || tokenSet.has("main")
+  const spawnVerb = ["spawn", "create", "new", "start", "open"].some((token) => tokenSet.has(token))
+  if (
+    (hasSession && spawnVerb) ||
+    (tokenSet.has("spawn") && (tokenSet.has("agent") || tokenSet.has("team"))) ||
+    (tokens.length === 1 && tokens[0] === "spawn")
+  ) {
+    return "spawn"
+  }
+  const messageVerb = ["message", "send", "reply", "notify", "post"].some((token) => tokenSet.has(token))
+  if (tokenSet.has("message") || (messageVerb && (hasSession || tokenSet.has("agent")))) {
+    if (tokenSet.has("goal") || tokenSet.has("skill")) return undefined
+    return "message"
+  }
+  return undefined
+}
+
+function targetSessionIDFromRecord(value: unknown): string | undefined {
+  if (!isRecord(value)) return undefined
+  for (const key of SESSION_TARGET_KEYS) {
+    const id = asString(value[key])
+    if (id) return id
+  }
+  return undefined
+}
+
+function extractToolTargetSessionID(state: unknown): string | undefined {
+  if (!isRecord(state)) return undefined
+  const metadata = "metadata" in state && isRecord(state.metadata) ? state.metadata : undefined
+  const input = "input" in state && isRecord(state.input) ? state.input : undefined
+  const fromMetadata = targetSessionIDFromRecord(metadata)
+  if (fromMetadata) return fromMetadata
+  const fromInput = targetSessionIDFromRecord(input)
+  if (fromInput) return fromInput
+  if ("content" in state && state.content) return extractSessionIDFromText(toolContentText(state.content))
+  return undefined
+}
+
+/**
+ * Extract main-agent peer communication events from one main session's messages. The heuristic looks for
+ * spawn/message tool calls that name another session in a structured `sessionID` field or in their output;
+ * it is deliberately pure and sees only tool calls and their payloads, because official OpenCode has no built-in
+ * main-to-main session messaging tool.
+ */
+export function extractPeerCommunications(
+  fromID: string,
+  messages: readonly SessionMessageInfo[],
+): CommEvent[] {
+  const events: CommEvent[] = []
+  for (const message of messages) {
+    if (message.type !== "assistant") continue
+    for (const part of message.content) {
+      if (part.type !== "tool") continue
+      const kind = peerKindOfToolName(part.name)
+      if (!kind) continue
+      const state = part.state
+      const input = "input" in state && isRecord(state.input) ? state.input : undefined
+      const target = extractToolTargetSessionID(state)
+      if (!target || target === fromID) continue
+      const body =
+        asString(input?.message) ??
+        asString(input?.prompt) ??
+        asString(input?.body) ??
+        asString(input?.text) ??
+        (typeof input?.content === "string" ? asString(input.content) : undefined)
+      const durationMs =
+        part.time.ran !== undefined && part.time.completed !== undefined
+          ? Math.max(0, part.time.completed - part.time.ran)
+          : undefined
+      events.push({
+        id: `peer:${message.id}:${part.id}`,
+        kind,
+        fromID,
+        toID: target,
+        time: part.time.created,
+        agent: asString(input?.agent),
+        description: asString(input?.description) ?? asString(input?.title) ?? asString(input?.name),
+        body,
+        state: state.status,
+        durationMs,
+      })
+    }
+  }
+  events.sort((a, b) => a.time - b.time || a.id.localeCompare(b.id))
+  return events
+}
+
+/**
+ * Discover every session ID named by a spawn/message tool call in these messages, so the syncer can pull
+ * potential peer main sessions transitively before the topology is built.
+ */
+export function discoverMentionedPeerIDs(
+  messages: readonly SessionMessageInfo[],
+  fromID?: string,
+): string[] {
+  const ids = new Set<string>()
+  for (const event of extractPeerCommunications(fromID ?? "", messages)) {
+    if (fromID !== undefined && event.toID === fromID) continue
+    ids.add(event.toID)
   }
   return [...ids]
 }
@@ -620,6 +809,16 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
 
   const rootID = findRootSessionID(input.currentSessionID, sessionMap)
 
+  const messagesCache = new Map<string, readonly SessionMessageInfo[]>()
+  const messagesOf = (sessionID: string): readonly SessionMessageInfo[] => {
+    let list = messagesCache.get(sessionID)
+    if (!list) {
+      list = input.messagesOf(sessionID)
+      messagesCache.set(sessionID, list)
+    }
+    return list
+  }
+
   // Group direct children by parentID, sorted chronologically by creation time.
   const childrenByParent = new Map<string, SessionInfo[]>()
   for (const item of sessionMap.values()) {
@@ -632,23 +831,124 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
     list.sort((a, b) => a.time.created - b.time.created || a.id.localeCompare(b.id))
   }
 
-  // BFS from root to collect all reachable descendants without cycles.
+  // Discover the connected main-agent team: the current root plus every top-level session referenced by a
+  // spawn/message tool call of an included main agent, transitively and bounded by MAX_PEER_MAINS.
+  const mainIDs: string[] = [rootID]
+  const mainSet = new Set<string>([rootID])
+  const peerEventsByMain = new Map<string, CommEvent[]>()
+  const mainQueue: string[] = [rootID]
+  while (mainQueue.length > 0) {
+    const mainID = mainQueue.shift()!
+    const events = extractPeerCommunications(mainID, messagesOf(mainID))
+    peerEventsByMain.set(mainID, events)
+    for (const event of events) {
+      if (event.toID === mainID || mainSet.has(event.toID)) continue
+      if (mainSet.size >= MAX_PEER_MAINS) break
+      const target = sessionMap.get(event.toID)
+      // Only another top-level session is a main agent. A hierarchy child stays in the execution layer, and an
+      // unknown session joins after the syncer pulls it into the store.
+      if (!target || target.parentID) continue
+      mainSet.add(target.id)
+      mainIDs.push(target.id)
+      mainQueue.push(target.id)
+    }
+  }
+
+  const peerEventsAll: CommEvent[] = []
+  for (const events of peerEventsByMain.values()) {
+    for (const event of events) {
+      if (event.toID === event.fromID) continue
+      if (!mainSet.has(event.fromID) || !mainSet.has(event.toID)) continue
+      peerEventsAll.push(event)
+    }
+  }
+  peerEventsAll.sort((a, b) => a.time - b.time || a.id.localeCompare(b.id))
+
+  const pairBuckets = new Map<string, { aID: string; bID: string; events: CommEvent[] }>()
+  for (const event of peerEventsAll) {
+    const [aID, bID] = event.fromID < event.toID ? [event.fromID, event.toID] : [event.toID, event.fromID]
+    const pairID = `${aID}<->${bID}`
+    const bucket = pairBuckets.get(pairID)
+    if (bucket) bucket.events.push(event)
+    else pairBuckets.set(pairID, { aID, bID, events: [event] })
+  }
+
+  const peers: PeerEdge[] = []
+  const peerById = new Map<string, PeerEdge>()
+  const peerPairs: PeerPair[] = []
+  const pairById = new Map<string, PeerPair>()
+  const buildPeerEdge = (
+    pairID: string,
+    aID: string,
+    bID: string,
+    kind: PeerKind,
+    events: CommEvent[],
+  ): PeerEdge | undefined => {
+    if (events.length === 0) return undefined
+    const directions = new Set(events.map((event) => `${event.fromID}>${event.toID}`))
+    const bidirectional = directions.size > 1
+    const first = events[0]!
+    const edge: PeerEdge = {
+      id: `${pairID}:${kind}`,
+      pairID,
+      kind,
+      aID,
+      bID,
+      fromID: bidirectional ? aID : first.fromID,
+      toID: bidirectional ? bID : first.toID,
+      count: events.length,
+      events,
+      bidirectional,
+      active: events.some((event) => event.state === "running" || event.state === "streaming"),
+      failed: events.some((event) => event.state === "error"),
+      lastTime: events[events.length - 1]!.time,
+    }
+    peers.push(edge)
+    peerById.set(edge.id, edge)
+    return edge
+  }
+  for (const pairID of [...pairBuckets.keys()].sort()) {
+    const bucket = pairBuckets.get(pairID)!
+    const events = [...bucket.events].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id))
+    const spawnEvents = events.filter((event) => event.kind === "spawn")
+    const messageEvents = events.filter((event) => event.kind === "message")
+    const spawnEdge = buildPeerEdge(pairID, bucket.aID, bucket.bID, "spawn", spawnEvents)
+    const messageEdge = buildPeerEdge(pairID, bucket.aID, bucket.bID, "message", messageEvents)
+    const pair: PeerPair = {
+      id: pairID,
+      aID: bucket.aID,
+      bID: bucket.bID,
+      events,
+      spawnCount: spawnEvents.length,
+      messageCount: messageEvents.length,
+      spawnEdge,
+      messageEdge,
+      lastTime: events[events.length - 1]!.time,
+    }
+    peerPairs.push(pair)
+    pairById.set(pairID, pair)
+  }
+
+  // BFS each main agent's subtree to collect all reachable nodes without cycles. Main columns keep the root
+  // first, then the discovered peers in order; every node records which main agent owns its column.
   const orderedNodeIDs: string[] = []
   const depthById = new Map<string, number>()
+  const mainIDById = new Map<string, string>()
   const visited = new Set<string>()
-  const queue: Array<{ id: string; depth: number }> = [{ id: rootID, depth: 0 }]
+  for (const mainID of mainIDs) {
+    if (visited.has(mainID)) continue
+    const queue: Array<{ id: string; depth: number }> = [{ id: mainID, depth: 0 }]
+    while (queue.length > 0) {
+      const next = queue.shift()!
+      if (visited.has(next.id)) continue
+      visited.add(next.id)
+      orderedNodeIDs.push(next.id)
+      depthById.set(next.id, next.depth)
+      mainIDById.set(next.id, mainID)
 
-  while (queue.length > 0) {
-    const next = queue.shift()!
-    if (visited.has(next.id)) continue
-    visited.add(next.id)
-    orderedNodeIDs.push(next.id)
-    depthById.set(next.id, next.depth)
-
-    const kids = childrenByParent.get(next.id) ?? []
-    for (const child of kids) {
-      if (!visited.has(child.id)) {
-        queue.push({ id: child.id, depth: next.depth + 1 })
+      const kids = childrenByParent.get(next.id) ?? []
+      for (const child of kids) {
+        if (!visited.has(child.id)) queue.push({ id: child.id, depth: next.depth + 1 })
       }
     }
   }
@@ -657,7 +957,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
   const commByParent = new Map<string, ParentCommResult>()
   for (const nodeID of orderedNodeIDs) {
     const kids = childrenByParent.get(nodeID) ?? []
-    const msgs = input.messagesOf(nodeID)
+    const msgs = messagesOf(nodeID)
     if (kids.length > 0 || msgs.length > 0) {
       commByParent.set(nodeID, extractParentCommunications(nodeID, msgs, kids))
     }
@@ -745,7 +1045,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
 
     const status = resolveStatus(info, input.statusOf(id))
     const agent =
-      asString(info?.agent) ?? parentComm?.agentHintByChild.get(id) ?? inferAgentFromMessages(input.messagesOf(id))
+      asString(info?.agent) ?? parentComm?.agentHintByChild.get(id) ?? inferAgentFromMessages(messagesOf(id))
     const title =
       asString(info?.title) ?? parentComm?.descriptionHintByChild.get(id) ?? agent ?? input.untitledLabel
 
@@ -754,7 +1054,7 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
       .map((child) => child.id)
 
     const nodeTokens = ownTokensById.get(id) ?? 0
-    const modelRef = info?.model ?? inferModelFromMessages(input.messagesOf(id))
+    const modelRef = info?.model ?? inferModelFromMessages(messagesOf(id))
     const price = modelRef ? input.priceOf?.({ providerID: modelRef.providerID, modelID: modelRef.id }) : undefined
     const resolved = resolveCost({ officialCost: info?.cost ?? 0, tokens: info?.tokens, price })
 
@@ -762,8 +1062,10 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
     const node: TopologyNode = {
       id,
       parentID,
+      mainID: mainIDById.get(id) ?? id,
       depth,
       isRoot: id === rootID,
+      isMain: mainSet.has(id),
       isCurrent: id === input.currentSessionID,
       title,
       agent,
@@ -824,10 +1126,16 @@ export function buildTopology(input: BuildTopologyInput): TopologyGraph {
     rootID,
     currentID: input.currentSessionID,
     mainDirectory,
+    mainIDs,
     nodes,
     orderedNodeIDs,
     edges,
     edgeByChild,
+    peers,
+    peerById,
+    peerPairs,
+    pairById,
+    peerEvents: peerEventsAll,
     workspaces: workspaceLegend(nodes.values()),
     stats: {
       total: orderedNodeIDs.length,
@@ -862,10 +1170,16 @@ export function filterTopology(graph: TopologyGraph, filter: FilterMode): Topolo
   if (keep.size === 0) {
     return {
       ...graph,
+      mainIDs: [],
       nodes: new Map(),
       orderedNodeIDs: [],
       edges: [],
       edgeByChild: new Map(),
+      peers: [],
+      peerById: new Map(),
+      peerPairs: [],
+      pairById: new Map(),
+      peerEvents: [],
       workspaces: [],
     }
   }
@@ -894,12 +1208,27 @@ export function filterTopology(graph: TopologyGraph, filter: FilterMode): Topolo
   const edgeByChild = new Map<string, TopologyEdge>()
   for (const edge of edges) edgeByChild.set(edge.childID, edge)
 
+  const mainIDs = graph.mainIDs.filter((id) => keep.has(id))
+  const peers = graph.peers.filter((edge) => keep.has(edge.aID) && keep.has(edge.bID))
+  const peerById = new Map<string, PeerEdge>()
+  for (const edge of peers) peerById.set(edge.id, edge)
+  const peerPairs = graph.peerPairs.filter((pair) => keep.has(pair.aID) && keep.has(pair.bID))
+  const pairById = new Map<string, PeerPair>()
+  for (const pair of peerPairs) pairById.set(pair.id, pair)
+  const peerEvents = graph.peerEvents.filter((event) => keep.has(event.fromID) && keep.has(event.toID))
+
   return {
     ...graph,
+    mainIDs,
     nodes,
     orderedNodeIDs,
     edges,
     edgeByChild,
+    peers,
+    peerById,
+    peerPairs,
+    pairById,
+    peerEvents,
     workspaces: workspaceLegend(nodes.values()),
   }
 }

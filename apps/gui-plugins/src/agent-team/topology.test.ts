@@ -5,13 +5,17 @@ import {
   buildTopology,
   directoryLabel,
   discoverMentionedChildIDs,
+  discoverMentionedPeerIDs,
   extractParentCommunications,
+  extractPeerCommunications,
   filterTopology,
   findRootSessionID,
   formatClock,
   formatVariant,
+  MAX_PEER_MAINS,
   nodeDurationMs,
   normalizeDirectory,
+  peerKindOfToolName,
   reasoningVariant,
   tokenShares,
 } from "./topology"
@@ -32,6 +36,28 @@ function makeSession(
     time: extra.time ?? { created, updated, idle: updated },
     location: { directory: "/repo" } as SessionInfo["location"],
     ...extra,
+  }
+}
+
+function expectNoOverlap(
+  nodes: readonly {
+    readonly x: number
+    readonly y: number
+    readonly width: number
+    readonly height: number
+  }[],
+): void {
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      const a = nodes[i]!
+      const b = nodes[j]!
+      const separated =
+        a.x + a.width <= b.x ||
+        b.x + b.width <= a.x ||
+        a.y + a.height <= b.y ||
+        b.y + b.height <= a.y
+      expect(separated).toBe(true)
+    }
   }
 }
 
@@ -80,6 +106,55 @@ function subagentToolMessage(
         type: "tool",
         id: toolID,
         name: "subagent",
+        state: state as never,
+        time: { created, ran: created + 10, completed: opts.completed ?? created + 80 },
+      },
+    ],
+  } as unknown as SessionMessageInfo
+}
+
+/** An assistant message carrying one arbitrary tool call, including peer spawn/message heuristics. */
+function toolMessage(
+  msgID: string,
+  toolID: string,
+  name: string,
+  created: number,
+  input: Record<string, unknown>,
+  opts: {
+    status?: "completed" | "running" | "error"
+    metadata?: Record<string, unknown>
+    text?: string
+    completed?: number
+  } = {},
+): SessionMessageInfo {
+  const status = opts.status ?? "completed"
+  const state =
+    status === "completed"
+      ? {
+          status: "completed" as const,
+          input,
+          content: [{ type: "text" as const, text: opts.text ?? "Done." }],
+          metadata: opts.metadata,
+        }
+      : status === "running"
+        ? { status: "running" as const, input, metadata: opts.metadata }
+        : {
+            status: "error" as const,
+            input,
+            error: { type: "unknown", message: "boom" },
+            metadata: opts.metadata,
+          }
+  return {
+    id: msgID,
+    type: "assistant",
+    agent: "build",
+    model: { id: "m1", providerID: "p1" },
+    time: { created, completed: opts.completed ?? created + 100 },
+    content: [
+      {
+        type: "tool",
+        id: toolID,
+        name,
         state: state as never,
         time: { created, ran: created + 10, completed: opts.completed ?? created + 80 },
       },
@@ -254,7 +329,7 @@ describe("agent-team topology", () => {
     expect(filtered.edges.length).toBe(2)
   })
 
-  test("discovers mentioned child session IDs and computes non-overlapping LR/TB layouts", () => {
+  test("discovers mentioned child session IDs and lays out the graph without overlap", () => {
     const root = makeSession("ses_root", { created: 1_000 })
     const c1 = makeSession("ses_c1", { parentID: "ses_root", created: 2_000 })
     const c2 = makeSession("ses_c2", { parentID: "ses_root", created: 3_000 })
@@ -278,26 +353,13 @@ describe("agent-team topology", () => {
       untitledLabel: "Untitled",
     })
 
-    for (const dir of ["lr", "tb"] as const) {
-      const lay = layoutTopology(graph, dir)
-      expect(lay.nodes.length).toBe(4)
-      expect(lay.edges.length).toBe(3)
-      for (let i = 0; i < lay.nodes.length; i++) {
-        for (let j = i + 1; j < lay.nodes.length; j++) {
-          const a = lay.nodes[i]!
-          const b = lay.nodes[j]!
-          const separated =
-            a.x + a.width <= b.x ||
-            b.x + b.width <= a.x ||
-            a.y + a.height <= b.y ||
-            b.y + b.height <= a.y
-          expect(separated).toBe(true)
-        }
-      }
-    }
+    const lay = layoutTopology(graph)
+    expect(lay.nodes.length).toBe(4)
+    expect(lay.edges.length).toBe(3)
+    expectNoOverlap(lay.nodes)
   })
 
-  test("TB layout wraps flat two-level children into left-aligned rows that fit 100% viewport width with orthogonal edges", () => {
+  test("lays out a two-storey graph: main agents on top and each main's subagents in its own execution column", () => {
     const root = makeSession("ses_root", { created: 100 })
     const children = Array.from({ length: 7 }, (_, idx) =>
       makeSession(`ses_c${idx + 1}`, { parentID: "ses_root", created: 200 + idx }),
@@ -310,45 +372,30 @@ describe("agent-team topology", () => {
       untitledLabel: "Untitled",
     })
 
-    // 1440px viewport fits 4 cards per row at 100% zoom -> 7 children wrap into 4 + 3 rows.
-    const wrapped = layoutTopology(graph, "tb", { viewportWidth: 1_440 })
-    const positionedChildren = children.map((c) => wrapped.nodeById.get(c.id)!)
+    const lay = layoutTopology(graph)
+    const rootItem = lay.nodeById.get("ses_root")!
+    const positionedChildren = children.map((c) => lay.nodeById.get(c.id)!)
+    expect(lay.bands.map((band) => band.kind)).toEqual(["collaboration", "execution"])
+    expect(rootItem.y + rootItem.height).toBeLessThanOrEqual(lay.bands[1]!.y)
 
-    // Row 0: c1..c4 share the same y; Row 1: c5..c7 share a lower y and left-align to c1..c3.
-    const row0Y = positionedChildren[0]!.y
-    const row1Y = positionedChildren[4]!.y
-    expect(row1Y).toBeGreaterThan(row0Y + positionedChildren[0]!.height)
-    for (let i = 0; i < 4; i++) expect(positionedChildren[i]!.y).toBe(row0Y)
-    for (let i = 4; i < 7; i++) {
-      expect(positionedChildren[i]!.y).toBe(row1Y)
-      expect(positionedChildren[i]!.x).toBe(positionedChildren[i - 4]!.x)
+    // Children stack vertically in the single main agent's column, indented one level to the right.
+    for (const child of positionedChildren) {
+      expect(child.x).toBe(positionedChildren[0]!.x)
+      expect(child.x).toBeGreaterThan(rootItem.x)
+      expect(child.y).toBeGreaterThan(rootItem.y + rootItem.height)
+      expect(child.y).toBeGreaterThanOrEqual(lay.bands[1]!.y)
     }
-
-    // All nodes are non-overlapping and edges use orthogonal segments (L / Q) rather than cubic Bezier (C).
-    for (let i = 0; i < wrapped.nodes.length; i++) {
-      for (let j = i + 1; j < wrapped.nodes.length; j++) {
-        const a = wrapped.nodes[i]!
-        const b = wrapped.nodes[j]!
-        const separated =
-          a.x + a.width <= b.x ||
-          b.x + b.width <= a.x ||
-          a.y + a.height <= b.y ||
-          b.y + b.height <= a.y
-        expect(separated).toBe(true)
-      }
+    for (let i = 1; i < positionedChildren.length; i++) {
+      expect(positionedChildren[i]!.y).toBeGreaterThan(positionedChildren[i - 1]!.y + positionedChildren[i - 1]!.height)
     }
-    expect(wrapped.edges.length).toBe(7)
-    for (const edge of wrapped.edges) {
+    expectNoOverlap(lay.nodes)
+    expect(lay.edges.length).toBe(7)
+    for (const edge of lay.edges) {
       expect(edge.path.includes(" C ")).toBe(false)
       expect(edge.path.includes(" L ")).toBe(true)
     }
 
-    // When all children fit in one row at 100% zoom, stay single-row.
-    const wide = layoutTopology(graph, "tb", { viewportWidth: 3_000 })
-    const wideChildren = children.map((c) => wide.nodeById.get(c.id)!)
-    for (const child of wideChildren) expect(child.y).toBe(wideChildren[0]!.y)
-
-    // When a grandchild exists (3 levels), keep standard tree layout without wrapping.
+    // A grandchild sits deeper in the same column, indented further and stacked below the first-level rows.
     const grandchild = makeSession("ses_g1", { parentID: "ses_c1", created: 300 })
     const deepGraph = buildTopology({
       currentSessionID: "ses_root",
@@ -357,15 +404,17 @@ describe("agent-team topology", () => {
       messagesOf: () => [],
       untitledLabel: "Untitled",
     })
-    const deepLayout = layoutTopology(deepGraph, "tb", { viewportWidth: 1_440 })
-    const deepChildren = children.map((c) => deepLayout.nodeById.get(c.id)!)
-    for (const child of deepChildren) expect(child.y).toBe(deepChildren[0]!.y)
+    const deepLayout = layoutTopology(deepGraph)
+    const c1Item = deepLayout.nodeById.get("ses_c1")!
+    const g1Item = deepLayout.nodeById.get("ses_g1")!
+    expect(g1Item.x).toBeGreaterThan(c1Item.x)
+    expect(g1Item.y).toBeGreaterThan(positionedChildren[6]!.y)
+    expectNoOverlap(deepLayout.nodes)
   })
 
-  test("top-left anchors solo and single-child graphs to top-left while keeping multi-child parents vertically centered", () => {
+  test("top-left anchors content to the top-left margin and center centers the two-storey layout", () => {
     const viewport = { width: 1_200, height: 800 }
 
-    // 1. Solo root node sits at (28, 28) in top-left mode and centered in center mode.
     const soloGraph = buildTopology({
       currentSessionID: "ses_root",
       sessions: [makeSession("ses_root", { created: 1_000 })],
@@ -373,7 +422,7 @@ describe("agent-team topology", () => {
       messagesOf: () => [],
       untitledLabel: "Untitled",
     })
-    const soloLayout = layoutTopology(soloGraph, "lr")
+    const soloLayout = layoutTopology(soloGraph)
     const soloNode = soloLayout.nodeById.get("ses_root")!
     const soloTopLeft = computeFitTransform(soloLayout, viewport, "top-left")
     expect(soloNode.x * soloTopLeft.zoom + soloTopLeft.x).toBe(28)
@@ -383,7 +432,6 @@ describe("agent-team topology", () => {
     expect(soloNode.x * soloCenter.zoom + soloCenter.x).toBe((viewport.width - soloNode.width) / 2)
     expect(soloNode.y * soloCenter.zoom + soloCenter.y).toBe((viewport.height - soloNode.height) / 2)
 
-    // 2. Root + 1 child: both stay top-aligned at y = 28.
     const pairGraph = buildTopology({
       currentSessionID: "ses_root",
       sessions: [
@@ -394,55 +442,208 @@ describe("agent-team topology", () => {
       messagesOf: () => [],
       untitledLabel: "Untitled",
     })
-    const pairLayout = layoutTopology(pairGraph, "lr")
+    const pairLayout = layoutTopology(pairGraph)
     const pairFit = computeFitTransform(pairLayout, viewport, "top-left")
-    expect(pairLayout.nodeById.get("ses_root")!.y * pairFit.zoom + pairFit.y).toBe(28)
-    expect(pairLayout.nodeById.get("ses_c1")!.y * pairFit.zoom + pairFit.y).toBe(28)
+    const screenX = (id: string) => pairLayout.nodeById.get(id)!.x * pairFit.zoom + pairFit.x
+    const screenY = (id: string) => pairLayout.nodeById.get(id)!.y * pairFit.zoom + pairFit.y
+    expect(screenX("ses_root")).toBe(28)
+    expect(screenY("ses_root")).toBe(28)
+    expect(pairLayout.nodeById.get("ses_c1")!.y).toBeGreaterThan(pairLayout.nodeById.get("ses_root")!.y)
+    expectNoOverlap(pairLayout.nodes)
 
-    // 3. Root + 4 children, where child 2 spawns 3 grandchildren:
-    // top-most child starts at y = 28, child 2 centers on its 3 grandchildren, and root centers on the 4 children's span.
     const multiGraph = buildTopology({
       currentSessionID: "ses_root",
       sessions: [
         makeSession("ses_root", { created: 1_000 }),
         makeSession("ses_c1", { parentID: "ses_root", created: 2_000 }),
         makeSession("ses_c2", { parentID: "ses_root", created: 2_100 }),
-        makeSession("ses_c3", { parentID: "ses_root", created: 2_200 }),
-        makeSession("ses_c4", { parentID: "ses_root", created: 2_300 }),
         makeSession("ses_g1", { parentID: "ses_c2", created: 3_000 }),
-        makeSession("ses_g2", { parentID: "ses_c2", created: 3_100 }),
-        makeSession("ses_g3", { parentID: "ses_c2", created: 3_200 }),
       ],
       statusOf: () => "idle",
       messagesOf: () => [],
       untitledLabel: "Untitled",
     })
-    const multiLayout = layoutTopology(multiGraph, "lr")
+    const multiLayout = layoutTopology(multiGraph)
     const multiFit = computeFitTransform(multiLayout, viewport, "top-left")
+    const minX = Math.min(...multiLayout.nodes.map((node) => node.x * multiFit.zoom + multiFit.x))
+    const minY = Math.min(...multiLayout.nodes.map((node) => node.y * multiFit.zoom + multiFit.y))
+    expect(minX).toBe(28)
+    expect(minY).toBe(28)
+    expect(multiLayout.nodeById.get("ses_g1")!.x).toBeGreaterThan(multiLayout.nodeById.get("ses_c2")!.x)
+    expectNoOverlap(multiLayout.nodes)
+  })
 
-    const screenY = (id: string) => multiLayout.nodeById.get(id)!.y * multiFit.zoom + multiFit.y
-    const screenX = (id: string) => multiLayout.nodeById.get(id)!.x * multiFit.zoom + multiFit.x
+  test("extracts spawn/message peer events and groups them into per-pair spawn and message edges", () => {
+    expect(peerKindOfToolName("session_create")).toBe("spawn")
+    expect(peerKindOfToolName("spawn")).toBe("spawn")
+    expect(peerKindOfToolName("spawn_session")).toBe("spawn")
+    expect(peerKindOfToolName("spawnAgent")).toBe("spawn")
+    expect(peerKindOfToolName("send_message")).toBe("message")
+    expect(peerKindOfToolName("sessionMessage")).toBe("message")
+    expect(peerKindOfToolName("subagent")).toBeUndefined()
+    expect(peerKindOfToolName("create_goal")).toBeUndefined()
+    expect(peerKindOfToolName("read_file")).toBeUndefined()
 
-    expect(screenX("ses_root")).toBe(28)
-    expect(screenY("ses_c1")).toBe(28)
+    const root = makeSession("ses_root", { created: 1_000, title: "Main root" })
+    const peer = makeSession("ses_peer", { created: 2_000, title: "Main peer" })
+    const peerChild = makeSession("ses_peer_child", { parentID: "ses_peer", created: 2_500 })
+    const rootChild = makeSession("ses_root_child", { parentID: "ses_root", created: 1_500 })
+    const rootMessages: SessionMessageInfo[] = [
+      toolMessage("m1", "t1", "session_create", 2_000, { description: "Spawn peer", prompt: "Build UI" }, {
+        metadata: { sessionID: "ses_peer" },
+      }),
+      toolMessage("m2", "t2", "send_message", 3_000, {
+        sessionID: "ses_peer",
+        message: "Sync schema",
+        description: "Sync schema",
+      }),
+      // A message tool pointing at a hierarchy child is ignored as a peer event.
+      toolMessage("m3", "t3", "send_message", 3_500, { sessionID: "ses_root_child", message: "child" }),
+      // A self-reference is ignored too.
+      toolMessage("m4", "t4", "send_message", 3_600, { sessionID: "ses_root", message: "self" }),
+    ]
+    const peerMessages: SessionMessageInfo[] = [
+      toolMessage("p1", "pt1", "send_message", 4_000, {
+        sessionID: "ses_root",
+        message: "Schema synced",
+        description: "Reply",
+      }),
+      subagentToolMessage("p2", "pt2", 2_400, { agent: "explore" }, { metadata: { sessionID: "ses_peer_child" } }),
+    ]
 
-    // Child 2 vertically centers against its 3 grandchildren (g1..g3).
-    const c2Center = multiLayout.nodeById.get("ses_c2")!.y + multiLayout.nodeById.get("ses_c2")!.height / 2
-    const gSpanCenter =
-      (multiLayout.nodeById.get("ses_g1")!.y +
-        multiLayout.nodeById.get("ses_g3")!.y +
-        multiLayout.nodeById.get("ses_g3")!.height) /
-      2
-    expect(c2Center).toBeCloseTo(gSpanCenter, 5)
+    expect(discoverMentionedPeerIDs(rootMessages, "ses_root").sort()).toEqual(["ses_peer", "ses_root_child"])
+    const extracted = extractPeerCommunications("ses_root", rootMessages)
+    expect(extracted.map((event) => [event.kind, event.toID])).toEqual([
+      ["spawn", "ses_peer"],
+      ["message", "ses_peer"],
+      ["message", "ses_root_child"],
+    ])
 
-    // Root vertically centers against the full vertical span of its 4 children (c1..c4).
-    const rootCenter = multiLayout.nodeById.get("ses_root")!.y + multiLayout.nodeById.get("ses_root")!.height / 2
-    const fullSpanCenter =
-      (multiLayout.nodeById.get("ses_c1")!.y +
-        multiLayout.nodeById.get("ses_c4")!.y +
-        multiLayout.nodeById.get("ses_c4")!.height) /
-      2
-    expect(rootCenter).toBeCloseTo(fullSpanCenter, 5)
+    const messages = new Map<string, SessionMessageInfo[]>([
+      ["ses_root", rootMessages],
+      ["ses_peer", peerMessages],
+    ])
+    const graph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [root, peer, peerChild, rootChild],
+      statusOf: () => "idle",
+      messagesOf: (id) => messages.get(id) ?? [],
+      untitledLabel: "Untitled",
+    })
+
+    expect(graph.mainIDs).toEqual(["ses_root", "ses_peer"])
+    expect(graph.nodes.get("ses_root")).toMatchObject({ isMain: true, mainID: "ses_root", isRoot: true })
+    expect(graph.nodes.get("ses_peer")).toMatchObject({ isMain: true, mainID: "ses_peer", isRoot: false })
+    expect(graph.nodes.get("ses_peer_child")).toMatchObject({ isMain: false, mainID: "ses_peer", parentID: "ses_peer" })
+    expect(graph.edges.map((edge) => edge.id).sort()).toEqual(["ses_peer->ses_peer_child", "ses_root->ses_root_child"])
+
+    expect(graph.peerPairs.length).toBe(1)
+    const pair = graph.peerPairs[0]!
+    expect(pair.spawnCount).toBe(1)
+    expect(pair.messageCount).toBe(2)
+    expect(pair.events.map((event) => event.kind)).toEqual(["spawn", "message", "message"])
+    expect(pair.spawnEdge).toMatchObject({ fromID: "ses_root", toID: "ses_peer", count: 1, bidirectional: false })
+    expect(pair.messageEdge).toMatchObject({ fromID: "ses_peer", toID: "ses_root", count: 2, bidirectional: true })
+    expect(graph.peerEvents.length).toBe(3)
+    expect(graph.peerById.get(`${pair.id}:spawn`)).toBe(pair.spawnEdge!)
+    expect(graph.peerById.get(`${pair.id}:message`)).toBe(pair.messageEdge!)
+    expect(graph.pairById.get(pair.id)).toBe(pair)
+
+    // Under the running filter, peer edges survive only while both main endpoints remain on screen.
+    const filtered = filterTopology(graph, "running")
+    expect(filtered.nodes.size).toBe(0)
+    expect(filtered.mainIDs).toEqual([])
+    expect(filtered.peers).toEqual([])
+    expect(filtered.peerEvents).toEqual([])
+
+    // Discovery is bounded so an unexpectedly large collaboration network cannot explode the graph.
+    const many = Array.from({ length: MAX_PEER_MAINS + 4 }, (_, index) => makeSession(`ses_p${index}`, { created: 3_000 + index }))
+    const manyMessages = many.map((item, index) =>
+      toolMessage(`mm${index}`, `mt${index}`, "session_create", 3_100 + index, {}, { metadata: { sessionID: item.id } }),
+    )
+    const capped = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [root, ...many],
+      statusOf: () => "idle",
+      messagesOf: (id) => (id === "ses_root" ? manyMessages : []),
+      untitledLabel: "Untitled",
+    })
+    expect(capped.mainIDs.length).toBe(MAX_PEER_MAINS)
+  })
+
+  test("focus mode prunes only the bottom layer and long peer relations route through lanes above the main cards", () => {
+    const root = makeSession("ses_root", { created: 1_000, title: "Root main" })
+    const peerA = makeSession("ses_peer_a", { created: 2_000, title: "Peer A" })
+    const peerB = makeSession("ses_peer_b", { created: 3_000, title: "Peer B" })
+    const rootChild = makeSession("ses_root_child", { parentID: "ses_root", created: 1_200 })
+    const aChild = makeSession("ses_peer_a_child", { parentID: "ses_peer_a", created: 2_200 })
+    const bChild = makeSession("ses_peer_b_child", { parentID: "ses_peer_b", created: 3_200 })
+    const messages = new Map<string, SessionMessageInfo[]>([
+      [
+        "ses_root",
+        [
+          toolMessage("m1", "t1", "session_create", 2_000, { description: "Open A" }, {
+            metadata: { sessionID: "ses_peer_a" },
+          }),
+          toolMessage("m2", "t2", "send_message", 3_100, { sessionID: "ses_peer_b", message: "Hello B" }),
+        ],
+      ],
+    ])
+    const graph = buildTopology({
+      currentSessionID: "ses_root",
+      sessions: [root, peerA, peerB, rootChild, aChild, bChild],
+      statusOf: () => "idle",
+      messagesOf: (id) => messages.get(id) ?? [],
+      untitledLabel: "Untitled",
+    })
+    expect(graph.mainIDs).toEqual(["ses_root", "ses_peer_a", "ses_peer_b"])
+
+    const full = layoutTopology(graph)
+    const mainRoot = full.nodeById.get("ses_root")!
+    const mainA = full.nodeById.get("ses_peer_a")!
+    const mainB = full.nodeById.get("ses_peer_b")!
+    expect(mainRoot.y).toBe(mainA.y)
+    expect(mainA.y).toBe(mainB.y)
+    expect(mainRoot.x).toBeLessThan(mainA.x)
+    expect(mainA.x).toBeLessThan(mainB.x)
+    for (const childID of ["ses_root_child", "ses_peer_a_child", "ses_peer_b_child"]) {
+      const child = full.nodeById.get(childID)!
+      expect(child.y).toBeGreaterThan(mainRoot.y)
+      expect(child.x).toBeGreaterThan(mainRoot.x)
+    }
+    expect(full.nodeById.get("ses_peer_a_child")!.x).toBeGreaterThan(
+      full.nodeById.get("ses_root_child")!.x,
+    )
+    expect(full.nodeById.get("ses_peer_b_child")!.x).toBeGreaterThan(
+      full.nodeById.get("ses_peer_a_child")!.x,
+    )
+    expectNoOverlap(full.nodes)
+
+    expect(full.peerEdges.length).toBe(2)
+    const spawnEdge = full.peerEdges.find((item) => item.edge.kind === "spawn")!
+    const messageEdge = full.peerEdges.find((item) => item.edge.kind === "message")!
+    // The adjacent spawn edge sits between the main cards; the non-adjacent message edge takes a lane above them.
+    expect(spawnEdge.labelY).toBeGreaterThan(mainRoot.y)
+    expect(spawnEdge.labelY).toBeLessThan(mainRoot.y + mainRoot.height)
+    expect(messageEdge.labelY).toBeLessThan(mainRoot.y)
+    expect(messageEdge.path.includes(" C ")).toBe(false)
+    expect(messageEdge.path.includes(" L ")).toBe(true)
+
+    const focusedRoot = layoutTopology(graph, { focusMainID: "ses_root" })
+    expect(focusedRoot.nodeById.has("ses_root")).toBe(true)
+    expect(focusedRoot.nodeById.has("ses_peer_a")).toBe(true)
+    expect(focusedRoot.nodeById.has("ses_peer_b")).toBe(true)
+    expect(focusedRoot.nodeById.has("ses_root_child")).toBe(true)
+    expect(focusedRoot.nodeById.has("ses_peer_a_child")).toBe(false)
+    expect(focusedRoot.nodeById.has("ses_peer_b_child")).toBe(false)
+    expect(focusedRoot.nodeById.get("ses_peer_a")!.x).toBe(mainA.x)
+    expect(focusedRoot.nodeById.get("ses_peer_b")!.x).toBe(mainB.x)
+
+    const focusedA = layoutTopology(graph, { focusMainID: "ses_peer_a" })
+    expect(focusedA.nodeById.has("ses_peer_a_child")).toBe(true)
+    expect(focusedA.nodeById.has("ses_root_child")).toBe(false)
+    expect(focusedA.nodeById.has("ses_peer_b_child")).toBe(false)
+    expectNoOverlap(focusedA.nodes)
   })
 
   test("names each workspace against the root's directory: the same tree stays plain, and every other directory gets its own hue at any depth", () => {
@@ -799,7 +1000,7 @@ describe("agent-team topology", () => {
       messagesOf: () => [],
       untitledLabel: "Untitled",
     })
-    const layout = layoutTopology(graph, "lr")
+    const layout = layoutTopology(graph)
     const viewport = { width: 1200, height: 700 }
     let view = computeFitTransform(layout, viewport, "top-left", { minZoom: 0.35, maxZoom: 1, pad: 28 })
 
@@ -909,7 +1110,7 @@ describe("agent-team topology", () => {
       messagesOf: () => [],
       untitledLabel: "Untitled",
     })
-    const lay = layoutTopology(graph, "lr")
+    const lay = layoutTopology(graph)
     const viewport = { width: 1_000, height: 700 }
 
     const child = lay.nodeById.get("ses_child")!

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { SessionInfo, SessionMessageInfo } from "@opencode/client/promise"
+import { MAX_PEER_MAINS } from "./topology"
 import { createSessionSync, type SessionSyncClient } from "./session-sync"
 
 type SyncKind = "session" | "messages" | "loadMore"
@@ -38,6 +39,33 @@ function subagentMessage(
           input,
           content: [{ type: "text", text: "Started." }],
           metadata,
+        },
+        time: { created, ran: created, completed: created },
+      },
+    ],
+  } as unknown as SessionMessageInfo
+}
+
+/** An assistant message with one peer spawn/message tool call naming a top-level session. */
+function peerMessage(
+  msgID: string,
+  created: number,
+  toolName: string,
+  targetID: string,
+): SessionMessageInfo {
+  return {
+    id: msgID,
+    type: "assistant",
+    time: { created },
+    content: [
+      {
+        type: "tool",
+        id: `${msgID}-tool`,
+        name: toolName,
+        state: {
+          status: "completed",
+          input: { sessionID: targetID },
+          content: [{ type: "text", text: "Done." }],
         },
         time: { created, ran: created, completed: created },
       },
@@ -291,6 +319,101 @@ describe("agent-team session sync", () => {
     fakeFailing.failSessionSync.delete("ses_b")
     await failingSync.catchUp({ nodeIDs: ["ses_root", "ses_b"], parentIDs: [] }, new AbortController().signal)
     expect(idsOf(fakeFailing.calls, "session")).toEqual(["ses_root", "ses_b", "ses_b"])
+  })
+
+  test("follows spawn/message peer references transitively and syncs each peer main session with its subtree", async () => {
+    const fake = createFakeClient({
+      sessions: [
+        makeSession("ses_root"),
+        makeSession("ses_root_child", "ses_root"),
+        makeSession("ses_peer_a"),
+        makeSession("ses_peer_a_child", "ses_peer_a"),
+        makeSession("ses_peer_b"),
+      ],
+      messages: {
+        ses_root: [
+          peerMessage("m1", 1_100, "session_create", "ses_peer_a"),
+          // A peer tool pointing at a hierarchy child must not pull it as an extra main.
+          peerMessage("m2", 1_200, "send_message", "ses_root_child"),
+        ],
+        ses_peer_a: [
+          peerMessage("m3", 1_300, "send_message", "ses_peer_b"),
+          subagentMessage("m4", 1_400, { agent: "explore" }, { sessionID: "ses_peer_a_child" }),
+        ],
+        ses_peer_b: [peerMessage("m5", 1_500, "send_message", "ses_root")],
+      },
+    })
+    const sync = createSessionSync({ client: fake.client, keyOf: (id) => id })
+
+    await sync.syncFamily("ses_root", { signal: new AbortController().signal })
+
+    expect(idsOf(fake.calls, "session")).toEqual([
+      "ses_root",
+      "ses_root_child",
+      "ses_peer_a",
+      "ses_peer_a_child",
+      "ses_peer_b",
+    ])
+    // Messages sync on every main root (for peer discovery) and on parent sessions with children.
+    expect(idsOf(fake.calls, "messages")).toEqual(["ses_root", "ses_peer_a", "ses_peer_b"])
+
+    // A repeated family sync is fully cached, including the peer main sessions.
+    await sync.syncFamily("ses_root", { signal: new AbortController().signal })
+    expect(idsOf(fake.calls, "session")).toEqual([
+      "ses_root",
+      "ses_root_child",
+      "ses_peer_a",
+      "ses_peer_a_child",
+      "ses_peer_b",
+    ])
+    expect(idsOf(fake.calls, "messages")).toEqual(["ses_root", "ses_peer_a", "ses_peer_b"])
+  })
+
+  test("bounds transitive peer main syncing to MAX_PEER_MAINS", async () => {
+    const peers = Array.from({ length: MAX_PEER_MAINS + 6 }, (_, index) => makeSession(`ses_peer_${index}`))
+    const rootMessages = peers.map((peer, index) =>
+      peerMessage(`m${index}`, 1_100 + index, "session_create", peer.id),
+    )
+    const fake = createFakeClient({
+      sessions: [makeSession("ses_root"), ...peers],
+      messages: { ses_root: rootMessages },
+    })
+    const sync = createSessionSync({ client: fake.client, keyOf: (id) => id })
+
+    await sync.syncFamily("ses_root", { signal: new AbortController().signal })
+
+    expect(idsOf(fake.calls, "session").length).toBe(MAX_PEER_MAINS)
+    expect(idsOf(fake.calls, "messages").length).toBe(MAX_PEER_MAINS)
+    expect(idsOf(fake.calls, "session")[0]).toBe("ses_root")
+    expect(idsOf(fake.calls, "session").includes(peers[MAX_PEER_MAINS]!.id)).toBe(false)
+  })
+
+  test("loadOlderParentMessages also pulls peer main sessions mentioned in older main messages", async () => {
+    const fake = createFakeClient({
+      sessions: [makeSession("ses_parent"), makeSession("ses_peer")],
+      olderPages: {
+        ses_parent: [[peerMessage("old-peer", 500, "session_create", "ses_peer")]],
+      },
+    })
+    const sync = createSessionSync({ client: fake.client, keyOf: (id) => id })
+
+    await sync.loadOlderParentMessages("ses_parent", new AbortController().signal)
+
+    expect(idsOf(fake.calls, "loadMore")).toEqual(["ses_parent"])
+    expect(idsOf(fake.calls, "session")).toEqual(["ses_peer"])
+    expect(idsOf(fake.calls, "messages")).toEqual(["ses_peer"])
+
+    // A hierarchy parent's older messages never create main-agent peer sessions.
+    const childFake = createFakeClient({
+      sessions: [makeSession("ses_parent"), makeSession("ses_child", "ses_parent"), makeSession("ses_peer")],
+      olderPages: {
+        ses_child: [[peerMessage("old-child", 500, "session_create", "ses_peer")]],
+      },
+    })
+    const childSync = createSessionSync({ client: childFake.client, keyOf: (id) => id })
+    await childSync.loadOlderParentMessages("ses_child", new AbortController().signal)
+    expect(idsOf(childFake.calls, "session")).toEqual([])
+    expect(idsOf(childFake.calls, "messages")).toEqual([])
   })
 
   test("loadOlderParentMessages paginates and syncs children the older pages mention", async () => {

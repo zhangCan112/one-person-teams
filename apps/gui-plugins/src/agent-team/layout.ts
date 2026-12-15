@@ -1,11 +1,11 @@
-import type { TopologyEdge, TopologyGraph, TopologyNode } from "./topology"
-import { FIT_PAD } from "./viewport"
-
-export type LayoutDirection = "lr" | "tb"
+import type { PeerEdge, TopologyEdge, TopologyGraph, TopologyNode } from "./topology"
 
 export type LayoutOptions = {
-  /** Available viewport width in CSS pixels; used by TB layout to wrap flat two-level children at 100% zoom. */
-  readonly viewportWidth?: number
+  /**
+   * When set, the execution layer shows only this main agent's subagents. Every main agent remains in the
+   * collaboration layer, and column widths stay stable because they are reserved from the full graph.
+   */
+  readonly focusMainID?: string | null
 }
 
 export type PositionedNode = {
@@ -25,25 +25,50 @@ export type PositionedEdge = {
   readonly targetY: number
 }
 
+export type PositionedPeerEdge = {
+  readonly edge: PeerEdge
+  readonly path: string
+  readonly labelX: number
+  readonly labelY: number
+  readonly targetX: number
+  readonly targetY: number
+  readonly bidirectional: boolean
+}
+
+export type LayoutBand = {
+  readonly kind: "collaboration" | "execution"
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
 export type TopologyLayout = {
-  readonly direction: LayoutDirection
   readonly width: number
   readonly height: number
   readonly nodes: readonly PositionedNode[]
   readonly nodeById: ReadonlyMap<string, PositionedNode>
   readonly edges: readonly PositionedEdge[]
+  readonly peerEdges: readonly PositionedPeerEdge[]
+  readonly bands: readonly LayoutBand[]
 }
 
 export const NODE_WIDTH = 292
 export const NODE_HEIGHT = 164
 
-const CANVAS_PAD = 48
-const LR_GAP_X = 88
-const LR_GAP_Y = 22
-const TB_GAP_X = 28
-const TB_GAP_Y = 82
-const TB_WRAP_ROW_GAP = 72
-const TB_SPINE_GUTTER = 20
+const STAGE_PAD = 32
+const COLUMN_LEFT_PAD = 48
+const COLUMN_RIGHT_PAD = 24
+const COLUMN_GAP = 128
+const SUB_INDENT = 20
+const SUB_ROW_GAP = 28
+const BAND_GAP = 16
+const MAIN_TOP_BASE = 56
+const PEER_LANE_START = 42
+const PEER_LANE_GAP = 26
+const SUB_START_OFFSET = 56
+const BAND_BOTTOM_PAD = 20
+const HIERARCHY_SPINE_OFFSET = 12
 const ORTHO_CORNER_RADIUS = 8
 
 function orthogonalPath(points: readonly { readonly x: number; readonly y: number }[], radius = ORTHO_CORNER_RADIUS): string {
@@ -89,262 +114,248 @@ function orthogonalPath(points: readonly { readonly x: number; readonly y: numbe
   return d
 }
 
-function tbColumnsForViewport(viewportWidth: number): number {
-  const available = viewportWidth - 2 * FIT_PAD - TB_SPINE_GUTTER
-  return Math.max(1, Math.floor((available + TB_GAP_X) / (NODE_WIDTH + TB_GAP_X)))
-}
-
-function isFlatTwoLevel(graph: TopologyGraph, root: TopologyNode): boolean {
-  if (root.children.length === 0) return false
-  for (const childID of root.children) {
-    const child = graph.nodes.get(childID)
-    if (!child || child.children.length > 0) return false
-  }
-  return true
-}
-
-function layoutFlatTwoLevelTB(graph: TopologyGraph, root: TopologyNode, cols: number): TopologyLayout {
-  const children = root.children
-  const gridLeft = CANVAS_PAD + TB_SPINE_GUTTER
-  const gridWidth = cols * NODE_WIDTH + (cols - 1) * TB_GAP_X
-  const rootX = gridLeft + (gridWidth - NODE_WIDTH) / 2
-  const rootY = CANVAS_PAD
-
-  const placed: PositionedNode[] = []
-  const nodeById = new Map<string, PositionedNode>()
-
-  const rootItem: PositionedNode = {
-    node: root,
-    x: rootX,
-    y: rootY,
-    width: NODE_WIDTH,
-    height: NODE_HEIGHT,
-  }
-  placed.push(rootItem)
-  nodeById.set(root.id, rootItem)
-
-  const row0Y = rootY + NODE_HEIGHT + TB_GAP_Y
-  const childRowById = new Map<string, number>()
-
-  for (let i = 0; i < children.length; i++) {
-    const childID = children[i]!
-    const child = graph.nodes.get(childID)
-    if (!child) continue
-    const row = Math.floor(i / cols)
-    const col = i % cols
-    const x = gridLeft + col * (NODE_WIDTH + TB_GAP_X)
-    const y = row0Y + row * (NODE_HEIGHT + TB_WRAP_ROW_GAP)
-    const item: PositionedNode = { node: child, x, y, width: NODE_WIDTH, height: NODE_HEIGHT }
-    placed.push(item)
-    nodeById.set(childID, item)
-    childRowById.set(childID, row)
-  }
-
-  let maxX = 0
-  let maxY = 0
-  for (const item of placed) {
-    if (item.x + item.width > maxX) maxX = item.x + item.width
-    if (item.y + item.height > maxY) maxY = item.y + item.height
-  }
-
-  // Non-overlapping orthogonal bus routing:
-  // - Row 0 branches horizontally from the root trunk in the root-to-row0 gap.
-  // - Row r >= 1 travels down a dedicated left spine outside all cards, then enters each row's gap.
-  const rootCenterX = rootItem.x + rootItem.width / 2
-  const rootBottomY = rootItem.y + rootItem.height
-  const busY0 = rootBottomY + 24
-  const spineX = gridLeft - TB_SPINE_GUTTER
-
-  const edges: PositionedEdge[] = []
-  for (const edge of graph.edges) {
-    const from = nodeById.get(edge.parentID)
-    const to = nodeById.get(edge.childID)
-    if (!from || !to) continue
-
-    const targetX = to.x + to.width / 2
-    const targetY = to.y
-    const row = childRowById.get(edge.childID) ?? 0
-
-    if (row === 0) {
-      const path = orthogonalPath([
-        { x: rootCenterX, y: rootBottomY },
-        { x: rootCenterX, y: busY0 },
-        { x: targetX, y: busY0 },
-        { x: targetX, y: targetY },
-      ])
-      edges.push({
-        edge,
-        path,
-        labelX: targetX,
-        labelY: targetY - 26,
-        targetX,
-        targetY,
-      })
-    } else {
-      const busYr = targetY - 48
-      const path = orthogonalPath([
-        { x: rootCenterX, y: rootBottomY },
-        { x: rootCenterX, y: busY0 },
-        { x: spineX, y: busY0 },
-        { x: spineX, y: busYr },
-        { x: targetX, y: busYr },
-        { x: targetX, y: targetY },
-      ])
-      edges.push({
-        edge,
-        path,
-        labelX: targetX,
-        labelY: targetY - 22,
-        targetX,
-        targetY,
-      })
-    }
-  }
-
+function emptyLayout(): TopologyLayout {
   return {
-    direction: "tb",
-    width: maxX + CANVAS_PAD,
-    height: maxY + CANVAS_PAD,
-    nodes: placed,
-    nodeById,
-    edges,
+    width: 0,
+    height: 0,
+    nodes: [],
+    nodeById: new Map(),
+    edges: [],
+    peerEdges: [],
+    bands: [],
   }
 }
 
 /**
- * Compute clean hierarchical tree coordinates for either LR (left-to-right) or TB (top-to-bottom).
+ * Compute the B+ two-storey layout:
+ * - Collaboration layer (top): every main agent card in a horizontal row, with peer spawn/message edges.
+ * - Execution layer (bottom): one column per main agent; descendants stack by BFS order with depth indentation
+ *   and route through a per-column left spine.
+ * With `focusMainID`, only that main agent's descendants are placed in the execution layer; main cards stay put.
  */
-export function layoutTopology(
-  graph: TopologyGraph,
-  direction: LayoutDirection,
-  options?: LayoutOptions,
-): TopologyLayout {
-  const root = graph.nodes.get(graph.rootID)
-  if (!root) {
-    return { direction, width: 0, height: 0, nodes: [], nodeById: new Map(), edges: [] }
-  }
-
-  if (direction === "tb" && options?.viewportWidth && options.viewportWidth > 0 && isFlatTwoLevel(graph, root)) {
-    const cols = tbColumnsForViewport(options.viewportWidth)
-    if (root.children.length > cols) {
-      return layoutFlatTwoLevelTB(graph, root, cols)
-    }
-  }
-
-  const primarySpan = direction === "lr" ? NODE_WIDTH : NODE_HEIGHT
-  const primaryGap = direction === "lr" ? LR_GAP_X : TB_GAP_Y
-  const secondarySpan = direction === "lr" ? NODE_HEIGHT : NODE_WIDTH
-  const secondaryGap = direction === "lr" ? LR_GAP_Y : TB_GAP_X
-
-  // Measure the secondary-axis extent of each subtree.
-  const subtreeExtent = new Map<string, number>()
-  const measure = (id: string): number => {
+export function layoutTopology(graph: TopologyGraph, options?: LayoutOptions): TopologyLayout {
+  const mainNodes: TopologyNode[] = []
+  for (const id of graph.mainIDs) {
     const node = graph.nodes.get(id)
-    if (!node || node.children.length === 0) {
-      subtreeExtent.set(id, secondarySpan)
-      return secondarySpan
-    }
-    let total = 0
-    for (let i = 0; i < node.children.length; i++) {
-      if (i > 0) total += secondaryGap
-      total += measure(node.children[i]!)
-    }
-    const extent = Math.max(secondarySpan, total)
-    subtreeExtent.set(id, extent)
-    return extent
+    if (node?.isMain) mainNodes.push(node)
   }
-  measure(graph.rootID)
+  if (mainNodes.length === 0) return emptyLayout()
 
-  // Assign coordinates top-down, centering each parent against its children's span.
+  const mainIDs = mainNodes.map((node) => node.id)
+  const columnIndex = new Map<string, number>()
+  mainIDs.forEach((id, index) => columnIndex.set(id, index))
+
+  const descendantsByMain = new Map<string, TopologyNode[]>()
+  for (const id of mainIDs) descendantsByMain.set(id, [])
+  for (const id of graph.orderedNodeIDs) {
+    const node = graph.nodes.get(id)
+    if (!node || node.isMain) continue
+    const list = descendantsByMain.get(node.mainID)
+    if (list) list.push(node)
+  }
+
+  // Column widths are reserved from the full graph so focus pruning never moves a main card horizontally.
+  const columnX: number[] = []
+  const columnWidths: number[] = []
+  let cursorX = STAGE_PAD + COLUMN_LEFT_PAD
+  for (const main of mainNodes) {
+    columnX.push(cursorX)
+    let maxDepth = 0
+    for (const descendant of descendantsByMain.get(main.id) ?? []) {
+      if (descendant.depth > maxDepth) maxDepth = descendant.depth
+    }
+    const width = NODE_WIDTH + maxDepth * SUB_INDENT
+    columnWidths.push(width)
+    cursorX += width + COLUMN_GAP
+  }
+  const lastColumnRight = columnX[columnWidths.length - 1]! + columnWidths[columnWidths.length - 1]!
+  const bandX = STAGE_PAD
+  const bandWidth = lastColumnRight + COLUMN_RIGHT_PAD - bandX
+
+  const focusID =
+    options?.focusMainID && columnIndex.has(options.focusMainID) ? options.focusMainID : undefined
+  const visibleDescendants = (mainID: string): TopologyNode[] =>
+    focusID && mainID !== focusID ? [] : (descendantsByMain.get(mainID) ?? [])
+
+  // Route non-adjacent peer relations through horizontal lanes above the main cards.
+  const laneByEdgeID = new Map<string, number>()
+  let laneCount = 0
+  for (const edge of graph.peers) {
+    const fromIndex = columnIndex.get(edge.fromID) ?? columnIndex.get(edge.aID)
+    const toIndex = columnIndex.get(edge.toID) ?? columnIndex.get(edge.bID)
+    const aIndex = columnIndex.get(edge.aID)
+    const bIndex = columnIndex.get(edge.bID)
+    const span =
+      aIndex !== undefined && bIndex !== undefined
+        ? Math.abs(aIndex - bIndex)
+        : fromIndex !== undefined && toIndex !== undefined
+          ? Math.abs(fromIndex - toIndex)
+          : 0
+    if (span > 1) {
+      laneByEdgeID.set(edge.id, laneCount)
+      laneCount += 1
+    }
+  }
+
+  const collaborationBandY = STAGE_PAD
+  const mainY = collaborationBandY + MAIN_TOP_BASE + laneCount * PEER_LANE_GAP
+  const collaborationBandHeight = mainY + NODE_HEIGHT + BAND_BOTTOM_PAD - collaborationBandY
+  const collaborationBottom = collaborationBandY + collaborationBandHeight
+
   const placed: PositionedNode[] = []
   const nodeById = new Map<string, PositionedNode>()
-
-  const place = (id: string, depth: number, secondaryStart: number) => {
-    const node = graph.nodes.get(id)
-    if (!node) return
-    const extent = subtreeExtent.get(id) ?? secondarySpan
-    const primaryPos = CANVAS_PAD + depth * (primarySpan + primaryGap)
-    const secondaryCenter = secondaryStart + extent / 2
-    const secondaryPos = secondaryCenter - secondarySpan / 2
-
-    const item: PositionedNode =
-      direction === "lr"
-        ? { node, x: primaryPos, y: secondaryPos, width: NODE_WIDTH, height: NODE_HEIGHT }
-        : { node, x: secondaryPos, y: primaryPos, width: NODE_WIDTH, height: NODE_HEIGHT }
-
+  const place = (node: TopologyNode, x: number, y: number) => {
+    const item: PositionedNode = { node, x, y, width: NODE_WIDTH, height: NODE_HEIGHT }
     placed.push(item)
-    nodeById.set(id, item)
-
-    if (node.children.length === 0) return
-
-    let childrenTotal = 0
-    for (let i = 0; i < node.children.length; i++) {
-      if (i > 0) childrenTotal += secondaryGap
-      childrenTotal += subtreeExtent.get(node.children[i]!) ?? secondarySpan
-    }
-    let cursor = secondaryCenter - childrenTotal / 2
-    for (const childID of node.children) {
-      const childExtent = subtreeExtent.get(childID) ?? secondarySpan
-      place(childID, depth + 1, cursor)
-      cursor += childExtent + secondaryGap
-    }
+    nodeById.set(node.id, item)
   }
 
-  place(graph.rootID, 0, CANVAS_PAD)
+  mainNodes.forEach((main, index) => place(main, columnX[index]!, mainY))
 
-  let maxX = 0
-  let maxY = 0
+  const hasVisibleDescendants = mainNodes.some((main) => visibleDescendants(main.id).length > 0)
+  const executionBandY = collaborationBottom + BAND_GAP
+  const subStartY = executionBandY + SUB_START_OFFSET
+  if (hasVisibleDescendants) {
+    mainNodes.forEach((main, index) => {
+      const descendants = visibleDescendants(main.id)
+      descendants.forEach((descendant, row) => {
+        place(
+          descendant,
+          columnX[index]! + descendant.depth * SUB_INDENT,
+          subStartY + row * (NODE_HEIGHT + SUB_ROW_GAP),
+        )
+      })
+    })
+  }
+
+  const bands: LayoutBand[] = [
+    {
+      kind: "collaboration",
+      x: bandX,
+      y: collaborationBandY,
+      width: bandWidth,
+      height: collaborationBandHeight,
+    },
+  ]
+  let maxBottom = collaborationBottom
   for (const item of placed) {
-    if (item.x + item.width > maxX) maxX = item.x + item.width
-    if (item.y + item.height > maxY) maxY = item.y + item.height
+    const bottom = item.y + item.height
+    if (bottom > maxBottom) maxBottom = bottom
+  }
+  let stageHeight: number
+  if (hasVisibleDescendants) {
+    const executionHeight = maxBottom + BAND_BOTTOM_PAD - executionBandY
+    bands.push({
+      kind: "execution",
+      x: bandX,
+      y: executionBandY,
+      width: bandWidth,
+      height: executionHeight,
+    })
+    stageHeight = executionBandY + executionHeight + STAGE_PAD
+  } else {
+    stageHeight = maxBottom + STAGE_PAD
   }
 
-  // Build smooth cubic Bezier curves between parent and child anchors.
   const edges: PositionedEdge[] = []
   for (const edge of graph.edges) {
     const from = nodeById.get(edge.parentID)
     const to = nodeById.get(edge.childID)
     if (!from || !to) continue
+    const column = columnIndex.get(to.node.mainID)
+    if (column === undefined) continue
+    const spineX = columnX[column]! - HIERARCHY_SPINE_OFFSET
+    const parentCenterY = from.y + from.height / 2
+    const childCenterY = to.y + to.height / 2
+    const path = orthogonalPath([
+      { x: from.x, y: parentCenterY },
+      { x: spineX, y: parentCenterY },
+      { x: spineX, y: childCenterY },
+      { x: to.x, y: childCenterY },
+    ])
+    edges.push({
+      edge,
+      path,
+      labelX: spineX,
+      labelY: to.y - 14,
+      targetX: to.x,
+      targetY: childCenterY,
+    })
+  }
 
-    if (direction === "lr") {
-      const x1 = from.x + from.width
-      const y1 = from.y + from.height / 2
-      const x2 = to.x
-      const y2 = to.y + to.height / 2
-      const bend = Math.max(32, (x2 - x1) * 0.48)
-      const path = `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`
-      edges.push({
+  const peerEdges: PositionedPeerEdge[] = []
+  for (const edge of graph.peers) {
+    const aIndex = columnIndex.get(edge.aID)
+    const bIndex = columnIndex.get(edge.bID)
+    if (aIndex === undefined || bIndex === undefined) continue
+    const fromCard = nodeById.get(edge.fromID)
+    const toCard = nodeById.get(edge.toID)
+    if (!fromCard || !toCard) continue
+    const leftIndex = Math.min(aIndex, bIndex)
+    const rightIndex = Math.max(aIndex, bIndex)
+    const leftCard = nodeById.get(mainIDs[leftIndex]!)
+    const rightCard = nodeById.get(mainIDs[rightIndex]!)
+    if (!leftCard || !rightCard) continue
+
+    if (rightIndex - leftIndex === 1) {
+      const y =
+        edge.kind === "spawn"
+          ? leftCard.y + leftCard.height * 0.36
+          : leftCard.y + leftCard.height * 0.68
+      const leftEdgeX = leftCard.x + leftCard.width
+      const rightEdgeX = rightCard.x
+      let startX = leftEdgeX
+      let endX = rightEdgeX
+      if (!edge.bidirectional && edge.fromID === mainIDs[rightIndex]) {
+        startX = rightEdgeX
+        endX = leftEdgeX
+      }
+      const path = orthogonalPath([
+        { x: startX, y },
+        { x: endX, y },
+      ])
+      peerEdges.push({
         edge,
         path,
-        labelX: (x1 + x2) / 2,
-        labelY: (y1 + y2) / 2,
-        targetX: x2,
-        targetY: y2,
+        labelX: (leftEdgeX + rightEdgeX) / 2,
+        labelY: y,
+        targetX: endX,
+        targetY: y,
+        bidirectional: edge.bidirectional,
       })
-    } else {
-      const x1 = from.x + from.width / 2
-      const y1 = from.y + from.height
-      const x2 = to.x + to.width / 2
-      const y2 = to.y
-      const bend = Math.max(28, (y2 - y1) * 0.48)
-      const path = `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`
-      edges.push({
-        edge,
-        path,
-        labelX: (x1 + x2) / 2,
-        labelY: (y1 + y2) / 2,
-        targetX: x2,
-        targetY: y2,
-      })
+      continue
     }
+
+    const lane = laneByEdgeID.get(edge.id) ?? 0
+    const laneY = collaborationBandY + PEER_LANE_START + lane * PEER_LANE_GAP
+    const fromX = fromCard.x + fromCard.width / 2
+    const fromY = fromCard.y
+    const toX = toCard.x + toCard.width / 2
+    const toY = toCard.y
+    const path = orthogonalPath([
+      { x: fromX, y: fromY },
+      { x: fromX, y: laneY },
+      { x: toX, y: laneY },
+      { x: toX, y: toY },
+    ])
+    peerEdges.push({
+      edge,
+      path,
+      labelX: (fromX + toX) / 2,
+      labelY: laneY,
+      targetX: toX,
+      targetY: toY,
+      bidirectional: edge.bidirectional,
+    })
   }
 
   return {
-    direction,
-    width: maxX + CANVAS_PAD,
-    height: maxY + CANVAS_PAD,
+    width: bandX + bandWidth + STAGE_PAD,
+    height: stageHeight,
     nodes: placed,
     nodeById,
     edges,
+    peerEdges,
+    bands,
   }
 }

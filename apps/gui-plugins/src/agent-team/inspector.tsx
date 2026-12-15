@@ -8,6 +8,9 @@ import {
   effortLabel,
   hasNodeCost,
   nodeRoleLabel,
+  peerDirectionGlyph,
+  peerMessageDirections,
+  peerRelativePills,
   shareRatio,
   statusLabel,
   workspaceKindLabel,
@@ -54,7 +57,13 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 /** One communication record card in the inspector's lists, expandable when its body runs long. */
-function CommCard(props: { event: CommEvent; expanded: () => boolean; onToggle: (eventID: string) => void }) {
+function CommCard(props: {
+  event: CommEvent
+  expanded: () => boolean
+  onToggle: (eventID: string) => void
+  /** Optional direction line, e.g. `Main A → Main B` for a main-agent peer event. */
+  direction?: () => string | undefined
+}) {
   const ctx = usePlugin<typeof definition>()
 
   const expanded = () => props.expanded()
@@ -69,9 +78,12 @@ function CommCard(props: { event: CommEvent; expanded: () => boolean; onToggle: 
   return (
     <div class="at-comm-card">
       <div class="at-comm-head">
-        <span class="at-comm-badge" data-kind={props.event.kind}>
-          {commKindLabel(ctx.t, props.event.kind)}
-          <Show when={stateText()}>{(st) => <span>{`· ${st()}`}</span>}</Show>
+        <span class="at-comm-head-left">
+          <span class="at-comm-badge" data-kind={props.event.kind}>
+            {commKindLabel(ctx.t, props.event.kind)}
+            <Show when={stateText()}>{(st) => <span>{`· ${st()}`}</span>}</Show>
+          </span>
+          <Show when={props.direction?.()}>{(dir) => <span class="at-comm-dir">{dir()}</span>}</Show>
         </span>
         <span class="at-comm-time">{timeText()}</span>
       </div>
@@ -180,6 +192,14 @@ export function AgentTeamInspector(props: {
     return props.graph().edgeByChild.get(sel.childID) ?? null
   })
 
+  const selectedPeer = createMemo(() => {
+    const sel = props.selection()
+    if (!sel || sel.kind !== "peer") return null
+    return props.graph().pairById.get(sel.pairID) ?? null
+  })
+
+  const titleOf = (id: string): string => props.graph().nodes.get(id)?.title ?? id
+
   const handleCopySessionID = async (id: string) => {
     const ok = await copyText(id)
     if (!ok) return
@@ -210,11 +230,15 @@ export function AgentTeamInspector(props: {
   })
 
   return (
-    <Show when={selectedNode() || selectedEdge()}>
+    <Show when={selectedNode() || selectedEdge() || selectedPeer()}>
       <aside class="at-inspector">
         <div class="at-inspector-head">
           <span class="at-inspector-heading">
-            {selectedNode() ? ctx.t("inspector.nodeTitle") : ctx.t("inspector.edgeTitle")}
+            {selectedNode()
+              ? ctx.t("inspector.nodeTitle")
+              : selectedEdge()
+                ? ctx.t("inspector.edgeTitle")
+                : ctx.t("inspector.peerTitle")}
           </span>
           <button
             type="button"
@@ -235,12 +259,17 @@ export function AgentTeamInspector(props: {
                 node()
                   .children.map((cid) => props.graph().nodes.get(cid))
                   .filter((item): item is TopologyNode => item !== undefined)
+              const relatedPairs = () =>
+                props
+                  .graph()
+                  .peerPairs.filter((pair) => pair.aID === node().id || pair.bID === node().id)
+                  .sort((a, b) => b.lastTime - a.lastTime || a.id.localeCompare(b.id))
 
               return (
                 <>
                   <div class="at-hero-card">
                     <div class="at-node-tags">
-                      <span class="at-pill" data-kind={node().isRoot ? "root" : "agent"}>
+                      <span class="at-pill" data-kind={node().isMain ? "root" : "agent"}>
                         {nodeRoleLabel(ctx.t, node())}
                       </span>
                       <span class="at-status-chip">
@@ -284,7 +313,7 @@ export function AgentTeamInspector(props: {
                   <dl class="at-kv-list">
                     <dt>{ctx.t("inspector.meta.level")}</dt>
                     <dd>
-                      {node().isRoot
+                      {node().isMain
                         ? ctx.t("inspector.meta.levelRoot")
                         : ctx.t("inspector.meta.levelChild", { depth: node().depth })}
                     </dd>
@@ -370,7 +399,7 @@ export function AgentTeamInspector(props: {
                     </dd>
                   </dl>
 
-                  <Show when={!node().isRoot}>
+                  <Show when={!node().isMain}>
                     <section class="at-section">
                       <div class="at-section-head">
                         <h3 class="at-section-title">{ctx.t("inspector.section.fromParent")}</h3>
@@ -394,6 +423,60 @@ export function AgentTeamInspector(props: {
                                 onToggle={toggleExpanded}
                               />
                             )}
+                          </For>
+                        </div>
+                      </Show>
+                    </section>
+                  </Show>
+
+                  <Show when={node().isMain}>
+                    <section class="at-section">
+                      <h3 class="at-section-title">
+                        {ctx.t("inspector.section.peerRelations", { count: relatedPairs().length })}
+                      </h3>
+                      <Show
+                        when={relatedPairs().length > 0}
+                        fallback={<p class="at-muted">{ctx.t("inspector.noPeerRelations")}</p>}
+                      >
+                        <div class="at-comm-list">
+                          <For each={relatedPairs()}>
+                            {(pair) => {
+                              const other = () =>
+                                props.graph().nodes.get(pair.aID === node().id ? pair.bID : pair.aID)
+                              const pills = () => peerRelativePills(ctx.t, pair, node().id)
+                              return (
+                                <button
+                                  type="button"
+                                  class="at-peer-row"
+                                  title={ctx.t("peer.inspect", {
+                                    a: titleOf(pair.aID),
+                                    b: titleOf(pair.bID),
+                                  })}
+                                  onClick={() => props.onSelect({ kind: "peer", pairID: pair.id })}
+                                >
+                                  <span class="at-peer-top">
+                                    <span class="at-peer-glyph">
+                                      {peerDirectionGlyph(pair, node().id)}
+                                    </span>
+                                    <span class="at-peer-name">
+                                      {other()?.title ?? (pair.aID === node().id ? pair.bID : pair.aID)}
+                                    </span>
+                                    <Show when={other()}>
+                                      {(target) => <span class="at-status-dot" data-status={target().status} />}
+                                    </Show>
+                                  </span>
+                                  <span class="at-peer-pills">
+                                    <For each={pills()}>
+                                      {(pill) => (
+                                        <span class="at-peer-pill" data-kind={pill.kind}>
+                                          {pill.label}
+                                        </span>
+                                      )}
+                                    </For>
+                                  </span>
+                                </button>
+                              )
+                            }}
                           </For>
                         </div>
                       </Show>
@@ -530,6 +613,144 @@ export function AgentTeamInspector(props: {
                           {(ev) => (
                             <CommCard
                               event={ev}
+                              expanded={() => expandedEvents().has(ev.id)}
+                              onToggle={toggleExpanded}
+                            />
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </section>
+                </>
+              )
+            }}
+          </Show>
+
+          <Show when={selectedPeer()}>
+            {(pair) => {
+              const aNode = () => props.graph().nodes.get(pair().aID)
+              const bNode = () => props.graph().nodes.get(pair().bID)
+              const bidirectional = () =>
+                Boolean(pair().spawnEdge?.bidirectional || pair().messageEdge?.bidirectional)
+              const pairTitle = () => {
+                const spawn = pair().spawnEdge
+                if (spawn) {
+                  return ctx.t("edge.title", { parent: titleOf(spawn.fromID), child: titleOf(spawn.toID) })
+                }
+                if (bidirectional()) {
+                  return ctx.t("peer.titleBidirectional", { a: titleOf(pair().aID), b: titleOf(pair().bID) })
+                }
+                const first = pair().events[0]
+                return first
+                  ? ctx.t("edge.title", { parent: titleOf(first.fromID), child: titleOf(first.toID) })
+                  : ctx.t("peer.titleBidirectional", { a: titleOf(pair().aID), b: titleOf(pair().bID) })
+              }
+              const messageDirections = () => peerMessageDirections(ctx.t, pair(), titleOf)
+              const firstTime = () => pair().events[0]?.time
+              const lastTime = () => pair().events[pair().events.length - 1]?.time
+
+              return (
+                <>
+                  <div class="at-hero-card">
+                    <div class="at-node-tags at-hero-pills">
+                      <Show when={pair().spawnCount > 0}>
+                        <span class="at-peer-pill" data-kind="spawn">
+                          {ctx.t("peer.spawnCount", { count: pair().spawnCount })}
+                        </span>
+                      </Show>
+                      <Show when={pair().messageCount > 0}>
+                        <span class="at-peer-pill" data-kind="message">
+                          {ctx.t("peer.messageCountPill", { count: pair().messageCount })}
+                        </span>
+                      </Show>
+                      <Show when={bidirectional()}>
+                        <span class="at-pill" data-kind="agent">
+                          {ctx.t("peer.bidirectional")}
+                        </span>
+                      </Show>
+                      <span class="at-pill" data-kind="root">
+                        {ctx.t("inspector.peerTitle")}
+                      </span>
+                    </div>
+                    <div class="at-hero-title">{pairTitle()}</div>
+                    <div class="at-hero-actions">
+                      <Show when={aNode()}>
+                        {(node) => (
+                          <button
+                            type="button"
+                            class="at-secondary-btn"
+                            onClick={() => props.onOpenSession(node().id)}
+                          >
+                            <ctx.ui.Icon name="arrow-up-right" size="small" />
+                            {ctx.t("inspector.openMain", { main: node().title })}
+                          </button>
+                        )}
+                      </Show>
+                      <Show when={bNode()}>
+                        {(node) => (
+                          <button
+                            type="button"
+                            class="at-primary-btn"
+                            onClick={() => props.onOpenSession(node().id)}
+                          >
+                            <ctx.ui.Icon name="arrow-up-right" size="small" />
+                            {ctx.t("inspector.openMain", { main: node().title })}
+                          </button>
+                        )}
+                      </Show>
+                    </div>
+                  </div>
+
+                  <dl class="at-kv-list">
+                    <Show when={pair().spawnEdge}>
+                      {(edge) => (
+                        <>
+                          <dt>{ctx.t("inspector.meta.spawn")}</dt>
+                          <dd class="at-kv-mono">
+                            {ctx.t("peer.direction", {
+                              from: titleOf(edge().fromID),
+                              to: titleOf(edge().toID),
+                            })}
+                            {` · ${formatClock(edge().events[0]?.time ?? 0, ctx.locale.locale())}`}
+                          </dd>
+                        </>
+                      )}
+                    </Show>
+                    <Show when={pair().messageCount > 0}>
+                      <dt>{ctx.t("inspector.meta.messageDirections")}</dt>
+                      <dd class="at-kv-lines">
+                        <For each={messageDirections()}>{(line) => <span>{line}</span>}</For>
+                      </dd>
+                    </Show>
+                    <dt>{ctx.t("inspector.meta.firstRecord")}</dt>
+                    <dd class="at-kv-mono">
+                      {firstTime() !== undefined ? formatClock(firstTime()!, ctx.locale.locale()) : "—"}
+                    </dd>
+                    <dt>{ctx.t("inspector.meta.lastRecord")}</dt>
+                    <dd class="at-kv-mono">
+                      {lastTime() !== undefined ? formatClock(lastTime()!, ctx.locale.locale()) : "—"}
+                    </dd>
+                  </dl>
+
+                  <section class="at-section">
+                    <h3 class="at-section-title">
+                      {ctx.plural("inspector.section.peerRecords", pair().events.length)}
+                    </h3>
+                    <Show
+                      when={pair().events.length > 0}
+                      fallback={<p class="at-muted">{ctx.t("inspector.noPeerRecords")}</p>}
+                    >
+                      <div class="at-comm-list">
+                        <For each={pair().events}>
+                          {(ev) => (
+                            <CommCard
+                              event={ev}
+                              direction={() =>
+                                ctx.t("peer.direction", {
+                                  from: titleOf(ev.fromID),
+                                  to: titleOf(ev.toID),
+                                })
+                              }
                               expanded={() => expandedEvents().has(ev.id)}
                               onToggle={toggleExpanded}
                             />
