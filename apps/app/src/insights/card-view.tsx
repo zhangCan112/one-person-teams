@@ -1,4 +1,4 @@
-import { createMemo, For, Show, type JSX } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, Show, type JSX } from "solid-js"
 import type { SessionInfo } from "@opencode/client/promise"
 import {
   BarChart,
@@ -12,6 +12,7 @@ import {
   type BarChartDatum,
   type BarChartSeries,
   type DonutSlice,
+  type RankingFlagTone,
   type TableColumn,
 } from "@/ui-kit"
 import type { InsightsController } from "./controller"
@@ -28,9 +29,21 @@ import type {
 import {
   defaultSessionDisplay,
   type BoardCard,
+  type CardOf,
   type SessionDisplay,
   type SessionGroupBy,
 } from "./cards"
+import {
+  IconActive,
+  IconArrowUpRight,
+  IconClose,
+  IconCost,
+  IconInterrupted,
+  IconSearch,
+  IconSessions,
+  IconTokens,
+  IconTools,
+} from "./icons"
 
 // 计费桶五色：只给无插件数据时的回落「词元构成」卡（donutSlices），深浅色自适应。
 // 缓存读取=蓝（token 主色，与每日柱的词元柱同源，大头永远是它）；
@@ -58,6 +71,8 @@ const METER_COLORS: Record<string, string> = {
   skill: "var(--v2-blue-400)",
 }
 
+const FALLBACK_COLOR = "var(--v2-border-border-strong)"
+
 // token-meter 插件上报的用途 key 是不可信的字符串：认识的九种给 insights.meter.* 的本地化文案，
 // 其余（插件新加的桶）显示原始 key，与会话迷你环的切片标签同规则。
 const METER_PURPOSES = ["tools", "system", "tool", "history", "output", "reasoning", "user", "injected", "skill"] as const
@@ -83,6 +98,17 @@ const BAR_SERIES: readonly BarChartSeries[] = [
   { key: "tokens" },
   { key: "cost", minMax: Number.EPSILON },
 ]
+
+/** 会话列表首屏条数：默认 topN 为全部，首屏先渲染一批，其余按需展开。 */
+const SESSION_PAGE_SIZE = 12
+const SESSION_PAGE_STEP = 24
+
+interface CompositionSegment {
+  key: string
+  label: string
+  value: number
+  color: string
+}
 
 /**
  * 卡片呈现模块：把 controller 的派生数据翻译成各卡片的 ui-kit 视图。
@@ -184,6 +210,7 @@ export function createCardRenderer(controller: InsightsController) {
           label,
           values: { value: props.numeric(item) },
           title: `${label} · ${props.display(item)}`,
+          display: props.display(item),
         }
       })
 
@@ -191,10 +218,39 @@ export function createCardRenderer(controller: InsightsController) {
       <BarChart
         data={data()}
         series={[{ key: "value", label: props.ariaLabel }]}
-        height={190}
+        height={196}
+        showAxis={false}
         ariaLabel={props.ariaLabel}
         emptyText={emptyText()}
       />
+    )
+  }
+
+  function CompositionBar(props: {
+    segments: readonly CompositionSegment[]
+    total: number
+    ariaLabel: string
+  }) {
+    const visible = () => props.segments.filter((segment) => segment.value > 0)
+    const safeTotal = () => Math.max(1, props.total)
+
+    return (
+      <Show when={visible().length > 0}>
+        <div class="ins-comp-bar" role="img" aria-label={props.ariaLabel}>
+          <For each={visible()}>
+            {(segment) => (
+              <span
+                class="ins-comp-seg"
+                style={{
+                  width: `${Math.max(1.5, (segment.value / safeTotal()) * 100)}%`,
+                  background: segment.color,
+                }}
+                title={`${segment.label} · ${compact(segment.value)}`}
+              />
+            )}
+          </For>
+        </div>
+      </Show>
     )
   }
 
@@ -216,7 +272,12 @@ export function createCardRenderer(controller: InsightsController) {
     const display = () => props.display
 
     return (
-      <button type="button" class="ins-session" onClick={() => controller.openSession(session().id)} title={session().title ?? session().id}>
+      <button
+        type="button"
+        class="ins-session"
+        onClick={() => controller.openSession(session().id)}
+        title={session().title ?? session().id}
+      >
         <Show when={display().ring ? view.meterBySession()?.get(session().id) : undefined}>
           {(purposes) => (
             <MiniDonut
@@ -233,10 +294,10 @@ export function createCardRenderer(controller: InsightsController) {
           <Show when={display().archived || display().project || display().time}>
             <span class="ins-s-meta">
               <Show when={display().archived && session().time.archived !== undefined}>
-                <span class="ins-chip">{language.t("insights.sessions.archived")}</span>
+                <span class="ins-chip ins-chip-archived">{language.t("insights.sessions.archived")}</span>
               </Show>
               <Show when={display().project}>
-                <span class="ins-chip">{view.projectOf(session().projectID)}</span>
+                <span class="ins-chip ins-chip-project">{view.projectOf(session().projectID)}</span>
               </Show>
               <Show when={display().time}>
                 <span class="ins-s-time">{stamp(session().time.updated)}</span>
@@ -246,10 +307,13 @@ export function createCardRenderer(controller: InsightsController) {
           <Show when={display().tokens || display().cost || display().outcome}>
             <span class="ins-s-stats">
               <Show when={display().tokens}>
-                <span title={language.t("insights.kpi.tokens")}>{compact(view.totalTokensOf(session().tokens))}</span>
+                <span class="ins-s-stat" title={language.t("insights.kpi.tokens")}>
+                  {compact(view.totalTokensOf(session().tokens))}
+                </span>
               </Show>
               <Show when={display().cost}>
                 <span
+                  class="ins-s-stat"
                   title={
                     resolvedCost().kind === "reference"
                       ? language.t("insights.cost.reference.tip")
@@ -267,7 +331,166 @@ export function createCardRenderer(controller: InsightsController) {
             </span>
           </Show>
         </span>
+        <span class="ins-s-open" aria-hidden="true">
+          <IconArrowUpRight size={14} />
+        </span>
       </button>
+    )
+  }
+
+  function SessionSection(props: { card: CardOf<"session-list"> }) {
+    const [limit, setLimit] = createSignal(SESSION_PAGE_SIZE)
+    const display = () => props.card.params.display ?? defaultSessionDisplay()
+    const groupBy = () => props.card.params.groupBy ?? "none"
+
+    createEffect(
+      on(
+        () => [
+          controller.state.ui.search,
+          controller.state.ui.sort,
+          controller.state.ui.skill,
+          props.card.params.groupBy,
+          props.card.params.topN,
+        ],
+        () => setLimit(SESSION_PAGE_SIZE),
+        { defer: true },
+      ),
+    )
+
+    const total = () => view.cards().length
+    const shown = () => view.cards().slice(0, limit())
+    const hasMore = () => limit() < total()
+    const listClass = () => `ins-cards ${props.card.style === "list" ? "ins-cards-list" : ""}`.trim()
+
+    const displayGroups = createMemo(() => {
+      let remaining = limit()
+      const groups: Array<{ key: string; sessions: SessionInfo[] }> = []
+
+      for (const group of view.sessionGroups()) {
+        if (remaining <= 0) break
+        const visible = group.sessions.slice(0, remaining)
+
+        if (visible.length > 0) {
+          groups.push({ key: group.key, sessions: visible })
+          remaining -= visible.length
+        }
+      }
+
+      return groups
+    })
+
+    return (
+      <section class="ins-card ins-sessions">
+        <div class="ins-toolbar">
+          <div class="ins-sessions-heading">
+            <h2 class="ins-card-title">{language.t("insights.section.sessions")}</h2>
+            <span class="ins-count">{String(total())}</span>
+            <Show when={view.hasTokenMeter() === false}>
+              <span class="ins-chip ins-chip-info" title={language.t("insights.sessions.no-meter.tip")}>
+                {language.t("insights.sessions.no-meter")}
+              </span>
+            </Show>
+          </div>
+          <div class="ins-spacer" />
+          <label class="ins-search-field">
+            <span class="ins-search-icon" aria-hidden="true">
+              <IconSearch size={15} />
+            </span>
+            <input
+              type="search"
+              class="ins-search"
+              placeholder={language.t("insights.sessions.search")}
+              aria-label={language.t("insights.sessions.search")}
+              value={controller.state.ui.search}
+              onInput={(e) => controller.state.set("search", e.currentTarget.value)}
+              spellcheck={false}
+              autocomplete="off"
+            />
+            <Show when={controller.state.ui.search}>
+              <button
+                type="button"
+                class="ins-search-clear"
+                aria-label={language.t("common.clear")}
+                title={language.t("common.clear")}
+                onClick={() => controller.state.set("search", "")}
+              >
+                <IconClose size={12} />
+              </button>
+            </Show>
+          </label>
+          <Show when={view.activeSkill()}>
+            {(s) => (
+              <span class="ins-chip ins-chip-filter">
+                <span class="ins-chip-text">{s().name || s().skillID}</span>
+                <button
+                  type="button"
+                  class="ins-chip-clear"
+                  onClick={() => controller.setSkillFilter(undefined)}
+                  aria-label={language.t("insights.skills.filter.clear")}
+                >
+                  <IconClose size={11} />
+                </button>
+              </span>
+            )}
+          </Show>
+          <div class="ins-ranges" role="group" aria-label={language.t("insights.config.sort")}>
+            <For each={["recent", "tokens", "cost"] as const}>
+              {(mode) => (
+                <button
+                  type="button"
+                  class={`ins-range ${controller.state.ui.sort === mode ? "ins-range-active" : ""}`}
+                  aria-pressed={controller.state.ui.sort === mode}
+                  onClick={() => controller.state.set("sort", mode)}
+                >
+                  {language.t(`insights.sort.${mode}`)}
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+        <Show when={total() > 0} fallback={<EmptyState text={language.t("insights.sessions.empty")} />}>
+          <Show
+            when={groupBy() !== "none"}
+            fallback={
+              <div class={listClass()}>
+                <For each={shown()}>{(s) => <SessionCard session={s} display={display()} />}</For>
+              </div>
+            }
+          >
+            <div class="ins-session-groups">
+              <For each={displayGroups()}>
+                {(group) => (
+                  <section class="ins-session-group">
+                    <h3 class="ins-session-group-title">
+                      <span>{sessionGroupLabel(group.key, groupBy())}</span>
+                      <span class="ins-count">{group.sessions.length}</span>
+                    </h3>
+                    <div class={listClass()}>
+                      <For each={group.sessions}>
+                        {(s) => <SessionCard session={s} display={display()} />}
+                      </For>
+                    </div>
+                  </section>
+                )}
+              </For>
+            </div>
+          </Show>
+        </Show>
+        <Show when={hasMore()}>
+          <div class="ins-sessions-more">
+            <span class="ins-sessions-progress">
+              {`${Math.min(limit(), total())} / ${total()}`}
+            </span>
+            <button
+              type="button"
+              class="ins-load-more"
+              onClick={() => setLimit((value) => value + SESSION_PAGE_STEP)}
+            >
+              {language.t("common.loadMore")}
+            </button>
+          </div>
+        </Show>
+      </section>
     )
   }
 
@@ -282,6 +505,7 @@ export function createCardRenderer(controller: InsightsController) {
             label={language.t("insights.kpi.sessions")}
             value={view.top().length.toLocaleString(language.intl())}
             sub={sessionsSub(controller)}
+            icon={<IconSessions size={15} />}
           />
         )
       case "kpi-tokens":
@@ -294,6 +518,7 @@ export function createCardRenderer(controller: InsightsController) {
               prompts: language.plural("insights.kpi.prompts", promptsCount(), { value: compact(promptsCount()) }),
               steps: language.plural("insights.kpi.steps", stepsCount(), { value: compact(stepsCount()) }),
             })}
+            icon={<IconTokens size={15} />}
           />
         )
       case "kpi-cost":
@@ -303,30 +528,35 @@ export function createCardRenderer(controller: InsightsController) {
             label={language.t("insights.kpi.cost")}
             value={money(view.costSummary().total)}
             sub={costSub(controller)}
+            icon={<IconCost size={15} />}
           />
         )
-      case "kpi-interrupted":
+      case "kpi-interrupted": {
+        const interrupted = view.interrupted()
         return (
           <Stat
             layout={statLayout}
             label={language.t("insights.kpi.interrupted")}
-            value={String(view.interrupted())}
+            value={String(interrupted)}
             sub={view.failedSessions() > 0 ? language.plural("insights.kpi.failed", view.failedSessions()) : undefined}
+            icon={<IconInterrupted size={15} />}
+            tone={interrupted > 0 || view.failedSessions() > 0 ? "danger" : "neutral"}
           />
         )
-      case "kpi-tools":
+      }
+      case "kpi-tools": {
+        const failed = view.totals()?.failed ?? 0
         return (
           <Stat
             layout={statLayout}
             label={language.t("insights.kpi.tools")}
             value={compact(view.totals()?.calls ?? 0)}
-            sub={
-              (view.totals()?.failed ?? 0) > 0
-                ? language.plural("insights.kpi.tools.failed", view.totals()?.failed ?? 0)
-                : undefined
-            }
+            sub={failed > 0 ? language.plural("insights.kpi.tools.failed", failed) : undefined}
+            icon={<IconTools size={15} />}
+            tone={failed > 0 ? "warning" : "neutral"}
           />
         )
+      }
       case "kpi-active":
         return (
           <Stat
@@ -334,6 +564,7 @@ export function createCardRenderer(controller: InsightsController) {
             label={language.t("insights.kpi.active")}
             value={String(view.active().activeDays)}
             sub={view.active().streak > 0 ? language.plural("insights.kpi.active.streak", view.active().streak) : undefined}
+            icon={<IconActive size={15} />}
           />
         )
       case "daily-usage": {
@@ -361,6 +592,7 @@ export function createCardRenderer(controller: InsightsController) {
               ratio={(day) => numeric(day) / max}
               value={(day) => (metric === "cost" ? money(day.cost) : compact(day.tokens))}
               empty={emptyText()}
+              tones
             />,
           )
         }
@@ -394,10 +626,25 @@ export function createCardRenderer(controller: InsightsController) {
           return wrap(<DataTable rows={days} columns={columns} empty={emptyText()} />)
         }
 
-        const series =
-          metric === "tokens" ? [BAR_SERIES[0]!] : metric === "cost" ? [BAR_SERIES[1]!] : BAR_SERIES
+        const series: BarChartSeries[] =
+          metric === "tokens"
+            ? [{ ...BAR_SERIES[0]!, label: language.t("insights.config.metric.tokens") }]
+            : metric === "cost"
+              ? [{ ...BAR_SERIES[1]!, label: language.t("insights.config.metric.cost") }]
+              : [
+                  { ...BAR_SERIES[0]!, label: language.t("insights.config.metric.tokens") },
+                  { ...BAR_SERIES[1]!, label: language.t("insights.config.metric.cost") },
+                ]
 
-        return wrap(<BarChart data={dayData()} series={series} ariaLabel={title} emptyText={emptyText()} />)
+        return wrap(
+          <BarChart
+            data={dayData()}
+            series={series}
+            ariaLabel={title}
+            emptyText={emptyText()}
+            formatValue={(value, key) => (key === "cost" ? (value <= 0 ? "$0" : money(value)) : compact(value))}
+          />,
+        )
       }
       case "activity-heatmap": {
         const activity = view.heat()
@@ -421,23 +668,42 @@ export function createCardRenderer(controller: InsightsController) {
                 label: dayShort(entry.date),
                 values: { steps: entry.steps },
                 title: `${entry.date} · ${entry.steps}`,
+                display: compact(entry.steps),
               }))}
               series={[{ key: "steps", label: title }]}
               ariaLabel={title}
               emptyText={emptyText()}
+              formatValue={(value) => compact(value)}
             />,
           )
         }
 
+        const totalSteps = activity.reduce((acc, entry) => acc + entry.steps, 0)
+        const active = view.active()
+
         return wrap(
-          <Heatmap
-            activity={activity}
-            weeks={card.params.weeks ?? 16}
-            locale={language.intl()}
-            less={language.t("insights.heat.less")}
-            more={language.t("insights.heat.more")}
-            ariaLabel={title}
-          />,
+          <div class="ins-heat-wrap">
+            <div class="ins-heat-summary">
+              <Show when={totalSteps > 0}>
+                <span class="ins-heat-pill">
+                  {language.plural("insights.kpi.steps", totalSteps, { value: compact(totalSteps) })}
+                </span>
+              </Show>
+              <Show when={active.streak > 0}>
+                <span class="ins-heat-pill ins-heat-pill-accent">
+                  {language.plural("insights.kpi.active.streak", active.streak)}
+                </span>
+              </Show>
+            </div>
+            <Heatmap
+              activity={activity}
+              weeks={card.params.weeks ?? 16}
+              locale={language.intl()}
+              less={language.t("insights.heat.less")}
+              more={language.t("insights.heat.more")}
+              ariaLabel={title}
+            />
+          </div>,
         )
       }
       case "token-composition": {
@@ -460,6 +726,22 @@ export function createCardRenderer(controller: InsightsController) {
           </Section>
         )
 
+        const meterSegments: CompositionSegment[] =
+          composition.mode === "meter"
+            ? composition.allPurposes.map((purpose) => ({
+                key: purpose.key,
+                label: meterLabel(purpose.key, language.t),
+                value: purpose.tokens,
+                color: METER_COLORS[purpose.key] ?? FALLBACK_COLOR,
+              }))
+            : billingSlices.map((slice, index) => ({
+                key: `${slice.label}-${index}`,
+                label: slice.label,
+                value: slice.value,
+                color: slice.color ?? FALLBACK_COLOR,
+              }))
+        const compositionTotal = composition.mode === "meter" ? composition.purposesTotal : composition.total
+
         if (showRows) {
           const items =
             composition.mode === "meter"
@@ -467,7 +749,7 @@ export function createCardRenderer(controller: InsightsController) {
                   key: purpose.key,
                   label: meterLabel(purpose.key, language.t),
                   value: purpose.tokens,
-                  color: METER_COLORS[purpose.key] ?? "var(--v2-border-border-strong)",
+                  color: METER_COLORS[purpose.key] ?? FALLBACK_COLOR,
                   ratio: purpose.tokens / composition.maxPurposeTokens,
                   flag:
                     composition.purposesTotal > 0 && purpose.tokens > 0
@@ -481,7 +763,7 @@ export function createCardRenderer(controller: InsightsController) {
                     key: slice.label,
                     label: slice.label,
                     value: slice.value,
-                    color: slice.color ?? "var(--v2-border-border-strong)",
+                    color: slice.color ?? FALLBACK_COLOR,
                     ratio: slice.value / Math.max(1, ...billingSlices.map((item) => item.value)),
                     flag:
                       composition.total > 0 && slice.value > 0
@@ -492,15 +774,18 @@ export function createCardRenderer(controller: InsightsController) {
           if (!items.some((item) => item.value > 0)) return wrap(<EmptyState text={emptyText()} />)
 
           return wrap(
-            <RankingList
-              items={items}
-              label={(item) => item.label}
-              ratio={(item) => item.ratio}
-              value={(item) => compact(item.value)}
-              flag={(item) => item.flag}
-              tone={(item) => item.color}
-              empty={emptyText()}
-            />,
+            <div class="ins-comp">
+              <CompositionBar segments={meterSegments} total={compositionTotal} ariaLabel={title} />
+              <RankingList
+                items={items}
+                label={(item) => item.label}
+                ratio={(item) => item.ratio}
+                value={(item) => compact(item.value)}
+                flag={(item) => item.flag}
+                tone={(item) => item.color}
+                empty={emptyText()}
+              />
+            </div>,
           )
         }
 
@@ -509,7 +794,7 @@ export function createCardRenderer(controller: InsightsController) {
             ? composition.allPurposes.map((purpose) => ({
                 label: meterLabel(purpose.key, language.t),
                 value: purpose.tokens,
-                color: METER_COLORS[purpose.key] ?? "var(--v2-border-border-strong)",
+                color: METER_COLORS[purpose.key] ?? FALLBACK_COLOR,
               }))
             : billingSlices
 
@@ -538,9 +823,14 @@ export function createCardRenderer(controller: InsightsController) {
           metric === "calls" ? tool.calls : metric === "failed" ? tool.failed : tool.calls > 0 ? tool.failed / tool.calls : 0
         const display = (tool: ToolRow) =>
           metric === "failureRate" ? `${Math.round(numeric(tool) * 100)}%` : compact(numeric(tool))
+        const rowValue = (tool: ToolRow) =>
+          metric === "calls" ? `×${compact(tool.calls)}` : display(tool)
+        const rowRatio = (tool: ToolRow) => numeric(tool) / maxOf(rows, numeric)
+        const flagTone = (tool: ToolRow): RankingFlagTone | undefined =>
+          tool.failed > 0 ? "warning" : undefined
 
         return (
-          <Section title={title}>
+          <Section title={title} fill={card.style === "bars"}>
             {card.style === "table" ? (
               <RankingTable
                 rows={rows}
@@ -560,9 +850,10 @@ export function createCardRenderer(controller: InsightsController) {
               <RankingList
                 items={rows}
                 label={(tool) => tool.name}
-                ratio={(tool) => tool.calls / maxOf(rows, (x) => x.calls)}
-                value={(tool) => `×${compact(tool.calls)}`}
+                ratio={rowRatio}
+                value={rowValue}
                 flag={flag}
+                flagTone={flagTone}
                 empty={emptyText()}
                 tones
               />
@@ -578,10 +869,11 @@ export function createCardRenderer(controller: InsightsController) {
           metric === "sessions" ? project.sessions : metric === "cost" ? project.cost : project.tokens
         const display = (project: ProjectRow) =>
           metric === "sessions" ? String(project.sessions) : metric === "cost" ? money(project.cost) : compact(project.tokens)
+        const rowRatio = (project: ProjectRow) => numeric(project) / maxOf(rows, numeric)
         const flag = (project: ProjectRow) => language.plural("insights.project.sessions", project.sessions)
 
         return (
-          <Section title={title}>
+          <Section title={title} fill={card.style === "bars"}>
             {card.style === "table" ? (
               <RankingTable
                 rows={rows}
@@ -607,8 +899,8 @@ export function createCardRenderer(controller: InsightsController) {
               <RankingList
                 items={rows}
                 label={(project) => project.name}
-                ratio={(project) => project.tokens / maxOf(rows, (x) => x.tokens)}
-                value={(project) => compact(project.tokens)}
+                ratio={rowRatio}
+                value={display}
                 flag={flag}
                 empty={emptyText()}
                 tones
@@ -634,7 +926,7 @@ export function createCardRenderer(controller: InsightsController) {
           metric === "cost" ? (model.cost > 0 ? money(model.cost) : "—") : compact(model.steps)
 
         return (
-          <Section title={title}>
+          <Section title={title} fill={card.style === "bars"}>
             {card.style === "table" ? (
               <RankingTable
                 rows={rows}
@@ -654,8 +946,8 @@ export function createCardRenderer(controller: InsightsController) {
               <RankingList
                 items={rows}
                 label={(model) => model.label}
-                ratio={(model) => model.steps / maxOf(rows, (x) => x.steps)}
-                value={(model) => compact(model.steps)}
+                ratio={(model) => numeric(model) / maxOf(rows, numeric)}
+                value={value}
                 flag={flag}
                 empty={emptyText()}
                 tones
@@ -673,11 +965,15 @@ export function createCardRenderer(controller: InsightsController) {
           metric === "errors" ? skill.errors : metric === "failureRate" ? (skill.total > 0 ? skill.errors / skill.total : 0) : skill.total
         const display = (skill: SkillTrailRow) =>
           metric === "failureRate" ? `${Math.round(numeric(skill) * 100)}%` : compact(numeric(skill))
+        const rowValue = (skill: SkillTrailRow) =>
+          metric === "loads" ? `×${compact(skill.total)}` : display(skill)
         const flag = (skill: SkillTrailRow) =>
           skill.errors > 0 ? language.plural("insights.tools.failed", skill.errors) : undefined
+        const flagTone = (skill: SkillTrailRow): RankingFlagTone | undefined =>
+          skill.errors > 0 ? "warning" : undefined
 
         return (
-          <Section title={title} note={skillsNote(controller)}>
+          <Section title={title} note={skillsNote(controller)} fill={card.style === "bars"}>
             <Show when={view.trail()} fallback={<SkillTotals language={language} view={view} />}>
               <Show when={rows.length > 0} fallback={<EmptyState text={language.t("insights.skills.empty")} />}>
                 {card.style === "table" ? (
@@ -703,9 +999,10 @@ export function createCardRenderer(controller: InsightsController) {
                   <RankingList
                     items={rows}
                     label={(skill) => skill.name || skill.skillID}
-                    ratio={(skill) => skill.total / maxOf(rows, (x) => x.total)}
-                    value={(skill) => `×${compact(skill.total)}`}
+                    ratio={(skill) => numeric(skill) / maxOf(rows, numeric)}
+                    value={rowValue}
                     flag={flag}
+                    flagTone={flagTone}
                     empty={emptyText()}
                     onSelect={(skill) =>
                       controller.setSkillFilter(view.activeSkill()?.skillID === skill.skillID ? undefined : skill.skillID)
@@ -742,6 +1039,8 @@ export function createCardRenderer(controller: InsightsController) {
         const note = language.t("insights.section.slow.note")
         const flag = (tool: ToolRow) =>
           tool.failed > 0 ? language.plural("insights.tools.failed", tool.failed) : undefined
+        const flagTone = (tool: ToolRow): RankingFlagTone | undefined =>
+          tool.failed > 0 ? "warning" : undefined
 
         return (
           <Section title={title} note={note}>
@@ -759,6 +1058,7 @@ export function createCardRenderer(controller: InsightsController) {
                 ratio={(tool) => (tool.durationP50 ?? 0) / maxOf(rows, (x) => x.durationP50 ?? 0)}
                 value={(tool) => duration(tool.durationP50 ?? 0)}
                 flag={flag}
+                flagTone={flagTone}
                 empty={emptyText()}
                 tones
                 toneOffset={4}
@@ -780,7 +1080,8 @@ export function createCardRenderer(controller: InsightsController) {
                 <div class="ins-unused">
                   <For each={rows}>
                     {(skill) => (
-                      <span class="ins-chip" title={skill.id}>
+                      <span class="ins-chip ins-chip-skill" title={skill.id}>
+                        <span class="ins-chip-dot" aria-hidden="true" />
                         {skill.name || skill.id}
                       </span>
                     )}
@@ -814,92 +1115,8 @@ export function createCardRenderer(controller: InsightsController) {
           </Section>
         )
       }
-      case "session-list": {
-        const display = card.params.display ?? defaultSessionDisplay()
-        const groupBy = card.params.groupBy ?? "none"
-        const listClass = `ins-cards ${card.style === "list" ? "ins-cards-list" : ""}`.trim()
-
-        return (
-          <section class="ins-card ins-sessions">
-            <div class="ins-toolbar">
-              <h2 class="ins-card-title">{language.t("insights.section.sessions")}</h2>
-              <span class="ins-count">{String(view.cards().length)}</span>
-              <Show when={view.hasTokenMeter() === false}>
-                <span class="ins-chip" title={language.t("insights.sessions.no-meter.tip")}>
-                  {language.t("insights.sessions.no-meter")}
-                </span>
-              </Show>
-              <div class="ins-spacer" />
-              <input
-                type="search"
-                class="ins-search"
-                placeholder={language.t("insights.sessions.search")}
-                aria-label={language.t("insights.sessions.search")}
-                value={controller.state.ui.search}
-                onInput={(e) => controller.state.set("search", e.currentTarget.value)}
-                spellcheck={false}
-                autocomplete="off"
-              />
-              <Show when={view.activeSkill()}>
-                {(s) => (
-                  <span class="ins-chip">
-                    {s().name || s().skillID}
-                    <button
-                      type="button"
-                      class="ins-chip-clear"
-                      onClick={() => controller.setSkillFilter(undefined)}
-                      aria-label={language.t("insights.skills.filter.clear")}
-                    >
-                      ✕
-                    </button>
-                  </span>
-                )}
-              </Show>
-              <div class="ins-ranges" role="group">
-                <For each={["recent", "tokens", "cost"] as const}>
-                  {(mode) => (
-                    <button
-                      type="button"
-                      class={`ins-range ${controller.state.ui.sort === mode ? "ins-range-active" : ""}`}
-                      onClick={() => controller.state.set("sort", mode)}
-                    >
-                      {language.t(`insights.sort.${mode}`)}
-                    </button>
-                  )}
-                </For>
-              </div>
-            </div>
-            <Show when={view.cards().length > 0} fallback={<EmptyState text={language.t("insights.sessions.empty")} />}>
-              <Show
-                when={groupBy !== "none"}
-                fallback={
-                  <div class={listClass}>
-                    <For each={view.cards()}>{(s) => <SessionCard session={s} display={display} />}</For>
-                  </div>
-                }
-              >
-                <div class="ins-session-groups">
-                  <For each={view.sessionGroups()}>
-                    {(group) => (
-                      <section class="ins-session-group">
-                        <h3 class="ins-session-group-title">
-                          <span>{sessionGroupLabel(group.key, groupBy)}</span>
-                          <span class="ins-count">{group.sessions.length}</span>
-                        </h3>
-                        <div class={listClass}>
-                          <For each={group.sessions}>
-                            {(s) => <SessionCard session={s} display={display} />}
-                          </For>
-                        </div>
-                      </section>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </Show>
-          </section>
-        )
-      }
+      case "session-list":
+        return <SessionSection card={card} />
     }
   }
 
@@ -912,7 +1129,7 @@ function sessionSlices(purposes: TokenMeterPurpose[] | undefined): DonutSlice[] 
   return (purposes ?? [])
     .filter((p) => p.tokens > 0)
     .sort((a, b) => b.tokens - a.tokens)
-    .map((p) => ({ label: p.key, value: p.tokens, color: METER_COLORS[p.key] ?? "var(--v2-border-border-strong)" }))
+    .map((p) => ({ label: p.key, value: p.tokens, color: METER_COLORS[p.key] ?? FALLBACK_COLOR }))
 }
 
 /** 迷你环的悬停提示：用途构成摘要（top 3 桶各带百分比），标签复用 insights.meter.*。 */
@@ -1009,7 +1226,9 @@ function Section(props: { title: string; note?: string; fill?: boolean; children
       <div class="ins-card-head">
         <h2 class="ins-card-title">{props.title}</h2>
         <Show when={props.note}>
-          <span class="ins-card-note">{props.note}</span>
+          <span class="ins-card-note" title={props.note}>
+            {props.note}
+          </span>
         </Show>
       </div>
       {props.children}

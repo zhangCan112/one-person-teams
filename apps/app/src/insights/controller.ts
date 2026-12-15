@@ -4,7 +4,7 @@
  */
 import { displayName } from "@opt-harness/ui/project-avatar"
 import { useQueries } from "@tanstack/solid-query"
-import { createEffect, createMemo, startTransition } from "solid-js"
+import { createDeferred, createEffect, createMemo, createSignal, startTransition } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { Schema } from "effect"
 import type { SessionInfo, SessionStatsInfo } from "@opencode/client/promise"
@@ -141,8 +141,23 @@ export function createInsightsController() {
   })
 
   const officialPrices = createMemo(() => officialPriceMap(selected()?.ctx.data.location.model.list()))
-  const priceOf: PriceLookup = (model) =>
-    resolveActiveReferencePrice(settings.modelPricing.raw(), officialPrices(), model)
+  // 价格解析按模型缓存：同一批会话/排行会反复查同一模型，缓存随价格设置或目录刷新整体换新。
+  const priceOf = createMemo<PriceLookup>(() => {
+    const raw = settings.modelPricing.raw()
+    const official = officialPrices()
+    const cache = new Map<string, ReturnType<typeof resolveActiveReferencePrice>>()
+
+    return (model) => {
+      const key = `${model.providerID}\u0000${model.modelID}`
+
+      if (cache.has(key)) return cache.get(key)
+
+      const resolved = resolveActiveReferencePrice(raw, official, model)
+      cache.set(key, resolved)
+
+      return resolved
+    }
+  })
 
   const from = () => rangeFrom(range())
 
@@ -168,10 +183,33 @@ export function createInsightsController() {
   }))
 
   const coreQuery = () => queries[connections().findIndex((item) => item.key === serverKey())]
+  // 换范围时新查询键会重新 pending；`useQueries` 的 placeholderData 在动态数组里不可靠，
+  // 这里按服务器保留最近一份真实快照：换范围/重读期间继续显示上一份，只有首取（该服务器
+  // 还没有快照）才进骨架。占位数据不会被写回缓存，避免跨范围/跨服务器污染。
+  type CoreSnapshot = Awaited<ReturnType<typeof fetchCore>>
+  const [coreCache, setCoreCache] = createSignal<Record<string, CoreSnapshot>>({})
+  const realCore = () => {
+    const query = coreQuery()
 
-  const core = () => (coreQuery()?.isSuccess ? coreQuery()?.data : undefined)
-  const loading = () => !coreQuery() || coreQuery()?.isPending
+    return query?.isSuccess && !query.isPlaceholderData ? query.data : undefined
+  }
+
+  createEffect(() => {
+    const key = serverKey()
+    const data = realCore()
+
+    if (!key || !data) return
+    setCoreCache((previous) => (previous[key] === data ? previous : { ...previous, [key]: data }))
+  })
+
+  const core = () => realCore() ?? coreCache()[serverKey() ?? ""]
+  const loading = () => core() === undefined && (!coreQuery() || coreQuery()?.isPending)
   const failed = () => coreQuery()?.isError
+  const refreshing = () => {
+    const query = coreQuery()
+
+    return !!query && query.isFetching && !query.isError && core() !== undefined
+  }
 
   const retry = () => void coreQuery()?.refetch()
 
@@ -245,19 +283,34 @@ export function createInsightsController() {
   const projectOf = (id: string) => projectNames().get(id) ?? id.slice(0, 12)
 
   const projectList = createMemo(() => [...projectNames()].map(([id, name]) => ({ id, name })))
-  const allProjects = createMemo(() => projectRows(sessions(), from(), projectList(), priceOf))
+  const allProjects = createMemo(() => projectRows(sessions(), from(), projectList(), priceOf()))
   const projects = createMemo(() => selectProjectRanking(allProjects(), cardParams(boardConfig(), "project-ranking")))
 
-  const days = createMemo(() => selectDailyUsage(sessions(), from(), range(), priceOf, cardParams(boardConfig(), "daily-usage")))
+  const days = createMemo(() => selectDailyUsage(sessions(), from(), range(), priceOf(), cardParams(boardConfig(), "daily-usage")))
 
   const allTools = createMemo(() => toolRows(stats()))
   const tools = createMemo(() => selectToolRanking(allTools(), cardParams(boardConfig(), "tool-ranking")))
   const totals = createMemo(() => selectToolKpis(stats()))
   const skill = createMemo(() => selectSkillKpis(stats()))
-  const allModels = createMemo(() => modelRows(stats(), priceOf))
+  const allModels = createMemo(() => modelRows(stats(), priceOf()))
   const models = createMemo(() => selectModelRanking(allModels(), cardParams(boardConfig(), "model-ranking")))
-  const costSummary = createMemo(() => selectCostKpis(stats(), priceOf))
-  const sessionCostOf = (s: SessionInfo) => sessionResolvedCost(s, priceOf)
+  const costSummary = createMemo(() => selectCostKpis(stats(), priceOf()))
+  // 单会话费用按需解析并按 sessionID 缓存，避免搜索/排序/重绘时逐卡重复归一化价格。
+  const sessionCostOf = createMemo(() => {
+    const resolve = priceOf()
+    const cache = new Map<string, ReturnType<typeof sessionResolvedCost>>()
+
+    return (s: SessionInfo) => {
+      const hit = cache.get(s.id)
+
+      if (hit) return hit
+
+      const resolved = sessionResolvedCost(s, resolve)
+      cache.set(s.id, resolved)
+
+      return resolved
+    }
+  })
   const tokenKpis = createMemo(() => selectTokenKpis(stats()))
   const active = createMemo(() => selectActiveKpis(stats()))
   const slices = createMemo(() => tokenKpis().slices)
@@ -307,13 +360,16 @@ export function createInsightsController() {
 
   const setSkillFilter = (id: string | undefined) => setUi("skill", id)
 
+  // 搜索输入保持即时，过滤/排序走延迟值：连续键入不阻塞按键帧，列表在下一拍安静收敛。
+  const deferredSearch = createDeferred(() => ui.search)
+
   const cards = createMemo(() =>
     selectSessionCards(sessions(), from(), sessionListParams(), {
-      search: ui.search,
+      search: deferredSearch(),
       sort: ui.sort,
       // 技能行点选筛选：会话卡片只留该技能出现过的那些（插件为每个技能留的最近若干会话）。
       skillSessionIDs: ui.skill ? (activeSkill()?.sessionIDs ?? []) : undefined,
-      priceOf,
+      priceOf: priceOf(),
     }),
   )
   const sessionGroups = createMemo(() => selectSessionGroups(cards(), sessionListParams().groupBy))
@@ -344,7 +400,7 @@ export function createInsightsController() {
     },
     servers: { options: serverOptions, key: serverKey, set: setServer },
     state: { ui, set: setUi },
-    stats: { data: stats, loading, failed, retry },
+    stats: { data: stats, loading, failed, refreshing, retry },
     view: {
       from,
       top,
@@ -368,7 +424,7 @@ export function createInsightsController() {
       unusedSkills,
       models,
       costSummary,
-      sessionCostOf,
+      sessionCostOf: (session: SessionInfo) => sessionCostOf()(session),
       projects,
       slices,
       tokensTotal,

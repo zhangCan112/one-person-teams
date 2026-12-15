@@ -101,6 +101,20 @@ export function cacheHit(t: SessionInfo["tokens"]): number | null {
   return read / whole
 }
 
+/**
+ * 合并活动与归档会话并去重：旧版接口在省略 archived 时会把归档项也塞进活动列表，
+ * 两路合并后同一会话会出现两次（重复计 KPI、重复渲染卡片）。按 id 保留先到的
+ * 活动项，归档列表只补缺。
+ */
+export function mergeSessions(active: readonly SessionInfo[], archived: readonly SessionInfo[]): SessionInfo[] {
+  const byId = new Map<string, SessionInfo>()
+
+  for (const session of active) if (!byId.has(session.id)) byId.set(session.id, session)
+  for (const session of archived) if (!byId.has(session.id)) byId.set(session.id, session)
+
+  return [...byId.values()]
+}
+
 /** 统计聚合是唯一权威调用：失败就让整页显错重试。会话列表拉全量（含归档），个别失败软降级为空。 */
 export async function fetchCore(
   client: OpenCodeClient,
@@ -108,13 +122,19 @@ export async function fetchCore(
   signal: AbortSignal,
 ): Promise<{ stats: SessionStatsInfo; sessions: SessionInfo[]; archivedIds: Set<string> }> {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const stats = await client.experimental.session.stats({ from, tools: "detail", timezone }, { signal })
-  const [active, archived] = await Promise.all([
-    listSessions(client, { from, signal }),
+  // 统计聚合、活动会话、归档会话三路互不依赖，同时发出：整页首取从「统计 + 列表」两段串行缩成一段。
+  const [stats, active, archived] = await Promise.all([
+    client.experimental.session.stats({ from, tools: "detail", timezone }, { signal }),
+    // 明确只要活动会话：省略 archived 时部分服务端会把归档项一起返回，既重复又白拉一倍分页。
+    listSessions(client, { from, archived: false, signal }),
     listSessions(client, { from, archived: true, maxPages: 10, signal }).catch(() => [] as SessionInfo[]),
   ])
 
-  return { stats, sessions: [...active, ...archived], archivedIds: new Set(archived.map((s) => s.id)) }
+  return {
+    stats,
+    sessions: mergeSessions(active, archived),
+    archivedIds: new Set(archived.map((s) => s.id)),
+  }
 }
 
 /** 按最后活动时间倒序分页拉会话列表，越过 `from` 就停；归档列表单独一页页拉。 */

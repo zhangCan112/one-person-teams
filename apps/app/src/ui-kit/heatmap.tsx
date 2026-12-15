@@ -10,6 +10,7 @@ export interface HeatCell {
   key: string
   steps: number
   future: boolean
+  today: boolean
 }
 
 export interface HeatmapProps {
@@ -67,6 +68,7 @@ export function Heatmap(props: HeatmapProps) {
 
     today.setHours(0, 0, 0, 0)
 
+    const todayKey = iso(today.getTime())
     const dow = (today.getDay() + 6) % 7
     const start = new Date(today)
 
@@ -82,7 +84,7 @@ export function Heatmap(props: HeatmapProps) {
         const key = iso(ms)
         const future = ms > today.getTime()
 
-        column.push({ key, steps: future ? 0 : (steps.get(key) ?? 0), future })
+        column.push({ key, steps: future ? 0 : (steps.get(key) ?? 0), future, today: key === todayKey })
       }
 
       grid.push(column)
@@ -136,10 +138,13 @@ export function Heatmap(props: HeatmapProps) {
               <div class="uikit-heat-week">
                 <For each={week}>
                   {(cell) => (
-                    <Show when={!cell.future} fallback={<span class="uikit-heat-cell uikit-heat-future" />}>
+                    <Show
+                      when={!cell.future}
+                      fallback={<span class="uikit-heat-cell uikit-heat-future" aria-hidden="true" />}
+                    >
                       <span
-                        class={`uikit-heat-cell ${cell.steps > 0 ? level(cell.steps) : ""}`}
-                        title={`${cell.key} · ${cell.steps}`}
+                        class={`uikit-heat-cell ${cell.steps > 0 ? level(cell.steps) : ""} ${cell.today ? "uikit-heat-today" : ""}`}
+                        data-tip={`${cell.key} · ${cell.steps}`}
                       />
                     </Show>
                   )}

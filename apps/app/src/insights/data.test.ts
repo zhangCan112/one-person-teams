@@ -5,6 +5,8 @@ import {
   cacheHit,
   childCount,
   dailyBuckets,
+  fetchCore,
+  mergeSessions,
   modelRows,
   projectRows,
   rangeDays,
@@ -69,6 +71,64 @@ describe("词元合计与缓存命中", () => {
     >[0]
 
     expect(tokenSlices(stats).map((s) => s.value)).toEqual([1, 2, 3, 4, 5])
+  })
+})
+
+describe("会话列表合并与首取", () => {
+  test("活动列表与归档列表重叠时按 id 去重，并保留活动项", () => {
+    const activeOnly = session({ ...base, id: "a" })
+    const archivedInActive = session({ ...base, id: "b", title: "active copy" })
+    const archivedFromArchive = session({ ...base, id: "b", title: "archived copy" })
+    const archivedOnly = session({ ...base, id: "c" })
+    const merged = mergeSessions([activeOnly, archivedInActive], [archivedFromArchive, archivedOnly])
+
+    expect(merged.map((item) => item.id)).toEqual(["a", "b", "c"])
+    expect(merged[1]?.title).toBe("active copy")
+  })
+
+  test("fetchCore 同时发出统计与两路会话请求，活动列表明确排除归档，结果按 id 去重", async () => {
+    let listCalls = 0
+    let releaseStats!: () => void
+    const statsGate = new Promise<void>((resolve) => {
+      releaseStats = resolve
+    })
+    const active = session({ ...base, id: "a" })
+    const archivedInArchive = session({ ...base, id: "b", title: "archived copy" })
+    const archivedAlsoActive = session({ ...base, id: "b", title: "active copy" })
+    const calls: Array<{ archived?: boolean }> = []
+    const client = {
+      experimental: {
+        session: {
+          stats: async () => {
+            await statsGate
+            return { prompts: 1, steps: 2 } as never
+          },
+        },
+      },
+      session: {
+        list: async (query: { archived?: boolean }) => {
+          calls.push({ archived: query.archived })
+          listCalls++
+          if (listCalls === 2) releaseStats()
+          return {
+            data: query.archived ? [archivedInArchive] : [active, archivedAlsoActive],
+            cursor: {},
+          } as never
+        },
+      },
+    }
+
+    const result = await fetchCore(client as never, undefined, new AbortController().signal)
+
+    expect(calls.sort((a, b) => Number(a.archived) - Number(b.archived))).toEqual([
+      { archived: false },
+      { archived: true },
+    ])
+    expect(result.sessions.map((item) => [item.id, item.title])).toEqual([
+      ["a", undefined],
+      ["b", "active copy"],
+    ])
+    expect([...result.archivedIds]).toEqual(["b"])
   })
 })
 

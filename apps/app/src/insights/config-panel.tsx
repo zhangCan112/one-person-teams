@@ -1,4 +1,5 @@
 import { For, Show, createMemo, onCleanup, onMount, type JSX } from "solid-js"
+import { Portal } from "solid-js/web"
 import {
   CARD_REGISTRY,
   SESSION_DISPLAY_KEYS,
@@ -9,6 +10,115 @@ import {
   type SessionListParams,
 } from "./cards"
 import type { InsightsController } from "./controller"
+import { IconClose } from "./icons"
+
+function StyleGlyph(props: { style: CardStyle }) {
+  const shape = () => {
+    switch (props.style) {
+      case "stat":
+        return (
+          <>
+            <rect x="3" y="3.5" width="10" height="9" rx="2" />
+            <path d="M5.5 7h5M5.5 10h3" />
+          </>
+        )
+      case "inline":
+        return (
+          <>
+            <path d="M3.5 6.5h4M9 6.5h3.5M3.5 10.5h3M8 10.5h4.5" />
+          </>
+        )
+      case "bars":
+        return (
+          <>
+            <path d="M4 12.5V9M8 12.5V5.5M12 12.5V7.5" />
+          </>
+        )
+      case "rows":
+        return (
+          <>
+            <path d="M3.5 5h6M11.5 5h1M3.5 8.25h9M3.5 11.5h4.5M10.5 11.5h2" />
+          </>
+        )
+      case "table":
+        return (
+          <>
+            <rect x="3" y="3.5" width="10" height="9" rx="1.5" />
+            <path d="M3 6.75h10M7.5 6.75v5.75" />
+          </>
+        )
+      case "donut":
+        return (
+          <>
+            <circle cx="8" cy="8" r="4.5" stroke-dasharray="20 6" />
+            <circle cx="8" cy="8" r="1.5" />
+          </>
+        )
+      case "heatmap":
+        return (
+          <>
+            <rect x="3" y="3.5" width="2.5" height="2.5" rx=".6" fill="currentColor" stroke="none" />
+            <rect x="6.75" y="3.5" width="2.5" height="2.5" rx=".6" />
+            <rect x="10.5" y="3.5" width="2.5" height="2.5" rx=".6" fill="currentColor" stroke="none" />
+            <rect x="3" y="6.75" width="2.5" height="2.5" rx=".6" />
+            <rect x="6.75" y="6.75" width="2.5" height="2.5" rx=".6" fill="currentColor" stroke="none" />
+            <rect x="10.5" y="6.75" width="2.5" height="2.5" rx=".6" />
+            <rect x="3" y="10" width="2.5" height="2.5" rx=".6" fill="currentColor" stroke="none" />
+            <rect x="6.75" y="10" width="2.5" height="2.5" rx=".6" />
+            <rect x="10.5" y="10" width="2.5" height="2.5" rx=".6" fill="currentColor" stroke="none" />
+          </>
+        )
+      case "list":
+        return (
+          <>
+            <path d="M3.5 4.5h9M3.5 8h9M3.5 11.5h9" />
+          </>
+        )
+      case "chips":
+        return (
+          <>
+            <rect x="3" y="4" width="5" height="3.2" rx="1.6" />
+            <rect x="8.8" y="8.8" width="4.2" height="3.2" rx="1.6" />
+            <rect x="4" y="9" width="3.2" height="3" rx="1.5" />
+          </>
+        )
+      case "cards":
+        return (
+          <>
+            <rect x="3" y="4" width="4" height="3.5" rx="1" />
+            <rect x="9" y="4" width="4" height="3.5" rx="1" />
+            <rect x="3" y="8.75" width="4" height="3.5" rx="1" />
+            <rect x="9" y="8.75" width="4" height="3.5" rx="1" />
+          </>
+        )
+      case "auto":
+      default:
+        return (
+          <>
+            <path d="M3.5 5.5h5M10.5 5.5h2M3.5 10.5h2M7.5 10.5h5" />
+            <circle cx="9.75" cy="5.5" r="1.25" />
+            <circle cx="6.25" cy="10.5" r="1.25" />
+          </>
+        )
+    }
+  }
+
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.3"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      {shape()}
+    </svg>
+  )
+}
 
 interface Option {
   value: string
@@ -424,64 +534,69 @@ export function CardConfigPanel(props: CardConfigPanelProps) {
   }
 
   return (
-    <div class="ins-config-backdrop" onClick={() => props.onClose()}>
-      <aside
-        ref={panel}
-        class="ins-config-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label={language.t("insights.config.title")}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header class="ins-config-head">
-          <div class="ins-config-heading">
-            <span class="ins-config-eyebrow">{language.t("insights.config.title")}</span>
-            <h2 class="ins-config-title">{language.t(CARD_REGISTRY[card().id].titleKey)}</h2>
-          </div>
-          <button
-            ref={closeButton}
-            type="button"
-            class="ins-edit-icon ins-config-close"
-            aria-label={language.t("insights.config.close")}
-            title={language.t("insights.config.close")}
-            onClick={() => props.onClose()}
-          >
-            <span aria-hidden="true">✕</span>
-          </button>
-        </header>
-        <div class="ins-config-body" data-scrollable>
-          <section class="ins-config-section">
-            <h3 class="ins-config-section-title">{language.t("insights.config.style")}</h3>
-            <div class="ins-config-styles" role="group" aria-label={language.t("insights.config.style")}>
-              <For each={styleOptions()}>
-                {(style) => {
-                  const issue = () => incompatibilityOf(card().id, style, card().params)
-
-                  return (
-                    <button
-                      type="button"
-                      class={`ins-config-option ${card().style === style ? "ins-config-option-active" : ""}`}
-                      disabled={!!issue()}
-                      title={issue() ? language.t(issue()!) : undefined}
-                      aria-pressed={card().style === style}
-                      onClick={() => props.controller.board.setCardStyle(card().id, style)}
-                    >
-                      {language.t(`insights.style.${style}`)}
-                    </button>
-                  )
-                }}
-              </For>
+    <Portal>
+      <div class="ins-config-backdrop" data-floating-overlay="" onClick={() => props.onClose()}>
+        <aside
+          ref={panel}
+          class="ins-config-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-label={language.t("insights.config.title")}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <header class="ins-config-head">
+            <div class="ins-config-heading">
+              <span class="ins-config-eyebrow">{language.t("insights.config.title")}</span>
+              <h2 class="ins-config-title">{language.t(CARD_REGISTRY[card().id].titleKey)}</h2>
             </div>
-            <For each={disabledStyles()}>
-              {(item) => <p class="ins-config-hint">{language.t(item.issue)}</p>}
-            </For>
-          </section>
-          <section class="ins-config-section">
-            <h3 class="ins-config-section-title">{language.t("insights.config.stats")}</h3>
-            {renderFields()}
-          </section>
-        </div>
-      </aside>
-    </div>
+            <button
+              ref={closeButton}
+              type="button"
+              class="ins-edit-icon ins-config-close"
+              aria-label={language.t("insights.config.close")}
+              title={language.t("insights.config.close")}
+              onClick={() => props.onClose()}
+            >
+              <IconClose size={16} />
+            </button>
+          </header>
+          <div class="ins-config-body" data-scrollable>
+            <section class="ins-config-section">
+              <h3 class="ins-config-section-title">{language.t("insights.config.style")}</h3>
+              <div class="ins-config-styles" role="group" aria-label={language.t("insights.config.style")}>
+                <For each={styleOptions()}>
+                  {(style) => {
+                    const issue = () => incompatibilityOf(card().id, style, card().params)
+
+                    return (
+                      <button
+                        type="button"
+                        class={`ins-config-option ${card().style === style ? "ins-config-option-active" : ""}`}
+                        disabled={!!issue()}
+                        title={issue() ? language.t(issue()!) : undefined}
+                        aria-pressed={card().style === style}
+                        onClick={() => props.controller.board.setCardStyle(card().id, style)}
+                      >
+                        <span class="ins-config-option-glyph" aria-hidden="true">
+                          <StyleGlyph style={style} />
+                        </span>
+                        <span class="ins-config-option-label">{language.t(`insights.style.${style}`)}</span>
+                      </button>
+                    )
+                  }}
+                </For>
+              </div>
+              <For each={disabledStyles()}>
+                {(item) => <p class="ins-config-hint">{language.t(item.issue)}</p>}
+              </For>
+            </section>
+            <section class="ins-config-section">
+              <h3 class="ins-config-section-title">{language.t("insights.config.stats")}</h3>
+              {renderFields()}
+            </section>
+          </div>
+        </aside>
+      </div>
+    </Portal>
   )
 }

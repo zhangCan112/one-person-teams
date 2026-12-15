@@ -2,12 +2,15 @@ import { For, Show, type JSX } from "solid-js"
 import { EmptyState } from "./empty-state"
 import { RANKING_TONES, clampRatio } from "./shared"
 
+export type RankingFlagTone = "neutral" | "danger" | "warning"
+
 export interface RankingRowProps {
   label: string
   value: string
   /** 横条占比，0..1（超出范围自动夹取）。 */
   ratio: number
   flag?: string
+  flagTone?: RankingFlagTone
   /** 彩点与横条颜色；不传则不画彩点。 */
   color?: string
   title?: string
@@ -26,8 +29,17 @@ export function RankingRow(props: RankingRowProps) {
   const body = () => (
     <>
       <span class="uikit-row-label">
+        <Show when={props.color}>
+          <span class="uikit-row-dot" style={{ background: props.color }} aria-hidden="true" />
+        </Show>
         <span class="uikit-row-text">{props.label}</span>
       </span>
+      <Show when={props.flag}>
+        <span class="uikit-row-flag" data-tone={props.flagTone ?? "neutral"}>
+          {props.flag}
+        </span>
+      </Show>
+      <span class="uikit-row-value">{props.value}</span>
       <span class="uikit-row-bar" aria-hidden="true">
         <span
           class="uikit-row-fill"
@@ -37,10 +49,6 @@ export function RankingRow(props: RankingRowProps) {
           }}
         />
       </span>
-      <span class="uikit-row-value">{props.value}</span>
-      <Show when={props.flag}>
-        <span class="uikit-row-flag">{props.flag}</span>
-      </Show>
     </>
   )
 
@@ -71,6 +79,7 @@ export interface RankingListProps<T> {
   value: (item: T) => string
   ratio: (item: T) => number
   flag?: (item: T) => string | undefined
+  flagTone?: (item: T) => RankingFlagTone | undefined
   /** 逐项指定颜色（优先于内置色轮）。 */
   tone?: (item: T, index: number) => string | undefined
   /** 按行序循环内置语义色轮。 */
@@ -102,6 +111,7 @@ export function RankingList<T>(props: RankingListProps<T>) {
               value={props.value(item)}
               ratio={props.ratio(item)}
               flag={props.flag?.(item)}
+              flagTone={props.flagTone?.(item)}
               color={toneOf(item, index())}
               active={props.active?.(item)}
               onSelect={props.onSelect ? () => props.onSelect?.(item) : undefined}

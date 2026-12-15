@@ -1,4 +1,4 @@
-import { For, Show, createMemo, type JSX } from "solid-js"
+import { For, Show, createMemo, createSignal, type JSX } from "solid-js"
 import { CHART_SERIES_COLORS, clampRatio } from "./shared"
 
 export interface DonutSlice {
@@ -10,6 +10,7 @@ export interface DonutSlice {
 const RING_RADIUS = 15.9155
 
 interface Arc {
+  index: number
   dash: number
   offset: number
   color: string
@@ -22,22 +23,25 @@ function buildArcs(slices: readonly DonutSlice[]): Arc[] {
   if (sum <= 0) return []
 
   let acc = 0
+  const out: Arc[] = []
 
-  return slices
-    .map((slice, index) => ({ slice, index }))
-    .filter(({ slice }) => slice.value > 0)
-    .map(({ slice, index }) => {
-      const dash = (slice.value / sum) * 100
-      const arc: Arc = {
-        dash,
-        offset: 25 - acc,
-        color: slice.color ?? CHART_SERIES_COLORS[index % CHART_SERIES_COLORS.length],
-        label: slice.label,
-      }
-      acc += dash
+  slices.forEach((slice, index) => {
+    if (!(slice.value > 0)) return
 
-      return arc
+    const share = (slice.value / sum) * 100
+    const gap = share > 2.5 ? 0.8 : 0
+
+    out.push({
+      index,
+      dash: Math.max(0.15, share - gap),
+      offset: 25 - acc,
+      color: slice.color ?? CHART_SERIES_COLORS[index % CHART_SERIES_COLORS.length],
+      label: slice.label,
     })
+    acc += share
+  })
+
+  return out
 }
 
 function sliceColor(slice: DonutSlice, index: number): string {
@@ -53,30 +57,35 @@ export interface DonutChartProps {
 }
 
 export function DonutChart(props: DonutChartProps) {
+  const [hovered, setHovered] = createSignal<number | null>(null)
   const format = (value: number) => props.formatValue?.(value) ?? String(Math.round(value))
   const arcs = createMemo(() => buildArcs(props.slices))
-  const total = createMemo(() => props.slices.reduce((acc, slice) => acc + slice.value, 0))
+  const total = createMemo(() => props.slices.reduce((acc, slice) => acc + (Number.isFinite(slice.value) ? slice.value : 0), 0))
   const label = () =>
     props.ariaLabel ??
     props.slices.map((slice) => `${slice.label} ${format(slice.value)}`).join(", ")
   const cls = () => ["uikit-donut-wrap", props.class].filter(Boolean).join(" ")
 
   return (
-    <div class={cls()}>
+    <div class={cls()} onPointerLeave={() => setHovered(null)}>
       <div class="uikit-donut-box">
         <svg class="uikit-donut" viewBox="0 0 36 36" role="img" aria-label={label()}>
           <circle class="uikit-donut-track" cx="18" cy="18" r={RING_RADIUS} />
           <For each={arcs()}>
             {(arc) => (
               <circle
+                class="uikit-donut-arc"
+                data-active={hovered() === arc.index ? "" : undefined}
+                data-dim={hovered() !== null && hovered() !== arc.index ? "" : undefined}
                 cx="18"
                 cy="18"
                 r={RING_RADIUS}
                 fill="none"
                 stroke={arc.color}
-                stroke-width="6"
+                stroke-width="5.5"
                 stroke-dasharray={`${arc.dash} ${100 - arc.dash}`}
                 stroke-dashoffset={arc.offset}
+                onPointerEnter={() => setHovered(arc.index)}
               />
             )}
           </For>
@@ -86,7 +95,13 @@ export function DonutChart(props: DonutChartProps) {
       <div class="uikit-legend">
         <For each={props.slices}>
           {(slice, index) => (
-            <div class="uikit-legend-row" title={`${slice.label} · ${format(slice.value)}`}>
+            <div
+              class="uikit-legend-row"
+              data-active={hovered() === index() ? "" : undefined}
+              data-dim={hovered() !== null && hovered() !== index() ? "" : undefined}
+              title={`${slice.label} · ${format(slice.value)}`}
+              onPointerEnter={() => setHovered(index())}
+            >
               <span class="uikit-legend-dot" style={{ background: sliceColor(slice, index()) }} />
               <span class="uikit-legend-label">{slice.label}</span>
               <span class="uikit-legend-value">
@@ -114,7 +129,7 @@ export interface MiniDonutProps {
 
 export function MiniDonut(props: MiniDonutProps) {
   const format = (value: number) => props.formatValue?.(value) ?? String(Math.round(value))
-  const total = () => props.slices.reduce((acc, slice) => acc + slice.value, 0)
+  const total = () => props.slices.reduce((acc, slice) => acc + (Number.isFinite(slice.value) ? slice.value : 0), 0)
   const center = () => props.center ?? format(total())
   const arcs = createMemo(() => {
     const sum = total()
@@ -127,6 +142,7 @@ export function MiniDonut(props: MiniDonutProps) {
       const value = Number.isFinite(slice.value) ? slice.value : 0
       const dash = clampRatio(value / sum) * 100
       const arc: Arc = {
+        index,
         dash,
         offset: 25 - acc,
         color: sliceColor(slice, index),

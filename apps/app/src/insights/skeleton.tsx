@@ -19,9 +19,8 @@ import {
   type SkeletonState,
 } from "./machine"
 
-// 骨架屏的静态槽数组：KPI 六格与会话卡六张共用（SolidJS：静态数组放模块顶层，<For> 引用常量，
-// 不每渲染重建）。
-const SKEL_SLOTS = [0, 1, 2, 3, 4, 5]
+// 骨架屏的静态槽数组：会话卡首屏占位与真实列表的首屏条数一致（12 张，4 列 × 3 行）。
+const SKEL_SLOTS = Array.from({ length: 12 }, (_, index) => index)
 
 /** 骨架块的错峰相位：按块序号在宿主上内联负 animation-delay，步长 0.15s、对 1.4s 周期取模。
  *  负延迟让首帧每块都已在扫掠中段；扫掠的时长、缓动与高光统一在 CSS 的 .ins-skel::after，

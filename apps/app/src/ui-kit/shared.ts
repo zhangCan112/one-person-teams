@@ -21,3 +21,16 @@ export function clampRatio(value: number): number {
 
   return Math.min(1, Math.max(0, value))
 }
+
+/** Compact axis fallback for generic callers (insights card views pass their own formatter). */
+export function compactNumber(value: number): string {
+  if (!Number.isFinite(value)) return "0"
+
+  const abs = Math.abs(value)
+  const trim = (n: number) => n.toFixed(abs >= 100 ? 0 : abs >= 10 ? 1 : 2).replace(/\.0+$/, "").replace(/(\.\d*[1-9])0+$/, "$1")
+  if (abs >= 1e9) return `${trim(value / 1e9)}B`
+  if (abs >= 1e6) return `${trim(value / 1e6)}M`
+  if (abs >= 1e3) return `${trim(value / 1e3)}K`
+
+  return trim(value)
+}

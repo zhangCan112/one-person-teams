@@ -16,6 +16,17 @@ import {
 } from "./cards"
 import { layoutBoard } from "./layout"
 import { createInsightsSkeleton, InsightsSkeleton } from "./skeleton"
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconCheck,
+  IconClose,
+  IconGrip,
+  IconInsights,
+  IconPencil,
+  IconReset,
+  IconSliders,
+} from "./icons"
 import "./insights.css"
 
 const WIDTH_OPTIONS = Array.from({ length: BOARD_COLUMNS }, (_, index) => index + 1)
@@ -186,9 +197,15 @@ export function InsightsScreen() {
       data-editing={editing() ? "" : undefined}
       class="insights-screen mx-[var(--shell-inline-inset,8px)] mb-[var(--shell-bottom-inset,8px)] mt-[var(--shell-top-inset,8px)] flex min-h-0 flex-1 flex-col self-stretch overflow-hidden rounded-[18px] bg-v2-background-bg-base shadow-[var(--v2-elevation-raised)]"
     >
-      <header class="insights-header">
+      <header class="insights-header" aria-busy={controller.stats.refreshing() ? "true" : undefined}>
+        <Show when={controller.stats.refreshing()}>
+          <span class="ins-refreshing-line" aria-hidden="true" />
+        </Show>
         <div class="ins-header-title">
           <CollapsedSidebarToggleSpace />
+          <span class="ins-header-mark" aria-hidden="true">
+            <IconInsights size={17} />
+          </span>
           <div class="ins-header-copy">
             <h1 class="ins-title">{language.t("insights.title")}</h1>
             <p class="ins-subtitle">{language.t("insights.subtitle")}</p>
@@ -226,7 +243,7 @@ export function InsightsScreen() {
             onClick={toggleEditing}
           >
             <span class="ins-edit-toggle-icon" aria-hidden="true">
-              {editing() ? "✓" : "✎"}
+              {editing() ? <IconCheck size={14} /> : <IconPencil size={14} />}
             </span>
             <span>{language.t(editing() ? "insights.edit.done" : "insights.edit.open")}</span>
           </button>
@@ -256,7 +273,7 @@ export function InsightsScreen() {
           <div class="ins-spacer" />
           <div class="ins-edit-actions">
             <select
-              class="ins-edit-select"
+              class="ins-edit-select ins-edit-add"
               aria-label={language.t("insights.edit.add")}
               title={language.t("insights.edit.add")}
               value=""
@@ -268,11 +285,14 @@ export function InsightsScreen() {
                 event.currentTarget.value = ""
               }}
             >
-              <option value="">＋ {language.t("insights.edit.add")}</option>
+              <option value="">{`＋ ${language.t("insights.edit.add")}`}</option>
               <For each={availableCards()}>{(id) => <option value={id}>{cardTitle(id)}</option>}</For>
             </select>
             <button type="button" class="ins-edit-action" onClick={() => controller.board.reset()}>
-              ↺ {language.t("insights.edit.reset")}
+              <span class="ins-edit-action-icon" aria-hidden="true">
+                <IconReset size={14} />
+              </span>
+              <span>{language.t("insights.edit.reset")}</span>
             </button>
           </div>
         </div>
@@ -353,7 +373,7 @@ export function InsightsScreen() {
                                 title={language.t("insights.edit.drag")}
                                 onDragStart={(event) => handleDragStart(event, id)}
                               >
-                                <span aria-hidden="true">⋮⋮</span>
+                                <IconGrip size={14} />
                               </button>
                               <button
                                 type="button"
@@ -364,7 +384,7 @@ export function InsightsScreen() {
                                 title={language.t("insights.edit.moveEarlier")}
                                 onClick={() => moveCardByOffset(id, -1)}
                               >
-                                <span aria-hidden="true">↑</span>
+                                <IconArrowUp size={14} />
                               </button>
                               <button
                                 type="button"
@@ -375,7 +395,7 @@ export function InsightsScreen() {
                                 title={language.t("insights.edit.moveLater")}
                                 onClick={() => moveCardByOffset(id, 1)}
                               >
-                                <span aria-hidden="true">↓</span>
+                                <IconArrowDown size={14} />
                               </button>
                               <select
                                 class="ins-edit-select ins-edit-size"
@@ -385,7 +405,7 @@ export function InsightsScreen() {
                                 value={item().size.w}
                                 onChange={(event) => resizeCard(id, { w: Number(event.currentTarget.value) })}
                               >
-                                <For each={WIDTH_OPTIONS}>{(w) => <option value={w}>{w}/12</option>}</For>
+                                <For each={WIDTH_OPTIONS}>{(w) => <option value={w}>{`${w}/12`}</option>}</For>
                               </select>
                               <select
                                 class="ins-edit-select ins-edit-size"
@@ -395,7 +415,7 @@ export function InsightsScreen() {
                                 value={item().size.h}
                                 onChange={(event) => resizeCard(id, { h: Number(event.currentTarget.value) })}
                               >
-                                <For each={HEIGHT_OPTIONS}>{(h) => <option value={h}>×{h}</option>}</For>
+                                <For each={HEIGHT_OPTIONS}>{(h) => <option value={h}>{`×${h}`}</option>}</For>
                               </select>
                               <div class="ins-spacer" />
                               <button
@@ -406,7 +426,7 @@ export function InsightsScreen() {
                                 title={language.t("insights.config.open")}
                                 onClick={(event) => openConfig(event, id)}
                               >
-                                <span aria-hidden="true">⚙</span>
+                                <IconSliders size={14} />
                               </button>
                               <button
                                 type="button"
@@ -416,7 +436,7 @@ export function InsightsScreen() {
                                 title={language.t("insights.edit.remove")}
                                 onClick={() => removeCard(id)}
                               >
-                                <span aria-hidden="true">✕</span>
+                                <IconClose size={14} />
                               </button>
                             </div>
                           </Show>
