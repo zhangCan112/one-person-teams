@@ -39,7 +39,7 @@ date: 2026-12-08
 - 表里**没有**每行的耗时、词元、成本列；这些都在检查器里。
 - 折叠：一轮折起来后，用户行下面留一条 20px 的「… N 个步骤」摘要行；一步的调用折起来后留一条「… N 个工具调用」；子调用收起后，subagent 调用行下面留一条「… N 个子调用」。
 - **子调用**（DSH 的 `subtool` 行）：子会话里的每次工具调用缩进挂在父会话对应的 subagent 调用下面（内容列左缩进 26px），标签是更淡的琥珀（文字色是琥珀 62% 混次文字色）。调用行被「调用」开关藏掉时，子调用跟着藏；点摘要行单独展开那一次调用。
-- 选中行底色是「激活」底色，悬停是「悬停」底色。时间概览条拖选区间后，区间外的行不透明度降到 0.24；搜索时没命中的行不参与（DSH 是只留命中行）。
+- 选中行底色是「激活」底色，悬停是「悬停」底色。时间概览条拖选区间后，区间外的行不透明度降到 0.24；筛选时没命中的行不参与（DSH 是只留命中行）。
 
 种类标签的配色（DSH 用 `color-mix` 从它的调色板调出来）：
 
@@ -53,7 +53,17 @@ date: 2026-12-08
 
 ### 工具栏（`TrajectoryToolbar.*`）
 
-高 30px，吸顶。左边一排 20px 高的无边框文字按钮：「时长」（带时钟图标，按下表示按实际时长显示）、「轮次」「调用」「子调用」（各带 ⊟/⊞ 图标，按下表示全部收起）。右边一个 22px 高的搜索框，占位文字「搜索」。窄时自动换行。
+高 30px，吸顶。左边一排 20px 高的无边框文字按钮：「时长」（带时钟图标，按下表示按实际时长显示）、「轮次」「调用」「子调用」（各带 ⊟/⊞ 图标，按下表示全部收起）。窄时自动换行。
+
+### 筛选栏（2026-12-15 起取代 DSH 的搜索框）
+
+用户要的不是「找到一处跳过去」，而是「把某一类行全列出来数一数」，所以做成筛选栏：
+
+- 工具栏第一行右边是 22px 高的输入框（最窄 160px，宽时伸展），占位「筛选：文字、kind:tool、skill:…」。输入框里的文字就是查询：`字段:值` 是分面条件，其余的词是文字。同一个分面的多个值取或，不同分面和各段文字之间取与。输入框右边写符合条件的行数「N 条」，有一个清除按钮。
+- 分面七个：`kind`（照账本的种类标签：`user`、`assistant`、`tool`、`subtool`、`context`、`system`、`compaction`、`event`）、`tool`（工具名，含子调用）、`skill`（技能名；不带值表示任何技能调用）、`source`（上下文来源）、`event`（事件的消息类型）、`trigger`（`proactive`、`auto`、`manual`）、`status`（`completed`、`error`、`running`）。文字范围五个：`user`、`assistant`、`args`、`result`、`context`；不带字段的词在所有范围里找。
+- 候选列表：输入框有焦点、光标在空处或正在写字段名时列字段（带行数）；写已知分面的值时列这个分面的值（带行数）。上下键移动，回车接受，Escape 先收起列表、再按一次清除筛选。接受一项之后列表收起，等下一次输入再开。
+- 工具栏第二行是一排带计数的快捷芯片：「全部」、用户、助手、工具、子调用、上下文、压缩、技能、事件。芯片上的数不算种类和技能自己的条件。点芯片就是在查询里加上或去掉 `kind:<值>` / `skill:`，所以输入框是查询的唯一来源。「技能」芯片的悬停提示写着其中用户点名和模型调用各多少。
+- 筛选时表里只留符合条件的行，不看折叠；连续同轮的命中在第一行画轮次标签和分隔线。时间概览条淡出没命中的条。没有符合条件的行时表里写「没有符合筛选的记录」。关掉筛选回到筛选前的位置。
 
 ### 时间概览条（`TrajectoryTimeline.*`）
 
@@ -106,7 +116,8 @@ date: 2026-12-08
 | `timeline.ts`、`overview.tsx` | 时间概览条：`timeline.ts` 纯逻辑（行 → 泳道条），`overview.tsx` 画出来。选中某一轮里的行时只用这一轮的行（`turnRows`），右上角写明第几轮 |
 | `inspector.tsx` | 检查器：头、页签、各页内容 |
 | `prompt.ts` | 纯逻辑：官方上下文接口返回值的解码、会话核对、重读依据（修订时新增） |
-| `tab.tsx` | 组装：工具栏、概览条、账本与检查器的分栏；虚拟列表、滚动记忆、搜索接线；官方上下文接口的读取 |
+| `tab.tsx` | 组装：工具栏、概览条、账本与检查器的分栏；虚拟列表、滚动记忆、筛选接线；官方上下文接口的读取 |
+| `filter.ts` | 纯逻辑：筛选的查询语法、分面、技能调用的记账、匹配、计数、候选和状态机 |
 | `renderer.tsx` | 注册样式（`ctx.add(Style, css)`） |
 
 ### 数据模型变更（`rows.ts`）
@@ -171,11 +182,10 @@ DSH 的 `--dsw-alias-*` 换成我们主题的变量（`apps/ui/src/styles/theme.
 // ledger.tsx
 export function LedgerRow(props: {
   row: Row
-  section: { turn: number | null; start: boolean }   // 来自 turnSections
+  section: { turn: number | null; start: boolean }   // 来自 turnSections；筛选时 start 由 filteredStarts 决定
   activeTurn: number | null                            // 选中记录所在的轮次
   selected: boolean
-  searchHit: boolean
-  searchActive: boolean
+  outside: boolean                                     // 概览条框选的区间之外
   onSelect: (row: Row) => void
   onRequest: (row: Row) => void   // 步骤行：一个步骤就是一个请求
   onToggleTurn: (turnID: string) => void
@@ -191,10 +201,10 @@ export function Toolbar(props: {
   callsFolded: boolean
   onToggleTurns: () => void
   onToggleCalls: () => void
-  search: SearchState
-  onSearch: (event: SearchEvent) => void
-  matchesFor: (value: string) => readonly string[]
-  setInput: (element: HTMLInputElement) => void
+  filter: FilterState         // 关，或者开着（原文和条件）
+  onFilter: (event: FilterEvent) => void
+  index: () => FilterIndex    // 全部的行在分面上的值和文字：候选和芯片上的数从这里数
+  count: () => number | undefined   // 符合条件的行数；没在筛选时 undefined
 }): JSX.Element
 
 // timeline.ts
@@ -214,7 +224,7 @@ export function Overview(props: {
   spans: readonly Span[]
   actualDuration: boolean          // false 时等宽排列
   selectedID: string | undefined
-  hitIDs: ReadonlySet<string> | undefined   // 搜索时的命中；undefined 表示没在搜
+  hitIDs: ReadonlySet<string> | undefined   // 筛选时的命中；undefined 表示没在筛选
   onSelect: (rowID: string) => void
 }): JSX.Element
 ```
@@ -268,8 +278,17 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 | `toolbar.subcalls` | 子调用 |
 | `toolbar.expandSubcalls` | 展开所有子调用 |
 | `toolbar.collapseSubcalls` | 收起所有子调用 |
-| `toolbar.search` | 搜索轨迹 |
-| `toolbar.searchPlaceholder` | 搜索 |
+| `toolbar.filter` | 筛选轨迹 |
+| `toolbar.filterPlaceholder` | 筛选：文字、kind:tool、skill:… |
+| `toolbar.filterClear` | 清除筛选 |
+| `toolbar.filterCount` | {count} 条 |
+| `toolbar.filterEmpty` | 没有符合筛选的记录 |
+| `toolbar.filterChips` | 快捷筛选 |
+| `toolbar.filterAll` | 全部 |
+| `toolbar.filterSkills` | 技能 |
+| `toolbar.filterSkillRoutes` | 用户点名 {user} · 模型调用 {model} |
+| `toolbar.filterSuggestions` | 筛选候选 |
+| `filter.field.kind` … `filter.field.context` | 种类、工具、技能、上下文来源、事件类型、压缩触发、状态、用户正文、助手正文和思考、工具参数、工具结果、上下文和事件 |
 | `kind.system` | 系统 |
 | `kind.user` | 用户 |
 | `kind.context` | 上下文 |
@@ -379,4 +398,8 @@ T3–T6 互不相交，可以并行；它们只依赖 T1 定下的类型和本�
 - 一轮折叠后留「… N 个步骤」；调用折叠后留「… N 个工具调用」；子调用收起后留「… N 个子调用」，默认展开。
 - 概览条三条泳道和账本对得上；点一条选中对应行。
 - 检查器有页签，内容和「检查器」一节一致。
+- 筛选栏：点「压缩」芯片，输入框里出现 `kind:compaction`，表里只剩压缩行，输入框右边写着「N 条」；再点一下芯片就回去。芯片上的数和表里的行数对得上，哪怕那一轮是折着的。
+- 聚焦空的输入框列出全部字段；输入 `tool:ed` 列出 `tool:edit` 和它的行数，回车补全；输入 `edit` 这样的普通词不出候选，所有范围里含 `edit` 的行都留下，芯片上的数跟着变。
+- 点「技能」芯片，模型调用的 skill 工具行和用户 @ 过的轮次行都列出来，芯片的悬停提示写着两样各多少。
+- 关掉筛选回到筛选前的位置。
 - 类型检查和测试通过；功能手册条目和索引是最新的。

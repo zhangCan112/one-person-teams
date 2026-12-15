@@ -3,7 +3,7 @@ import { Icon } from "@opt-harness/ui/icon"
 import { usePlugin, type IconName } from "@opencode/plugin/gui"
 import type definition from "./index"
 import type { RowSection } from "./machine"
-import { compactionKindKey, stepKind, stepTitle, type Row } from "./rows"
+import { compactionKindKey, rowKind, stepTitle, type Row } from "./rows"
 
 /** 每种上下文行的文案键。 */
 const CONTEXT_KEY = {
@@ -30,16 +30,14 @@ const EVENT_PREFIX: Record<EventLabel, string> = {
   idle: "row.kind.idle",
 }
 
-/** 一行的种类标签：文案键、配色类和窄表里代替文字的图标名；摘要行没有标签。 */
+/** 一行的种类标签：文案键、配色类和窄表里代替文字的图标名；摘要行没有标签。种类由 `rowKind` 决定。 */
 function kindTagOf(row: Row): { key: string; kind: string; icon: IconName } | undefined {
-  switch (row.kind) {
-    case "turn":
-      return { key: "kind.user", kind: "trj-kind-user", icon: "comment" }
+  switch (rowKind(row)) {
     // 写了字、思考过的是「助手」，只调了工具的是「工具」（`stepKind`），一眼分得开思考步和调用步。
-    case "step":
-      return stepKind(row) === "tool"
-        ? { key: "kind.tool", kind: "trj-kind-tool", icon: "terminal" }
-        : { key: "kind.assistant", kind: "trj-kind-assistant", icon: "brain" }
+    case "user":
+      return { key: "kind.user", kind: "trj-kind-user", icon: "comment" }
+    case "assistant":
+      return { key: "kind.assistant", kind: "trj-kind-assistant", icon: "brain" }
     case "tool":
       return { key: "kind.tool", kind: "trj-kind-tool", icon: "terminal" }
     // 子会话的工具调用：同一把扳手，更淡的琥珀（DSH 的 `subtoolAmber`）。
@@ -49,11 +47,15 @@ function kindTagOf(row: Row): { key: string; kind: string; icon: IconName } | un
       return { key: "kind.context", kind: "trj-kind-context", icon: "info" }
     case "system":
       return { key: "kind.system", kind: "trj-kind-neutral", icon: "settings-gear" }
+    case "compaction":
+      return {
+        key: compactionKindKey(row.kind === "event" ? row.compaction : undefined),
+        kind: "trj-kind-neutral",
+        icon: "archive",
+      }
     case "event":
-      return row.label === "compaction"
-        ? { key: compactionKindKey(row.compaction), kind: "trj-kind-neutral", icon: "archive" }
-        : { key: "kind.event", kind: "trj-kind-neutral", icon: "clock" }
-    case "summary":
+      return { key: "kind.event", kind: "trj-kind-neutral", icon: "clock" }
+    case undefined:
       return undefined
   }
 }
@@ -69,8 +71,6 @@ export function LedgerRow(props: {
   /** 选中记录所在的轮次；没有选中时为 null。 */
   activeTurn: number | null
   selected: boolean
-  searchHit: boolean
-  searchActive: boolean
   /** 概览条框选了区间，这一行在区间之外：淡下去。 */
   outside: boolean
   onSelect: (row: Row) => void
@@ -252,8 +252,6 @@ export function LedgerRow(props: {
       data-kind={props.row.kind}
       data-row-id={props.row.id}
       data-selected={props.selected ? "" : undefined}
-      data-search-active={props.searchActive ? "" : undefined}
-      data-search-hit={props.searchHit ? "" : undefined}
       data-outside={props.outside ? "" : undefined}
       data-section-start={props.section.start ? "" : undefined}
       class="trj-row"

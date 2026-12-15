@@ -197,6 +197,32 @@ export type Row =
       readonly toolNames: readonly string[]
     }
 
+/**
+ * 一行的种类：账本的种类标签和筛选的 `kind:` 共用这一条规则。步骤行按 `stepKind` 分「助手」和「工具」，
+ * 压缩事件自成一类，其余事件是一类；摘要行没有种类。
+ */
+export type RowKind = "user" | "assistant" | "tool" | "subtool" | "context" | "system" | "compaction" | "event"
+
+export function rowKind(row: Row): RowKind | undefined {
+  switch (row.kind) {
+    case "turn":
+      return "user"
+    case "step":
+      return stepKind(row) === "tool" ? "tool" : "assistant"
+    case "tool":
+    case "subtool":
+      return row.kind
+    case "context":
+      return "context"
+    case "system":
+      return "system"
+    case "event":
+      return row.label === "compaction" ? "compaction" : "event"
+    case "summary":
+      return undefined
+  }
+}
+
 export type StepRow = Extract<Row, { kind: "step" }>
 
 /** 步骤行在账本里显示的正文是哪一种。 */

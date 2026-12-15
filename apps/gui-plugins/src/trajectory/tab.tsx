@@ -32,14 +32,17 @@ import { promptLoad, promptRevision } from "./prompt"
 import type { FocusRange, Viewport } from "./viewport"
 import { buildRows, buildSubcalls, subcallTargets, withSubcalls, type Row } from "./rows"
 import {
-  createSearchState,
-  findMatches,
-  normalizeQuery,
+  createFilterState,
+  filterRows,
+  indexRows,
   searchableParts,
-  transitionSearch,
-  type SearchEvent,
-  type SearchState,
-} from "./search"
+  skillUses,
+  transitionFilter,
+  type FilterEvent,
+  type FilterState,
+  PARENT_ROWS,
+  childRows,
+} from "./filter"
 import { timelineSpans, turnStarts } from "./timeline"
 import { Toolbar } from "./toolbar"
 
@@ -47,6 +50,8 @@ const ROW_HEIGHT = 30
 const EMPTY_IDS: readonly string[] = []
 /** 概览条锁定某一轮时不画轮次分界线。 */
 const NO_TURNS: readonly number[] = []
+/** 筛选时列表的跟随状态：不跟着底部走。 */
+const PAUSED: FollowState = { status: "paused" }
 
 /** 「上下文」页签的面板键：`<插件 id>:<面板 id>`。 */
 const CONTEXT_PANEL = "context:main"
@@ -215,25 +220,30 @@ export default function TrajectoryTab(props: {
   const visible = createMemo(() => visibleRows(rows(), view.fold))
   const turnIDs = createMemo(() => rows().filter((row) => row.kind === "turn").map((row) => row.id))
 
-  // 搜索。匹配规则在 search.ts；这里只把状态机接上输入框和虚拟列表。
-  const [search, setSearch] = createSignal<SearchState>(createSearchState())
-  const [searchInput, setSearchInput] = createSignal<HTMLInputElement>()
-  /** 要滚到哪一行、第几次：同一条命中再按回车也要再滚一次，所以带序号。 */
+  // 筛选。匹配规则在 filter.ts；这里建索引、把状态机接上输入框和虚拟列表。
+  const [filter, setFilter] = createSignal<FilterState>(createFilterState())
+  const filtering = () => filter().status === "on"
+  /** 要滚到哪一行、第几次：同一条命中再滚一次也要再滚，所以带序号。 */
   const [reveal, setReveal] = createSignal<{ readonly id: string; readonly n: number }>()
-  const parts = createMemo(() => searchableParts(loadedMessages(props.session)))
-  const matchesFor = (value: string) => findMatches(parts(), normalizeQuery(value))
-  const searchQuery = () => {
-    const state = search()
-    return state.status === "open" ? state.query : ""
-  }
-  const searchHits = createMemo(() => {
-    const query = searchQuery()
-    return query ? findMatches(parts(), query) : EMPTY_IDS
+  /** 表里全部的行在分面上的值和文字：新消息、加载更早的页、子调用的变化都会重建。 */
+  const index = createMemo(() => {
+    const parent = loadedMessages(props.session)
+    const skills = new Map(skillUses(parent, PARENT_ROWS))
+    const parts = searchableParts(parent, PARENT_ROWS)
+    const children = new Set(subtools().flatMap((row) => (row.kind === "subtool" ? [row.sessionID] : [])))
+    for (const sessionID of children) {
+      const idOf = childRows(sessionID)
+      const messages = data().session.message.list(sessionID)
+      for (const [rowID, uses] of skillUses(messages, idOf)) skills.set(rowID, uses)
+      parts.push(...searchableParts(messages, idOf))
+    }
+    return indexRows(rows(), skills, parts)
   })
-  const searchActive = () => {
-    const state = search()
-    return state.status === "open" ? state.rowIDs[state.active] : undefined
-  }
+  /** 符合条件的行，按表里的先后。 */
+  const hits = createMemo(() => {
+    const state = filter()
+    return state.status === "on" ? filterRows(index(), state.terms) : EMPTY_IDS
+  })
   /** 揭示一行：被折叠藏起来的先展开，再让虚拟列表滚过去。 */
   const revealRow = (rowID: string) => {
     let turn: string | undefined
@@ -252,47 +262,50 @@ export default function TrajectoryTab(props: {
     }
     setReveal({ id: rowID, n: (reveal()?.n ?? 0) + 1 })
   }
-  const dispatchSearch = (event: SearchEvent) => {
-    const current = search()
-    // 工具栏的搜索框常驻，没有单独的「打开搜索」按钮：关闭状态下收到输入，先过渡到 open 再处理这条事件
-    // （打开时的 focus-input 效果不要，焦点本来就在输入框里）。Escape 发的 close 照旧。
-    const base =
-      current.status === "closed" && event.type === "query.changed"
-        ? transitionSearch(current, { type: "open" }).state
-        : current
-    const next = transitionSearch(base, event)
-    if (next.state === base && base === current) return
-    setSearch(next.state)
+  /** 筛选开始前列表在哪：关掉筛选后回到那里。 */
+  let resumeTop: number | undefined
+  const dispatchFilter = (event: FilterEvent) => {
+    const current = filter()
+    const next = transitionFilter(current, event)
+    if (next.state === current) return
+    if (current.status === "off" && next.state.status === "on") resumeTop = scroller()?.scrollTop
+    setFilter(next.state)
     for (const effect of next.effects) {
-      if (effect.type === "focus-input") searchInput()?.focus()
-      else if (effect.type === "blur-input") searchInput()?.blur()
-      else revealRow(effect.rowID)
+      // 换了一个查询：从第一条命中看起。筛选不看折叠，不用先展开。
+      if (effect === "reveal-first") {
+        const first = hits()[0]
+        if (first !== undefined) setReveal({ id: first, n: (reveal()?.n ?? 0) + 1 })
+      }
+    }
+    // 等列表按全部的行重新排好再回去。
+    if (current.status === "on" && next.state.status === "off" && resumeTop !== undefined) {
+      const top = resumeTop
+      requestAnimationFrame(() => {
+        const element = scroller()
+        if (element) element.scrollTop = top
+      })
     }
   }
-  // 来了新消息、加载了更早的页：命中的行会变，交给状态机决定当前位置保不保。
-  createKeyed(
-    () => (searchQuery() ? searchHits() : undefined),
-    (hits) => {
-      if (hits) dispatchSearch({ type: "results.changed", rowIDs: hits })
-    },
-  )
-  /** 表里显示的行：没在搜就是折叠后的全部行；在搜只留命中的行（DSH 搜索时表里只留命中行）。 */
+  onCleanup(() => setFilter(transitionFilter(filter(), { type: "disposed" }).state))
+  /**
+   * 表里显示的行：没在筛选就是折叠后的全部行；在筛选只留符合条件的行。
+   * 筛选不看折叠：折着的轮次里的命中也列出来，芯片上的数和表里的行才对得上。
+   */
   const displayedRows = createMemo(() => {
-    if (!searchQuery()) return visible()
-    const hits = new Set(searchHits())
-    return visible().filter((row) => hits.has(row.id))
+    if (!filtering()) return visible()
+    const matched = new Set(hits())
+    return rows().filter((row) => matched.has(row.id))
   })
-  /** 搜索命中的行集合；没在搜就是 undefined。概览条用它淡出没命中的条。 */
-  const hitIDs = createMemo<ReadonlySet<string> | undefined>(() => {
-    if (!searchQuery()) return undefined
-    return new Set(searchHits())
-  })
+  /** 符合条件的行集合；没在筛选就是 undefined。概览条用它淡出别的条。 */
+  const hitIDs = createMemo<ReadonlySet<string> | undefined>(() => (filtering() ? new Set(hits()) : undefined))
 
   const [scroller, setScroller] = createSignal<HTMLDivElement>()
   // 上次离开时在往上读，就仍然算暂停：回来时接着那个位置，不跟着最新一行走。
   const [follow, setFollow] = createSignal<FollowState>(
     remembered?.following === false ? { status: "paused" } : { status: "following" },
   )
+  /** 筛选时列表不跟着底部走：命中从第一条看起，新消息来了也不跳。 */
+  const listFollow = createMemo<FollowState>(() => (filtering() ? PAUSED : follow()))
   const remember = (top: number, state: FollowState) =>
     props.scrollPositions.set(props.session.key, {
       top,
@@ -339,7 +352,8 @@ export default function TrajectoryTab(props: {
     const next = transitionFollow(follow(), { type: "scrolled", distance }).state
 
     setFollow(next)
-    remember(element.scrollTop, next)
+    // 筛选时的位置不是这个会话「看到哪儿」的位置，不记。
+    if (!filtering()) remember(element.scrollTop, next)
     if (nearTop) loadOlder()
   }
 
@@ -362,6 +376,21 @@ export default function TrajectoryTab(props: {
 
   /** 每一行属于第几轮：账本的轮次竖轨、轮次标签和双击都要用。 */
   const sections = createMemo(() => turnSections(rows()))
+  /**
+   * 筛选时每一行从哪一轮开始：轮次行多半不在表里，连续同轮的命中在第一行画轮次标签和分隔线，
+   * 看得出每条命中属于第几轮。没在筛选就是 undefined，照 `turnSections` 的分区画。
+   */
+  const filteredStarts = createMemo<ReadonlySet<string> | undefined>(() => {
+    if (!filtering()) return undefined
+    const starts = new Set<string>()
+    let previous: number | null | undefined
+    for (const row of displayedRows()) {
+      const turn = sections().get(row.id)?.turn ?? null
+      if (previous === undefined || turn !== previous) starts.add(row.id)
+      previous = turn
+    }
+    return starts
+  })
   /** 选中记录的轮次分区。 */
   const selectedSection = createMemo(() => {
     const row = selectedRow()
@@ -494,10 +523,10 @@ export default function TrajectoryTab(props: {
           onToggleTurns={() => fold({ kind: "all", turns: turnIDs() })}
           onToggleCalls={() => fold({ kind: "calls" })}
           onToggleSubcalls={() => fold({ kind: "subcalls" })}
-          search={search()}
-          onSearch={dispatchSearch}
-          matchesFor={matchesFor}
-          setInput={setSearchInput}
+          filter={filter()}
+          onFilter={dispatchFilter}
+          index={index}
+          count={() => (filtering() ? hits().length : undefined)}
         />
         <Overview
           spans={spans()}
@@ -524,7 +553,7 @@ export default function TrajectoryTab(props: {
                     rows={displayedRows}
                     sections={sections}
                     activeTurn={activeTurn}
-                    follow={follow}
+                    follow={listFollow}
                     selected={selectedRowID}
                     onSelect={selectRow}
                     onRequest={selectRequest}
@@ -539,15 +568,20 @@ export default function TrajectoryTab(props: {
                     leadingNeedsParent={() => leadingTurnNeedsParent(rows())}
                     restoreTop={remembered?.following === false ? remembered.top : undefined}
                     reveal={reveal}
-                    searchActive={searchActive}
-                    searchHits={searchHits}
-                     outside={outsideFocus}
+                    filteredStarts={filteredStarts}
+                    outside={outsideFocus}
                    />
                 )}
               </Show>
+              {/* 筛选把所有的行都筛掉了：列表是空的，写明是筛选的结果，不是会话没有记录。 */}
+              <Show when={filtering() && displayedRows().length === 0}>
+                <div role="status" class="px-3 py-6 text-center text-12-regular text-text-weak">
+                  {ctx.t("toolbar.filterEmpty")}
+                </div>
+              </Show>
             </div>
-            {/* 只在读者离开底部时出现：一眼看得见的最新几行不在屏幕里了。 */}
-            <Show when={follow().status === "paused"}>
+            {/* 只在读者离开底部时出现：一眼看得见的最新几行不在屏幕里了。筛选时列表不跟随，所以一直在。 */}
+            <Show when={listFollow().status === "paused"}>
               <button
                 type="button"
                 data-component="trajectory-bottom"
@@ -621,10 +655,8 @@ function VirtualList(props: {
   restoreTop: number | undefined
   /** 要滚到的行；每次换一个新对象，同一个再滚一次也换新。 */
   reveal: () => { readonly id: string; readonly n: number } | undefined
-  /** 搜索当前所在的行。 */
-  searchActive: () => string | undefined
-  /** 搜索命中的全部行。 */
-  searchHits: () => readonly string[]
+  /** 筛选时每一行从哪一轮开始（见 `tab.tsx` 的 `filteredStarts`）；没在筛选就是 undefined。 */
+  filteredStarts: () => ReadonlySet<string> | undefined
   /** 框选之外的行的 id；没框选是空数组。 */
   outside: () => readonly string[]
 }) {
@@ -712,17 +744,19 @@ function VirtualList(props: {
     },
   )
 
-  const hitSet = createMemo(() => new Set(props.searchHits()))
   const outsideSet = createMemo(() => new Set(props.outside()))
 
   /**
    * 一行的轮次分区。摘要行的 id 不在 `turnSections` 的表里（它不是 `rows()` 的一员），
    * 跟着它折掉的锚点行走；摘要行也永远不算一轮的第一行，免得重复画轮次标签和分隔线。
+   * 筛选时按 `filteredStarts` 决定哪些行是第一行。
    */
   const sectionOf = (row: Row): RowSection => {
     const base = props.sections().get(row.id) ?? (row.kind === "summary" ? props.sections().get(row.target) : undefined)
     if (!base) return { turn: null, start: false, id: null }
-    return row.kind === "summary" ? { ...base, start: false } : base
+    if (row.kind === "summary") return { ...base, start: false }
+    const starts = props.filteredStarts()
+    return starts === undefined ? base : { ...base, start: starts.has(row.id) }
   }
 
   return (
@@ -738,9 +772,7 @@ function VirtualList(props: {
               section={sectionOf(entry.row!)}
               activeTurn={props.activeTurn()}
               selected={entry.row!.id === props.selected()}
-              searchActive={entry.row!.id === props.searchActive()}
-              searchHit={hitSet().has(entry.row!.id)}
-               outside={outsideSet().has(entry.row!.id)}
+              outside={outsideSet().has(entry.row!.id)}
               onSelect={props.onSelect}
               onRequest={props.onRequest}
               onToggleTurn={props.onToggleTurn}
