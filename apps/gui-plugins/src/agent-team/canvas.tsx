@@ -28,8 +28,8 @@ export function AgentTeamCanvas(props: {
   pan: () => { readonly x: number; readonly y: number }
   /** The viewport's zoom factor. */
   zoom: () => number
-  /** Seconds counter while any node runs, so live durations keep moving. */
-  clockTick: () => number
+  /** Wall-clock milliseconds refreshed while any node runs, so live durations keep moving. */
+  clockNow: () => number
   /** The current selection, for the edge and node highlights. */
   selection: () => Selection
   /** Whether the solo-session banner shows: exactly one node with no filter on. */
@@ -193,7 +193,7 @@ export function AgentTeamCanvas(props: {
                 />
                 <div
                   class="at-band-label"
-                  style={{ left: `${band.x + 14}px`, top: `${band.y + 10}px` }}
+                  style={{ left: `${band.labelX}px`, top: `${band.y + 10}px` }}
                 >
                   <span class="at-band-title" data-kind={band.kind}>
                     <ctx.ui.Icon name={band.kind === "collaboration" ? "branch-out" : "branch"} size="small" />
@@ -562,7 +562,7 @@ export function AgentTeamCanvas(props: {
                         <Show when={node().children.length > 0}>
                           <span>{ctx.plural("node.childrenCount", node().children.length)}</span>
                         </Show>
-                        <span>{formatDuration(nodeDurationMs(node(), props.clockTick()))}</span>
+                        <span>{formatDuration(nodeDurationMs(node(), props.clockNow()))}</span>
                       </span>
                     </div>
                   </div>

@@ -41,6 +41,8 @@ export type LayoutBand = {
   readonly y: number
   readonly width: number
   readonly height: number
+  /** Left edge of the band's caption, aligned with the first column so the hierarchy spine stays clear of it. */
+  readonly labelX: number
 }
 
 export type TopologyLayout = {
@@ -57,7 +59,8 @@ export const NODE_WIDTH = 292
 export const NODE_HEIGHT = 164
 
 const STAGE_PAD = 32
-const COLUMN_LEFT_PAD = 48
+/** Wide enough for the hierarchy spine and its centered edge badges inside the band. */
+const COLUMN_LEFT_PAD = 80
 const COLUMN_RIGHT_PAD = 24
 const COLUMN_GAP = 128
 const SUB_INDENT = 20
@@ -228,6 +231,7 @@ export function layoutTopology(graph: TopologyGraph, options?: LayoutOptions): T
     })
   }
 
+  const bandLabelX = bandX + COLUMN_LEFT_PAD
   const bands: LayoutBand[] = [
     {
       kind: "collaboration",
@@ -235,6 +239,7 @@ export function layoutTopology(graph: TopologyGraph, options?: LayoutOptions): T
       y: collaborationBandY,
       width: bandWidth,
       height: collaborationBandHeight,
+      labelX: bandLabelX,
     },
   ]
   let maxBottom = collaborationBottom
@@ -251,6 +256,7 @@ export function layoutTopology(graph: TopologyGraph, options?: LayoutOptions): T
       y: executionBandY,
       width: bandWidth,
       height: executionHeight,
+      labelX: bandLabelX,
     })
     stageHeight = executionBandY + executionHeight + STAGE_PAD
   } else {

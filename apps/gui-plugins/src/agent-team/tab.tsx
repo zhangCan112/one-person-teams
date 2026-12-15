@@ -58,7 +58,7 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
   // this revision after each sync pass rebuilds the topology once the syncer has finished writing every session.
   const [syncRevision, setSyncRevision] = createSignal(0)
   const [refreshTick, setRefreshTick] = createSignal(0)
-  const [clockTick, setClockTick] = createSignal(0)
+  const [clockNow, setClockNow] = createSignal(Date.now())
   const [focusMode, setFocusMode] = createSignal(false)
   const [focusMain, setFocusMain] = createSignal<string | null>(null)
   const [timelineOpen, setTimelineOpen] = createSignal(false)
@@ -140,11 +140,12 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     })
   })
 
-  // Tick once per second only while at least one node is actively running.
+  // Refresh the wall clock once per second only while at least one node is actively running.
   const hasRunning = createMemo(() => (fullGraph()?.stats.running ?? 0) > 0)
   createKeyed(hasRunning, (running) => {
     if (!running) return
-    const timer = setInterval(() => setClockTick((n) => n + 1), 1_000)
+    setClockNow(Date.now())
+    const timer = setInterval(() => setClockNow(Date.now()), 1_000)
     onCleanup(() => clearInterval(timer))
   })
 
@@ -597,7 +598,7 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                 shares={shares}
                 pan={pan}
                 zoom={zoom}
-                clockTick={clockTick}
+                clockNow={clockNow}
                 selection={selection}
                 showSoloBanner={() => graph().stats.total === 1 && filter() === "all"}
                 focusedMainID={focusedMainID}
@@ -690,10 +691,12 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                                       : ctx.t("peer.message")}
                                   </span>
                                   <b class="at-rail-name">{item.fromTitle}</b>
-                                  <span class="at-rail-arrow" aria-hidden="true">
-                                    {"→"}
+                                  <span class="at-rail-target">
+                                    <span class="at-rail-arrow" aria-hidden="true">
+                                      {"→"}
+                                    </span>
+                                    <b class="at-rail-name">{item.toTitle}</b>
                                   </span>
-                                  <b class="at-rail-name">{item.toTitle}</b>
                                 </span>
                                 <Show when={snippet().length > 0}>
                                   <span class="at-rail-desc">{snippet()}</span>
@@ -712,7 +715,7 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                 graph={graph}
                 selection={selection}
                 shares={shares}
-                clockTick={clockTick}
+                clockNow={clockNow}
                 onSelect={handleSelect}
                 onOpenSession={openSession}
                 onFocusNode={focusNode}

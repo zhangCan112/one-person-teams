@@ -377,6 +377,11 @@ describe("agent-team topology", () => {
     const positionedChildren = children.map((c) => lay.nodeById.get(c.id)!)
     expect(lay.bands.map((band) => band.kind)).toEqual(["collaboration", "execution"])
     expect(rootItem.y + rootItem.height).toBeLessThanOrEqual(lay.bands[1]!.y)
+    // Captions align with the first column, and the hierarchy spine stays in the left gutter clear of them.
+    expect(lay.bands[0]!.labelX).toBe(rootItem.x)
+    expect(lay.bands[1]!.labelX).toBe(rootItem.x)
+    expect(lay.edges[0]!.labelX).toBeLessThan(lay.bands[1]!.labelX)
+    expect(lay.edges[0]!.labelX - lay.bands[1]!.x).toBeGreaterThanOrEqual(64)
 
     // Children stack vertically in the single main agent's column, indented one level to the right.
     for (const child of positionedChildren) {

@@ -83,7 +83,13 @@ function CommCard(props: {
             {commKindLabel(ctx.t, props.event.kind)}
             <Show when={stateText()}>{(st) => <span>{`· ${st()}`}</span>}</Show>
           </span>
-          <Show when={props.direction?.()}>{(dir) => <span class="at-comm-dir">{dir()}</span>}</Show>
+          <Show when={props.direction?.()}>
+            {(dir) => (
+              <span class="at-comm-dir" title={dir()}>
+                {dir()}
+              </span>
+            )}
+          </Show>
         </span>
         <span class="at-comm-time">{timeText()}</span>
       </div>
@@ -162,8 +168,8 @@ export function AgentTeamInspector(props: {
   selection: () => Selection
   /** Token shares over the full tree, keyed by node id. */
   shares: () => ReadonlyMap<string, TokenShare>
-  /** Seconds counter while any node runs, so live durations keep moving. */
-  clockTick: () => number
+  /** Wall-clock milliseconds refreshed while any node runs, so live durations keep moving. */
+  clockNow: () => number
   onSelect: (selection: Selection) => void
   onOpenSession: (sessionID: string) => void
   onFocusNode: (nodeID: string) => void
@@ -346,7 +352,7 @@ export function AgentTeamInspector(props: {
                     </Show>
 
                     <dt>{ctx.t("inspector.meta.duration")}</dt>
-                    <dd class="at-kv-mono">{formatDuration(nodeDurationMs(node(), props.clockTick()))}</dd>
+                    <dd class="at-kv-mono">{formatDuration(nodeDurationMs(node(), props.clockNow()))}</dd>
 
                     <dt>{ctx.t("inspector.meta.created")}</dt>
                     <dd class="at-kv-mono">{formatClock(node().created, ctx.locale.locale())}</dd>
@@ -706,12 +712,14 @@ export function AgentTeamInspector(props: {
                       {(edge) => (
                         <>
                           <dt>{ctx.t("inspector.meta.spawn")}</dt>
-                          <dd class="at-kv-mono">
-                            {ctx.t("peer.direction", {
-                              from: titleOf(edge().fromID),
-                              to: titleOf(edge().toID),
-                            })}
-                            {` · ${formatClock(edge().events[0]?.time ?? 0, ctx.locale.locale())}`}
+                          <dd class="at-kv-mono at-kv-lines">
+                            <span>
+                              {ctx.t("peer.direction", {
+                                from: titleOf(edge().fromID),
+                                to: titleOf(edge().toID),
+                              })}
+                              {` · ${formatClock(edge().events[0]?.time ?? 0, ctx.locale.locale())}`}
+                            </span>
                           </dd>
                         </>
                       )}
