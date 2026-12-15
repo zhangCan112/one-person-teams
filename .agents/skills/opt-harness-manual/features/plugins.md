@@ -59,7 +59,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - `plugins/glm-quota-wakeup/` — 智谱额度耗尽后按重置时间创建自动化任务唤醒会话；判定逻辑在 `failure.ts`、`plan.ts`
 - `plugins/skill-trail/` — 技能加载的按技能合计（洞察页技能排行的 RPC 出口；TUI 侧栏视图只在上游仓库使用），启动时自动同步到全局插件目录；见 [skill-trail](skill-trail.md)
 - `plugins/token-meter/` — 按用途的词元归因（洞察页「词元去向」），启动时自动同步到全局插件目录；见 [token-meter](token-meter.md)
-- `plugins/goal-tool/` — 让模型用 `create_goal` 自己给会话设目标，续行沿用官方 `/goal`；启动时自动同步到全局插件目录；见 [goal](goal.md)
+- `plugins/goal-tool/` — 让模型用 `create_goal` 自己给会话设目标，续行沿用官方 `/goal`；目标因意外中断被官方暂停后，会话重新跑起来并成功收尾时自动执行 `/goal resume`（用户主动暂停的不恢复）；启动时自动同步到全局插件目录；见 [goal](goal.md)
 - `plugins/proactive-compaction/` — 主动压缩（水位提醒与隔离式原地压缩），经 RPC 与设置页同步配置；启动时自动同步到全局插件目录；见 [proactive-compaction](proactive-compaction.md)
 - `plugins/staged-goals/` — 阶段目标（侧通道规划 + 逐阶段委托官方 `/goal`，自带 `./gui-experimental` 阶段胶囊与侧栏页签）；启动时自动构建并同步到全局插件目录；见 [staged-goals](staged-goals.md)
 

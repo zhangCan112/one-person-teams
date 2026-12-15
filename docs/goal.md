@@ -1,6 +1,6 @@
 # 目标：让模型自己设目标，续行沿用官方 `/goal`
 
-本文记录调研结论和对应的做法：DSH（DeepSeek Harness）的 goal / goal-round 是什么，One Person Teams 本来有什么，我们补了什么、哪些不搬。实现是自定义插件 `plugins/goal-tool` 加两处界面改动，决定见 [ADR 0005](adr/0005-model-set-goals-through-official-goal.md)。
+本文记录调研结论和对应的做法：DSH（DeepSeek Harness）的 goal / goal-round 是什么，One Person Teams 本来有什么，我们补了什么、哪些不搬。实现是自定义插件 `plugins/goal-tool`（模型自设目标与目标自动恢复）加两处界面改动，决定见 [ADR 0005](adr/0005-model-set-goals-through-official-goal.md) 与 [ADR 0009](adr/0009-goal-auto-resume.md)。
 
 依据：DSH 仓库 `master` 分支 2026-12-05 的提交 `da0d984`（`packages/goal/` 下的四个包、`packages/client/ui-chat`、`packages/client/ui-goal`）；官方 OpenCode 的 `packages/core/src/plugin/goal.ts`，v2.4.5 与 v2.5.1 逐字相同；`@opencode/plugin`，调研时仓库钉的是 2.4.6，依赖升到 2.5.1 后重跑过全部检查。结论来自读代码，实测过的部分单独标出。
 
@@ -50,6 +50,7 @@ DSH 是 MIT 许可（版权方 DeepSeek），提示词和代码都可以借用�
 1. **自定义插件 `plugins/goal-tool`**：向模型注册 `create_goal`。工具描述沿用 DSH 的授权范围：用户的请求是要跨多轮完成的目标就可以创建，没说 “goal” 也行；单轮的工作、提问、用户想逐步过目的任务不用。调用时分四步：校验目标（非空，不超过 4000 字符）、确认是顶层会话、读官方 goal 插件的当前目标、没有未完的目标才交给 `/goal <objective>`。任何一步不通过都返回给模型一句说明，不设目标。
 2. **目标胶囊**：弹出面板在目标下面加一行 “Rounds: 已用 / 上限”。数据是官方状态里本来就有的 `rounds` 和 `maxRounds`，恢复目标时计数从头开始。
 3. **时间线**：两套时间线里，目标循环发来的续行消息原来显示成整段提示词的开头；现在标签是 “Continuing goal”，后面跟评审的意见，即官方续行提示词里目标和操作指令之间的那一段。设定目标的那条消息照旧显示成用户消息。
+4. **同一个 `plugins/goal-tool` 的自动恢复**：在 harness 层面补上目标自动恢复（`resume.ts`，和 `create_goal` 共用 `state.ts` 与 `rpc.ts`，不另开插件）。目标因意外中断（额度耗尽、并发限流、API 报错、脚本把会话跑崩、服务重启、评审受阻等）被官方 goal 插件暂停后，会话重新跑起来（额度唤醒任务、用户点击继续或发消息都算）并成功收尾时，替用户执行官方 `/goal resume`。用户主动暂停的不恢复；会话进行中才被官方停下的（含提示词叫停、轮数用完、连续几轮没进展）不在同一轮结束后立刻恢复。阶段目标的当前阶段也是一条官方目标，跟着恢复。
 
 ## 五、实测记录
 
@@ -66,5 +67,5 @@ DSH 是 MIT 许可（版权方 DeepSeek），提示词和代码都可以借用�
 
 - 模型多了一个会改变行为的工具：它判断请求是长期目标时，会自己启动评审循环。循环本身受官方的几道保护约束（50 轮上限、连续 3 轮没有进展暂停、停止按钮即暂停），但每一轮都消耗额度。想让它保守一点，改 `plugins/goal-tool/goal.ts` 里的 `CREATE_DESCRIPTION`；想关掉，在全局配置的 `plugins` 里加 `-goal-tool`。
 - 依赖四处官方行为，它们不在类型里，升级官方 OpenCode 后要复核：`/goal` 命令名和参数；`opencode.goal` 这个 RPC 的 `get`；续行消息没有 `description`；续行提示词里的两处标记（`</untrusted_objective>` 和 “Take the next concrete step”）。最后一条变了只是时间线里不再显示评审意见，标签还在。
-- 会话失败时目标会被暂停（原因写作会话的报错）。额度耗尽后被唤醒的会话不会自动恢复目标，要在胶囊里点恢复。
+- 目标自动恢复走官方 `/goal resume`，轮数预算会重置为 1，并注入一条 “The user resumed the goal.” 的续行消息。用户用提示词叫停目标时，评审把目标暂停在当前这一轮结束时，状态里只留下评审的自由文本原因；插件不猜原因文本，只保证不在这一轮结束后立刻恢复，下一次会话成功收尾时才恢复。
 - 工具描述和给模型的说明只有英文。它们是提示词，不是界面文案。

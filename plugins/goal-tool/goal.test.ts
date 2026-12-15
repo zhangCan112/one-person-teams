@@ -1,13 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import {
-  CREATE_DESCRIPTION,
-  CREATE_INPUT,
-  MAX_OBJECTIVE,
-  readGoal,
-  setGoal,
-  type CurrentGoal,
-  type Ports,
-} from "./goal"
+import { CREATE_DESCRIPTION, CREATE_INPUT, MAX_OBJECTIVE, setGoal, type CurrentGoal, type Ports } from "./goal"
 
 /**
  * 三个假接口，`goal` 是官方 goal 插件里已有的目标。默认实现按调用顺序记下碰过哪些；
@@ -192,53 +184,6 @@ describe("setGoal", () => {
       "No goal was set: /goal refused the objective (A goal objective is limited to 4000 characters (got 4001).). Tell the user.",
     )
     expect(calls).toEqual(["session", "goal"])
-  })
-})
-
-describe("readGoal", () => {
-  test("没有目标是 null", () => {
-    expect(readGoal(null)).toBeNull()
-  })
-
-  test("有目标时只留下读的三个字段，其余字段丢掉", () => {
-    const goal = readGoal({
-      id: "g1",
-      objective: "Ship it",
-      status: "active",
-      reason: "Tests still fail",
-      rounds: 3,
-      maxRounds: 50,
-      stalls: 0,
-      boot: "b1",
-      updatedAt: 1,
-    })
-
-    expect(goal).toEqual({ objective: "Ship it", status: "active", reason: "Tests still fail" })
-    expect(readGoal({ id: "g1", objective: "Ship it", status: "complete" })).toEqual({
-      objective: "Ship it",
-      status: "complete",
-    })
-  })
-
-  test("原因不是文字时只是不带原因，目标照样认得", () => {
-    expect(readGoal({ objective: "Ship it", status: "paused", reason: 3 })).toEqual({
-      objective: "Ship it",
-      status: "paused",
-    })
-  })
-
-  test("别的形状一律当作不认识：缺字段、类型不对、状态不认识、不是对象", () => {
-    for (const value of [
-      undefined,
-      "goal",
-      42,
-      {},
-      { objective: "Ship it" },
-      { status: "active" },
-      { objective: 7, status: "active" },
-      { objective: "Ship it", status: "blocked" },
-    ])
-      expect(readGoal(value)).toBe("unknown")
   })
 })
 

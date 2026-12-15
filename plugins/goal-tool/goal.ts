@@ -4,6 +4,8 @@
 // 没有未完的目标才交给官方的 `/goal <objective>` 命令。续行循环、评审、轮数上限和停滞检测都不在这里，
 // 它们属于官方 goal 插件；本插件只是让模型多一个入口。任何一步拿不准，都不设目标。
 
+import type { GoalState } from "./state"
+
 /** 官方 `/goal` 给目标定的长度上限。先在这里挡一次，模型能立刻改；留给官方命令拒绝也是一样的结果。 */
 export const MAX_OBJECTIVE = 4_000
 
@@ -28,28 +30,8 @@ export const CREATE_INPUT = {
   additionalProperties: false,
 } as const
 
-/** 官方 goal 插件登记的一个会话目标。只列本插件读的字段，完整形状见 `@opencode/schema/goal` 的 `State`。 */
-export type CurrentGoal = {
-  readonly objective: string
-  readonly status: "active" | "paused" | "complete"
-  readonly reason?: string | undefined
-}
-
-/**
- * `opencode.goal` 的 `get` 返回的值，按不可信数据收窄：没有目标是 null，有目标是带 `objective` 和 `status`
- * 的对象。别的形状返回 "unknown"，调用方按“读不到”处理，不设目标。
- */
-export function readGoal(value: unknown): CurrentGoal | null | "unknown" {
-  if (value === null) return null
-  if (typeof value !== "object" || value === null) return "unknown"
-
-  const { objective, status, reason } = value as Record<string, unknown>
-
-  if (typeof objective !== "string") return "unknown"
-  if (status !== "active" && status !== "paused" && status !== "complete") return "unknown"
-
-  return typeof reason === "string" ? { objective, status, reason } : { objective, status }
-}
+/** create_goal 判定时读的官方目标字段；完整状态与收窄在 state.ts。 */
+export type CurrentGoal = Pick<GoalState, "objective" | "status" | "reason">
 
 /** 本插件用到的三个官方接口，由入口接上，测试里换成假的。 */
 export type Ports = {

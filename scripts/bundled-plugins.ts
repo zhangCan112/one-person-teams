@@ -37,8 +37,8 @@ const CONSEQUENCE: Record<(typeof BUNDLED_PLUGINS)[number], { zh: string; en: st
     en: `The "Where tokens go" card on the Context insights page will have no data`,
   },
   "goal-tool": {
-    zh: "模型不能自己给会话设目标（/goal 命令不受影响）",
-    en: "The model cannot set a goal for the session itself (the /goal command still works)",
+    zh: "模型不能自己给会话设目标，目标因会话失败等意外暂停后也不会自动恢复（/goal 命令不受影响）",
+    en: "The model cannot set a goal for the session itself, and goals paused by a session failure or another unexpected interruption will not resume by themselves (the /goal command still works)",
   },
   "proactive-compaction": {
     zh: "设置页的「主动压缩」无法读写配置或注入提醒",

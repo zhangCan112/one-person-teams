@@ -34,7 +34,7 @@
 | 技能轨迹（skill-trail 插件） | [skill-trail](features/skill-trail.md) | 洞察页技能排行的取数 | `plugins/skill-trail` |
 | 词元去向（token-meter 插件） | [token-meter](features/token-meter.md) | 洞察页「词元去向」卡 | `plugins/token-meter` |
 | 主动压缩（proactive-compaction） | [proactive-compaction](features/proactive-compaction.md) | 设置 › 主动压缩（`/settings?tab=proactive-compaction`）、工具 `compact_context` | `plugins/proactive-compaction`、`apps/app/src/settings/proactive-compaction` |
-| 目标：`/goal`、目标胶囊、模型自设目标 | [goal](features/goal.md) | 输入框上方胶囊、命令 `/goal`、工具 `create_goal` | `apps/gui-plugins/src/goal`、`plugins/goal-tool` |
+| 目标：`/goal`、目标胶囊、模型自设目标、自动恢复 | [goal](features/goal.md) | 输入框上方胶囊、命令 `/goal`、工具 `create_goal`、自动恢复 `plugins/goal-tool/resume.ts` | `apps/gui-plugins/src/goal`、`plugins/goal-tool` |
 | 阶段目标：`/stages`、阶段胶囊、侧栏页签 | [staged-goals](features/staged-goals.md) | 输入框上方阶段胶囊、侧栏「阶段目标」页签、命令 `/stages` | `plugins/staged-goals`、`scripts/bundled-plugins.ts` |
 | 上下文页签与上下文占用 | [context-panel](features/context-panel.md) | 会话侧栏 › Context | `apps/gui-plugins/src/context` |
 
@@ -70,7 +70,7 @@
 | 语音、voice、通话、麦克风、语音助手 | [voice](features/voice.md) |
 | 标签页、tab、侧栏、sidebar、命令面板、Command palette、快捷键提示、通知、toast、移动端抽屉、深链 | [shell](features/shell.md) |
 | 插件、plugin、GUI 插件、内置插件、插件开关、插件桥接、terminal、文件面板、会话详情、/btw、sources、debug、Office、updater | [plugins](features/plugins.md) |
-| 目标、goal、/goal、续行、goal round、自动继续、评审、轮数、create_goal、goal-tool | [goal](features/goal.md) |
+| 目标、goal、/goal、续行、goal round、自动继续、评审、轮数、create_goal、goal-tool、自动恢复、目标恢复 | [goal](features/goal.md) |
 | 阶段目标、staged-goals、/stages、阶段胶囊、总目标、阶段清单、多阶段目标 | [staged-goals](features/staged-goals.md) |
 | 轨迹、trajectory、请求、请求圆点、系统提示词、工具定义、step、筛选、过滤、搜索、分面、facet、kind:、skill:、tool:、候选、快捷芯片 | [trajectory](features/trajectory.md) |
 | Agent 团队、Agent team、agent-team、子代理、subagent、调用拓扑、工作区配色、Token 占比、全局占比、逐层分摊、套餐内 | [agent-team](features/agent-team.md) |

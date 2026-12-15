@@ -1,16 +1,22 @@
 import { Plugin } from "@opencode/plugin"
-import { readGoal, CREATE_DESCRIPTION, CREATE_INPUT, setGoal } from "./goal"
+import { CREATE_DESCRIPTION, CREATE_INPUT, setGoal } from "./goal"
+import { AutoResumer } from "./resume"
 import { OfficialGoal } from "./rpc"
+import { readGoal } from "./state"
 
 /**
- * goal-tool：让模型自己给会话设目标，不用用户去敲 `/goal`。
+ * goal-tool：目标是同一项能力，这里有两条入口，都只通过官方 goal 插件公开的 RPC 和 `/goal` 命令，不存状态。
  *
- * 只注册一个工具 `create_goal`。模型调用时，本插件读官方 goal 插件登记的当前目标（`opencode.goal` 的 RPC，
- * 进程内直调），确认这是顶层会话、且没有未完的目标，再把目标交给官方的 `/goal <objective>` 命令。之后的
- * 每轮续行、评审、50 轮上限、停滞检测，以及输入框上方的目标胶囊，都是官方 goal 插件和内置界面插件的事。
+ * 1. 模型入口：注册 `create_goal`。模型调用时读官方当前目标，确认是顶层会话且没有未完的目标，再交给官方
+ *    `/goal <objective>`。续行、评审、轮数上限、停滞检测以及目标胶囊都是官方 goal 插件和内置界面插件的事。
+ * 2. harness 保障（自动恢复）：目标因意外中断（额度耗尽、并发限流、API 报错、脚本把会话跑崩、服务重启……）
+ *    被官方暂停后，只要会话重新跑起来并成功收尾，就替用户执行官方 `/goal resume`。用户主动暂停的不恢复；
+ *    会话进行中才被官方停下的不在同一轮结束后立刻恢复。判定细节见 resume.ts。
  *
- * 本插件不存任何状态：目标在官方 goal 插件的存储里，每次调用都现读。托管服务给每个位置各加载一份本插件，
- * 工具在会话所属的那一份里执行，所以不涉及实例之间的协调。
+ * 阶段目标的当前阶段就是一条官方目标，所以自动恢复不需要另做处理。
+ *
+ * 实例：托管服务按位置各加载一份插件。工具在会话所属的那一份里执行；自动恢复按事件位置过滤，只处理自己
+ * 位置上的会话，避免多个实例对同一会话重复发 `/goal resume`。
  */
 export default Plugin.define({
   id: "goal-tool",
@@ -39,6 +45,61 @@ export default Plugin.define({
       })
     })
 
-    return () => void registration.dispose()
+    const directory = ctx.location.directory
+    const resumer = new AutoResumer({
+      goal: async (sessionID) => readGoal(await ctx.rpc(OfficialGoal).get({ sessionID })),
+      resume: (sessionID) => ctx.session.command({ sessionID, name: "goal", text: "resume" }),
+      log: (where, detail) => console.error(`[goal-tool] ${where}: ${detail}`),
+    })
+
+    const owns = async (sessionID: string, eventDirectory: unknown): Promise<boolean> => {
+      if (typeof eventDirectory === "string") return sameDirectory(eventDirectory, directory)
+      const session = await ctx.session.get({ sessionID }).catch(() => undefined)
+      return session !== undefined && sameDirectory(session.location.directory, directory)
+    }
+
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        for await (const event of ctx.event.subscribe({
+          types: [
+            "session.execution.started",
+            "session.execution.succeeded",
+            "session.execution.failed",
+            "session.execution.interrupted",
+            "session.deleted",
+          ],
+          signal: controller.signal,
+        })) {
+          const { sessionID } = event.data
+          if (typeof sessionID !== "string" || sessionID === "") continue
+          const eventDirectory = (event as { location?: { directory?: unknown } }).location?.directory
+          if (!(await owns(sessionID, eventDirectory))) continue
+
+          if (event.type === "session.execution.started") void resumer.started(sessionID)
+          else if (event.type === "session.execution.succeeded") void resumer.succeeded(sessionID)
+          else if (event.type === "session.deleted") void resumer.deleted(sessionID)
+          else void resumer.ended(sessionID)
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) console.error(`[goal-tool] event stream: ${describe(error)}`)
+      }
+    })()
+
+    return () => {
+      controller.abort()
+      void registration.dispose()
+    }
   },
 })
+
+/** 两个目录是否是同一个位置。Windows 的盘符和目录名不区分大小写。 */
+function sameDirectory(left: string, right: string): boolean {
+  const a = left.replace(/[\\/]+$/, "")
+  const b = right.replace(/[\\/]+$/, "")
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b
+}
+
+function describe(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).slice(0, 300) || "unknown error"
+}
