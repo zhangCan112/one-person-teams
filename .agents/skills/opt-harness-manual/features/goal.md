@@ -6,7 +6,7 @@
 
 - 命令：`/goal <objective>` 设定并立即开工；`/goal pause`、`/goal resume`、`/goal clear`；空的 `/goal` 回显当前目标
 - 目标胶囊：输入框上方的活动胶囊行，有目标时出现；点开是目标、已用轮数、最近的原因和操作按钮
-- 工具：`create_goal`，由自定义插件 `plugins/goal-tool` 向模型注册
+- 工具：`create_goal`，由自定义插件 `plugins/goal-tool` 向模型注册（Code Mode，命名空间 `goal`，权限动作仍是 `create_goal`，目录短描述见 `plugins/goal-tool/goal.ts` 的 `CREATE_SHORT_DESCRIPTION`）
 - 自动恢复：意外暂停的目标在会话重新运行并成功收尾后自动回到进行中（同一个 `plugins/goal-tool` 插件，无界面入口）
 - 时间线：设定目标的消息显示成带 `/goal` 徽章的用户消息；每轮续行显示成一行 “Continuing goal · 评审意见”
 

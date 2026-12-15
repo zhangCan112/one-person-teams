@@ -65,7 +65,7 @@ Agent 调用 pinpoint({ title, summary?, points })
   - 每个选择题都自带一个“其他”自定义文本答案，模型不要再添加 “Other” 选项，也不要用 Markdown `- [ ]` 假装选择题。
 - 不合法的参数直接返回模型可读的错误，不创建表单、不等待用户。
 - 工具描述说明何时使用（结构化方案/长文本逐点评审、单选/多选/自由输入问题）、如何拆要点、选择题写法、会阻塞到提交或取消、收到批注与答案后如何修订并再次调用；工具可自行解决的事不要调用。
-- `options.codemode = false`：作为直接工具暴露；`context.automation` 和子会话（`session.parentID`）调用被拒绝。
+- 走默认 Code Mode（命名空间 `pinpoint`，权限动作仍是 `pinpoint`）：目录只显示命名空间短描述 `Use when you want the user to answer questions or review a plan, proposal, or any long text point by point.`，完整描述与 schema 按需 `search`；`context.automation` 和子会话（`session.parentID`）调用被拒绝。
 
 ### 反馈载荷与语义
 

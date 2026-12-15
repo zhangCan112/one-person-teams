@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin"
-import { CREATE_DESCRIPTION, CREATE_INPUT, setGoal } from "./goal"
+import { CREATE_DESCRIPTION, CREATE_SHORT_DESCRIPTION, CREATE_INPUT, setGoal } from "./goal"
 import { AutoResumer } from "./resume"
 import { OfficialGoal } from "./rpc"
 import { readGoal } from "./state"
@@ -22,8 +22,12 @@ export default Plugin.define({
   id: "goal-tool",
   async setup(ctx) {
     const registration = await ctx.tool.transform((tools) => {
+      tools.namespace({ name: "goal", description: CREATE_SHORT_DESCRIPTION })
       tools.add({
         name: "create_goal",
+        // 默认 Code Mode：目录显示 goal 命名空间短描述，完整描述与 schema 按需 search。
+        // permission 保留原来的动作名 create_goal，已有模式与会话权限规则不受命名空间影响。
+        options: { namespace: "goal", permission: "create_goal" },
         description: CREATE_DESCRIPTION,
         input: CREATE_INPUT,
         execute: async (input, context) => {

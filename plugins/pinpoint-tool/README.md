@@ -10,7 +10,7 @@ One Person Teams 自带的 Pinpoint 评审工具：让模型把方案或长文�
 - 插件通过官方公开的 `session.form.create` 创建一张待处理表单：`metadata` 携带 `kind: "pinpoint"`、`version: 1`、可选 `summary` 与要点快照；`fields` 只有一个隐藏字符串字段 `feedback`，界面提交的 `answer.feedback` 是 JSON 字符串。
 - 工具阻塞等待 `form.replied` / `form.cancelled`，先读一次表单详情覆盖竞态，事件流断了用低频轮询兜底；调用被停止时取消表单并返回“已取消”，不把中断当成同意。不设自动超时。
 - 反馈 JSON 形状：`{ version: 1, annotations: [{ pointId, comment, quote? }], answers?: [{ pointId, selected: string[], custom? }], overall?, unannotated: "undecided" | "agreed" }`。同一要点允许多条批注：不带 `quote` 的整点批注，以及带 `quote`（用户选中的文字，≤1000 字符）的引用批注；共至多 100 条。选择题每个要点最多一条答案：`selected` 是选中的选项 id，`custom` 是自定义答案（≤2000 字）。服务端校验后把批注与答案映射回要点，返回给模型：总体意见、逐条批注（带要点 id、标题，引用批注附 `Quote: "…"`）、选择题答案（带 `Selected: 选项标签 [id]` 与 `Custom: …`）、未批注要点，以及用户对未批注要点选的是“未表态”还是“同意”。
-- 只在顶层会话可用；子会话、自动化调用被拒绝。`options.codemode = false` 让它作为直接工具暴露。
+- 只在顶层会话可用；子会话、自动化调用被拒绝。走默认 Code Mode（命名空间 `pinpoint`，权限动作仍是 `pinpoint`），目录显示短描述 `Use when you want the user to answer questions or review a plan, proposal, or any long text point by point.`，完整描述与 schema 按需 `search`。
 - 不存任何插件状态、不注册 RPC；表单随工具调用结束消失（与官方 Question 工具相同）。
 
 ## 文件

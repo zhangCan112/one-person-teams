@@ -5,6 +5,7 @@ One Person Teams 自带的 goal 插件：让模型自己给会话设目标，也
 ## 模型自设目标
 
 - 模型判断用户的请求是一个要跨多轮才能完成的目标时，调用 `create_goal`，本插件把目标交给官方的 `/goal <objective>` 命令。
+- 工具走默认 Code Mode（命名空间 `goal`，权限动作仍是 `create_goal`）：目录只显示命名空间短描述 `Long-running goal; continues across turns until a reviewer confirms completion.`，完整描述与 schema 按需 `search`。
 - 之后的一切都是官方 goal 插件的：每轮空闲时由评审模型判断是否继续，最多 50 轮，连续 3 轮没有进展就暂停。输入框上方的目标胶囊和暂停、恢复、清除按钮照旧。
 - 工具描述决定了模型什么时候主动设目标：用户的请求是要跨多轮完成的目标就可以创建，没说 “goal” 也行；单轮的工作、提问、用户想逐步过目的任务不用。想让它保守或更主动，改 `goal.ts` 里的 `CREATE_DESCRIPTION`。
 - 只在顶层会话里生效。子会话里调用会被拒绝：目标会让会话一轮轮自己续行，而子会话没人看着。

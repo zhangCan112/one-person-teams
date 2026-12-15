@@ -34,6 +34,10 @@ export const PINPOINT_DESCRIPTION =
   "The review also has one overall note field. The call blocks until the user submits, cancels, or stops the call. " +
   "When it returns annotations and answers, revise the work accordingly; if the revision needs another review, call pinpoint again with the updated points."
 
+/** Code Mode 目录里常驻的短描述：用 Use when 句式给出触发条件，完整规则与 schema 按需 search。 */
+export const PINPOINT_SHORT_DESCRIPTION =
+  "Use when you want the user to answer questions or review a plan, proposal, or any long text point by point."
+
 export const PINPOINT_INPUT = {
   type: "object",
   properties: {

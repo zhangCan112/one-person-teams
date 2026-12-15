@@ -16,6 +16,10 @@ export const CREATE_DESCRIPTION =
   "not for single-turn work, questions, or a task the user wants to review step by step. " +
   "It refuses while a goal is active or paused, and in a subagent."
 
+/** Code Mode 目录里常驻的短描述：触发词是长期目标，终止语义是评审确认。 */
+export const CREATE_SHORT_DESCRIPTION =
+  "Long-running goal; continues across turns until a reviewer confirms completion."
+
 /** 工具参数的 JSON Schema。 */
 export const CREATE_INPUT = {
   type: "object",

@@ -4,7 +4,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 
 ## 入口
 
-- 工具：`pinpoint`，由服务端插件 `plugins/pinpoint-tool` 注册（`options.codemode = false`）；只在顶层会话可用，子会话与自动化调用被拒绝
+- 工具：`pinpoint`，由服务端插件 `plugins/pinpoint-tool` 注册（Code Mode，命名空间 `pinpoint`，权限动作仍是 `pinpoint`，目录短描述见 `plugins/pinpoint-tool/review.ts` 的 `PINPOINT_SHORT_DESCRIPTION`）；只在顶层会话可用，子会话与自动化调用被拒绝
 - 侧栏页签：会话侧栏 `pinpoint:review` 面板，每个待处理表单一个 `pinpoint:<formID>` 页签（`width: 560`、`transient`）；收到新表单自动打开
 - 输入框上方胶囊：`pinpoint` 的 `ComposerPill`，有待处理表单时显示，有批注时显示数量；多个待处理表单时列出
 - 命令面板：`pinpoint.open`（打开待评审 → 最新一份）

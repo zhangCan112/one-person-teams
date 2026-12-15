@@ -10,6 +10,7 @@ import {
   parseReviewInput,
   PINPOINT_DESCRIPTION,
   PINPOINT_INPUT,
+  PINPOINT_SHORT_DESCRIPTION,
   type PinpointReview,
 } from "./review"
 
@@ -25,9 +26,12 @@ export default Plugin.define({
   id: "pinpoint-tool",
   async setup(ctx) {
     const registration = await ctx.tool.transform((tools) => {
+      tools.namespace({ name: "pinpoint", description: PINPOINT_SHORT_DESCRIPTION })
       tools.add({
         name: "pinpoint",
-        options: { codemode: false },
+        // 走默认 Code Mode：目录只显示命名空间短描述，完整描述与 schema 由 search 按需取回。
+        // permission 保留原来的动作名 pinpoint，已有模式与会话权限规则不受命名空间影响。
+        options: { namespace: "pinpoint", permission: "pinpoint" },
         description: PINPOINT_DESCRIPTION,
         input: PINPOINT_INPUT,
         execute: async (input, context) => {
