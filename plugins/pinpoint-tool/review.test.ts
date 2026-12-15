@@ -15,6 +15,8 @@ import {
   MAX_POINTS,
   parseFeedback,
   parseReviewInput,
+  PINPOINT_DESCRIPTION,
+  PINPOINT_INPUT,
   type PinpointReview,
 } from "./review"
 
@@ -209,6 +211,21 @@ describe("parseReviewInput", () => {
       expect(result.ok).toBe(false)
       if (!result.ok) expect(result.error.length).toBeGreaterThan(0)
     }
+  })
+
+  test("guides diagrams as declarative Mermaid Markdown and preserves fenced source", () => {
+    const content = "Flow:\n\n```mermaid\nflowchart LR\n  A[Plan] --> B[Review]\n```"
+    const contentDescription = PINPOINT_INPUT.properties.points.items.properties.content.description
+
+    expect(PINPOINT_DESCRIPTION).toContain("```mermaid")
+    expect(PINPOINT_DESCRIPTION).toContain("HTML/CSS")
+    expect(contentDescription).toContain("```mermaid")
+    expect(contentDescription).toContain("HTML/CSS")
+
+    const result = parseReviewInput({ title: "Diagram", points: [{ content }] })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.review.points[0]?.content).toBe(content)
   })
 })
 

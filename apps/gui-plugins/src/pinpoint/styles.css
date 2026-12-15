@@ -276,6 +276,101 @@
   margin-bottom: 10px;
 }
 
+/* --- Mermaid diagrams --- */
+
+/* Match Pinpoint's flat raised cards and let the shared Markdown diagram tokens follow the panel palette. */
+.pp-root .pp-point-content [data-component="markdown-mermaid"] {
+  --pele-bg: var(--pp-raised);
+  --pele-fg: var(--pp-text);
+  --pele-muted: var(--pp-muted);
+  --pele-line: var(--v2-icon-icon-muted);
+  --pele-surface: var(--pp-surface);
+  --pele-surface-alt: var(--v2-background-bg-layer-02);
+  --pele-border: var(--pp-line-strong);
+  --pele-accent: var(--pp-accent);
+  --pele-critical: var(--v2-state-fg-danger);
+  --pele-error: var(--v2-state-fg-danger);
+  --pele-font: var(--font-family-sans);
+  --pele-font-mono: var(--font-family-mono);
+  --pele-radius: 7px;
+
+  min-height: 96px;
+  margin: 10px 0 12px;
+  padding: 14px;
+  overflow: auto;
+  border: 0.5px solid var(--pp-line);
+  border-radius: 11px;
+  background: var(--pp-raised);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--pp-surface) 55%, transparent);
+}
+
+.pp-root
+  .pp-point-content
+  [data-component="markdown-code"][data-mermaid-ready="true"]
+  > [data-component="markdown-mermaid"] {
+  min-height: 0;
+}
+
+/* Width is measured once the diagram is ready: fit moderate diagrams, keep very wide ones readable and scroll. */
+.pp-root .pp-point-content [data-component="markdown-mermaid"] > svg {
+  width: var(--pp-diagram-width, auto);
+  min-width: var(--pp-diagram-width, 0);
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.pp-root
+  .pp-point-content
+  [data-component="markdown"]
+  > [data-markdown-block]:first-child
+  > [data-component="markdown-code"]:first-child
+  > [data-component="markdown-mermaid"] {
+  margin-top: 0;
+}
+
+.pp-root
+  .pp-point-content
+  [data-component="markdown"]
+  > [data-markdown-block]:last-child
+  > [data-component="markdown-code"]:last-child
+  > [data-component="markdown-mermaid"] {
+  margin-bottom: 0;
+}
+
+/* The maximize button stays discoverable in the narrow review panel and gets a surface over diagrams. */
+.pp-root .pp-point-content [data-slot="markdown-mermaid-maximize"] {
+  top: 8px;
+  inset-inline-end: 8px;
+  opacity: 0.72;
+  transition: opacity 140ms var(--pp-ease);
+}
+
+.pp-root .pp-point-content [data-component="markdown-code"]:hover > [data-slot="markdown-mermaid-maximize"],
+.pp-root .pp-point-content [data-slot="markdown-mermaid-maximize"]:focus-within {
+  opacity: 1;
+}
+
+.pp-root .pp-point-content [data-slot="markdown-mermaid-maximize"] button {
+  border-radius: 7px;
+  background-color: color-mix(in srgb, var(--pp-surface) 86%, transparent);
+  color: var(--pp-muted);
+  box-shadow: inset 0 0 0 0.5px var(--pp-line-strong);
+  backdrop-filter: blur(8px);
+  transition:
+    background-color 140ms var(--pp-ease),
+    color 140ms var(--pp-ease),
+    box-shadow 140ms var(--pp-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pp-root .pp-point-content [data-slot="markdown-mermaid-maximize"] button:hover {
+    background-color: var(--pp-surface);
+    color: var(--pp-strong);
+    box-shadow: inset 0 0 0 0.5px var(--pp-line-strong);
+  }
+}
+
 /* --- Choice questions --- */
 
 .pp-choices {

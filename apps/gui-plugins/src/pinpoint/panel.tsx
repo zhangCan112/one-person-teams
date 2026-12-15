@@ -23,6 +23,7 @@ import {
   type PinpointSelectionAnnotation,
   type PinpointUnannotated,
 } from "./codec"
+import { layoutDiagrams } from "./diagrams"
 import { draftOf } from "./drafts"
 import {
   INITIAL_REVIEW_STATE,
@@ -180,6 +181,24 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
   onMount(() => {
     // The floating action is tied to a transient selection; clear it when the browser selection collapses.
     document.addEventListener("selectionchange", handleSelectionChange)
+    const root = rootRef
+    if (!root) return
+    // Mermaid renders asynchronously after Markdown mounts, and the side panel can be resized: re-measure cards as both change.
+    const measure = () => layoutDiagrams(root)
+    measure()
+    const mutations = new MutationObserver(measure)
+    mutations.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-mermaid-ready"],
+    })
+    const resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure)
+    resizes?.observe(root)
+    onCleanup(() => {
+      mutations.disconnect()
+      resizes?.disconnect()
+    })
   })
 
   const setNote = (pointID: string, value: string) => {

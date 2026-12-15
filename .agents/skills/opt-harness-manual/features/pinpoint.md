@@ -20,8 +20,9 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - `apps/gui-plugins/src/pinpoint/drafts.ts` — 草稿读取、空草稿、清理已结束评审的草稿
 - `apps/gui-plugins/src/pinpoint/review-machine.ts` — 提交/取消生命周期状态机（attempt 防迟到结果）
 - `apps/gui-plugins/src/pinpoint/renderer.tsx` — 面板注册、表单同步/自动打开/通知、草稿清理、胶囊、命令
-- `apps/gui-plugins/src/pinpoint/panel.tsx` — 评审面板：要点卡片与就地批注编辑器、选择题选项/自定义输入、总体意见、固定操作栏
-- `apps/gui-plugins/src/pinpoint/styles.css` — 面板样式（用 `--v2-*` 令牌，随主题切换）
+- `apps/gui-plugins/src/pinpoint/panel.tsx` — 评审面板：要点卡片与就地批注编辑器、选择题选项/自定义输入、总体意见、固定操作栏；观察 Mermaid 就绪与面板宽度变化调用 `layoutDiagrams`
+- `apps/gui-plugins/src/pinpoint/diagrams.ts` — 按正文栏宽测量 Mermaid SVG（窄图原尺寸、略宽缩到栏宽、超宽保持 ≥85% 比例并横向滚动），写入 `--pp-diagram-width`
+- `apps/gui-plugins/src/pinpoint/styles.css` — 面板样式（用 `--v2-*` 令牌，随主题切换；含 Mermaid 图表卡片与 `--pele-*` 主题变量映射）
 - `apps/gui-plugins/src/pinpoint/i18n/en.ts`、`apps/gui-plugins/src/pinpoint/icons/pinpoint.svg` — 英文源文案与自定义图标
 
 ## 数据
@@ -48,6 +49,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - 评审快照不可变，批注按要点 id 对应；修订由 Agent 再次调用 `pinpoint`，不要引入原 pinpoint 的 master 标记协议
 - 选中文字批注从 `.pp-point-content[data-point-id]` 内的浏览器选区捕获（只认完全落在同一要点内的选区），保存规范化后的纯文本引用，不保存字符偏移；浮动按钮 `批注所选` 由选区矩形相对面板定位，选区折叠、滚动或点击别处收起；多条引用批注 + 一条整点批注同属该要点
 - 选择题：单选时选其他会清空选项、选选项会取消其他（保留已输入文本但不提交）；多选时其他可与选项并存，`customSelected` 决定是否提交自定义文本；输入非空自定义答案会自动切到其他。已作答的选择题算已处理（进度条与未批注/未作答计数），点击“其他”的 radio/checkbox 或直接在文本域输入都算切换
+- Mermaid 图表：要点 Markdown 的 ` ```mermaid ` 围栏由共享 `apps/session-ui/src/components/markdown.tsx` 渲染成 SVG；Pinpoint 不改共享组件，只在 `styles.css` 映射 `--pele-*` 令牌、卡片表面与常显的最大化按钮，并由 `diagrams.ts` 写入显示宽度（`svg { width/min-width: var(--pp-diagram-width) }` 配合内联 `max-width:100%` 实现窄图居中、宽图横向滚动）。最大化/缩放/平移复用共享 `diagram-preview`；SVG 文本照常可选中引用批注。模型只提供语义化 Mermaid 源，不注入 HTML/CSS 或颜色/样式覆盖
 - 改完界面代码后跑根 `bun run typecheck`、`bun run test`、`bun run lint`；改 `plugins/pinpoint-tool` 后跑该插件的 test/typecheck 并 `bun run plugins:sync`；停用服务端插件在全局配置 `plugins` 加 `-pinpoint-tool`
 
 ## 官方对应
@@ -60,4 +62,5 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - `plugins/pinpoint-tool/review.test.ts` — 输入校验与要点/选项 id 生成、单选多选 `choices` 解析、反馈 JSON（含 `quote`、同要点多条批注、`answers`）解析、模型可见摘要与各类结果
 - `plugins/pinpoint-tool/forms.test.ts` — 表单载荷契约、初始状态/事件/取消/中断等待行为
 - `apps/gui-plugins/src/pinpoint/codec.test.ts` — 表单 metadata 收窄（含选择题）、整点/引用批注与作答计数、反馈载荷构造（含多条引用批注与选择题答案/自定义答案）、草稿清理
+- `apps/gui-plugins/src/pinpoint/diagrams.test.ts` — 图表宽度排版：窄图原尺寸、适宽图缩到栏宽、超宽图保持最小可读比例与异常测量
 - `apps/gui-plugins/src/pinpoint/review-machine.test.ts` — 提交/取消生命周期、失败重试、迟到结果忽略、终态

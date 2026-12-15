@@ -30,6 +30,7 @@ export const PINPOINT_DESCRIPTION =
   "Split the material into self-contained points; each point is either a text review item the user can annotate, or a choice question. " +
   "A choice question sets `choices` with one or more options; single-select is the default and `multiple: true` makes it multi-select. " +
   "The user can always type a custom answer, so do not add an 'Other' option yourself, and do not fake choices with Markdown checkboxes or lists. " +
+  "Point content is Markdown and may include fenced ```mermaid blocks for diagrams (such as flowcharts and sequence diagrams); supply only the Mermaid source, with no raw HTML/CSS or Mermaid color/style overrides, because the panel themes diagrams for light and dark and lets the user maximize and zoom them. " +
   "The review also has one overall note field. The call blocks until the user submits, cancels, or stops the call. " +
   "When it returns annotations and answers, revise the work accordingly; if the revision needs another review, call pinpoint again with the updated points."
 
@@ -65,7 +66,7 @@ export const PINPOINT_INPUT = {
           content: {
             type: "string",
             description:
-              "The point's content in Markdown. For a choice point this is the question or prompt shown above the options. Keep it self-contained and focused on one reviewable idea.",
+              "The point's content in Markdown. For a choice point this is the question or prompt shown above the options. Use fenced ```mermaid blocks for diagrams (Mermaid source only; no raw HTML/CSS or color/style overrides). Keep it self-contained and focused on one reviewable idea.",
           },
           choices: {
             type: "object",
