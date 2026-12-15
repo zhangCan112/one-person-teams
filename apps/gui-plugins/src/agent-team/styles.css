@@ -1678,6 +1678,15 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.at-kv-lines > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
   white-space: normal;
 }
 

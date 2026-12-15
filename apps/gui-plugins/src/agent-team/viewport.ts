@@ -32,6 +32,13 @@ function contentBounds(layout: TopologyLayout): {
     if (item.x + item.width > maxX) maxX = item.x + item.width
     if (item.y + item.height > maxY) maxY = item.y + item.height
   }
+  // The storey bands and their captions belong to the frame too, so a fit never clips them at the canvas edge.
+  for (const band of layout.bands) {
+    if (band.x < minX) minX = band.x
+    if (band.y < minY) minY = band.y
+    if (band.x + band.width > maxX) maxX = band.x + band.width
+    if (band.y + band.height > maxY) maxY = band.y + band.height
+  }
   return { minX, minY, maxX, maxY }
 }
 

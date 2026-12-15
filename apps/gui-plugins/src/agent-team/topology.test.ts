@@ -412,8 +412,28 @@ describe("agent-team topology", () => {
     expectNoOverlap(deepLayout.nodes)
   })
 
-  test("top-left anchors content to the top-left margin and center centers the two-storey layout", () => {
+  test("top-left anchors the framed stage to the top-left margin and center centers the two-storey layout", () => {
     const viewport = { width: 1_200, height: 800 }
+
+    const framedScreenBounds = (
+      layout: ReturnType<typeof layoutTopology>,
+      transform: ReturnType<typeof computeFitTransform>,
+    ) => {
+      const xs = [
+        ...layout.nodes.flatMap((node) => [node.x, node.x + node.width]),
+        ...layout.bands.flatMap((band) => [band.x, band.x + band.width]),
+      ]
+      const ys = [
+        ...layout.nodes.flatMap((node) => [node.y, node.y + node.height]),
+        ...layout.bands.flatMap((band) => [band.y, band.y + band.height]),
+      ]
+      return {
+        minX: Math.min(...xs) * transform.zoom + transform.x,
+        maxX: Math.max(...xs) * transform.zoom + transform.x,
+        minY: Math.min(...ys) * transform.zoom + transform.y,
+        maxY: Math.max(...ys) * transform.zoom + transform.y,
+      }
+    }
 
     const soloGraph = buildTopology({
       currentSessionID: "ses_root",
@@ -423,14 +443,13 @@ describe("agent-team topology", () => {
       untitledLabel: "Untitled",
     })
     const soloLayout = layoutTopology(soloGraph)
-    const soloNode = soloLayout.nodeById.get("ses_root")!
-    const soloTopLeft = computeFitTransform(soloLayout, viewport, "top-left")
-    expect(soloNode.x * soloTopLeft.zoom + soloTopLeft.x).toBe(28)
-    expect(soloNode.y * soloTopLeft.zoom + soloTopLeft.y).toBe(28)
+    const soloTopLeft = framedScreenBounds(soloLayout, computeFitTransform(soloLayout, viewport, "top-left"))
+    expect(soloTopLeft.minX).toBe(28)
+    expect(soloTopLeft.minY).toBe(28)
 
-    const soloCenter = computeFitTransform(soloLayout, viewport, "center")
-    expect(soloNode.x * soloCenter.zoom + soloCenter.x).toBe((viewport.width - soloNode.width) / 2)
-    expect(soloNode.y * soloCenter.zoom + soloCenter.y).toBe((viewport.height - soloNode.height) / 2)
+    const soloCenter = framedScreenBounds(soloLayout, computeFitTransform(soloLayout, viewport, "center"))
+    expect((soloCenter.minX + soloCenter.maxX) / 2).toBe(viewport.width / 2)
+    expect((soloCenter.minY + soloCenter.maxY) / 2).toBe(viewport.height / 2)
 
     const pairGraph = buildTopology({
       currentSessionID: "ses_root",
@@ -443,11 +462,9 @@ describe("agent-team topology", () => {
       untitledLabel: "Untitled",
     })
     const pairLayout = layoutTopology(pairGraph)
-    const pairFit = computeFitTransform(pairLayout, viewport, "top-left")
-    const screenX = (id: string) => pairLayout.nodeById.get(id)!.x * pairFit.zoom + pairFit.x
-    const screenY = (id: string) => pairLayout.nodeById.get(id)!.y * pairFit.zoom + pairFit.y
-    expect(screenX("ses_root")).toBe(28)
-    expect(screenY("ses_root")).toBe(28)
+    const pairFit = framedScreenBounds(pairLayout, computeFitTransform(pairLayout, viewport, "top-left"))
+    expect(pairFit.minX).toBe(28)
+    expect(pairFit.minY).toBe(28)
     expect(pairLayout.nodeById.get("ses_c1")!.y).toBeGreaterThan(pairLayout.nodeById.get("ses_root")!.y)
     expectNoOverlap(pairLayout.nodes)
 
@@ -464,11 +481,9 @@ describe("agent-team topology", () => {
       untitledLabel: "Untitled",
     })
     const multiLayout = layoutTopology(multiGraph)
-    const multiFit = computeFitTransform(multiLayout, viewport, "top-left")
-    const minX = Math.min(...multiLayout.nodes.map((node) => node.x * multiFit.zoom + multiFit.x))
-    const minY = Math.min(...multiLayout.nodes.map((node) => node.y * multiFit.zoom + multiFit.y))
-    expect(minX).toBe(28)
-    expect(minY).toBe(28)
+    const multiFit = framedScreenBounds(multiLayout, computeFitTransform(multiLayout, viewport, "top-left"))
+    expect(multiFit.minX).toBe(28)
+    expect(multiFit.minY).toBe(28)
     expect(multiLayout.nodeById.get("ses_g1")!.x).toBeGreaterThan(multiLayout.nodeById.get("ses_c2")!.x)
     expectNoOverlap(multiLayout.nodes)
   })

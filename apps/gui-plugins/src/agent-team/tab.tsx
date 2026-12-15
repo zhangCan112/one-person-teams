@@ -54,6 +54,9 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
   const [filter, setFilter] = createSignal<FilterMode>("all")
   const [selection, setSelection] = createSignal<Selection>(null)
   const [syncing, setSyncing] = createSignal(false)
+  // Solid stores do not always wake a memo whose builder first read a session before its messages landed; bumping
+  // this revision after each sync pass rebuilds the topology once the syncer has finished writing every session.
+  const [syncRevision, setSyncRevision] = createSignal(0)
   const [refreshTick, setRefreshTick] = createSignal(0)
   const [clockTick, setClockTick] = createSignal(0)
   const [focusMode, setFocusMode] = createSignal(false)
@@ -92,13 +95,16 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
       const location = props.session.directory ? { directory: props.session.directory } : undefined
       setSyncing(true)
       void sync.syncFamily(id, { location, force, signal: controller.signal }).finally(() => {
-        if (!isAborted(controller.signal)) setSyncing(false)
+        if (isAborted(controller.signal)) return
+        setSyncing(false)
+        setSyncRevision((revision) => revision + 1)
       })
     },
   )
 
   const fullGraph = createMemo(() => {
     const id = sessionID()
+    void syncRevision()
     if (!id) return null
     const serverData = data()
     const scope = { server: serverID(), directory: props.session.directory }
@@ -129,7 +135,9 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
     })
     const controller = new AbortController()
     onCleanup(() => controller.abort())
-    void sync.catchUp({ nodeIDs: graph.orderedNodeIDs, parentIDs }, controller.signal)
+    void sync.catchUp({ nodeIDs: graph.orderedNodeIDs, parentIDs }, controller.signal).finally(() => {
+      if (!isAborted(controller.signal)) setSyncRevision((revision) => revision + 1)
+    })
   })
 
   // Tick once per second only while at least one node is actively running.
@@ -709,7 +717,11 @@ export default function AgentTeamTab(props: { session: MountedSession }) {
                 onOpenSession={openSession}
                 onFocusNode={focusNode}
                 parentHasMore={(parentID) => Boolean(parentID && data().session.message.more(parentID))}
-                onLoadOlderParentMessages={(parentID) => sync.loadOlderParentMessages(parentID, ctx.signal)}
+                onLoadOlderParentMessages={(parentID) =>
+                  sync.loadOlderParentMessages(parentID, ctx.signal).finally(() => {
+                    if (!ctx.signal.aborted) setSyncRevision((revision) => revision + 1)
+                  })
+                }
               />
             </div>
           </>

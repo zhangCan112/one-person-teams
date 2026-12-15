@@ -84,9 +84,9 @@ export function createSessionSync(input: {
 }): SessionSync {
   const { client, keyOf } = input
 
-  /** Sessions whose direct children were pulled, and sessions whose messages were pulled. */
+  /** Sessions whose direct children were pulled, and sessions whose messages were pulled, with the last message count. */
   const syncedChildren = new Set<string>()
-  const syncedMessages = new Set<string>()
+  const syncedMessages = new Map<string, number>()
 
   const aborted = (signal: AbortSignal): boolean => signal.aborted
 
@@ -111,13 +111,18 @@ export function createSessionSync(input: {
    */
   const syncMessagesOnce = async (sessionID: string, signal: AbortSignal, overwrite = false): Promise<void> => {
     const key = keyOf(sessionID)
-    if (!overwrite && syncedMessages.has(key)) return
+    if (!overwrite && syncedMessages.has(key)) {
+      const recorded = syncedMessages.get(key) ?? 0
+      // The window retains only open tabs and a few recent roots, so another session's transcript can be evicted
+      // after we synced it. A recorded non-empty transcript that is now empty is pulled again.
+      if (recorded === 0 || client.listMessages(sessionID).length > 0) return
+    }
     const ok = await client.syncMessages(sessionID).then(
       () => true,
       () => false,
     )
     if (aborted(signal)) return
-    if (ok) syncedMessages.add(key)
+    if (ok) syncedMessages.set(key, client.listMessages(sessionID).length)
   }
 
   const lookup = (id: string): SessionInfo | undefined => client.listSessions().find((item) => item.id === id)
@@ -156,6 +161,7 @@ export function createSessionSync(input: {
     }
 
     const visited = new Set<string>()
+    const messageTargets = new Set<string>()
     const mainQueue: string[] = [rootID]
     const seenMains = new Set<string>([rootID])
 
@@ -182,6 +188,7 @@ export function createSessionSync(input: {
         const directChildren = client.listSessions().filter((item) => item.id && item.parentID === current)
 
         if (directChildren.length > 0 || current === mainRoot || current === startID) {
+          messageTargets.add(current)
           await syncMessagesOnce(current, signal, force)
           if (aborted(signal)) return
         }
@@ -207,6 +214,15 @@ export function createSessionSync(input: {
           }
         }
       }
+    }
+
+    // Adding peer sessions changes the session list, which lets the window's transcript retention evict
+    // non-current roots mid-sync. Re-check every message target once the list has settled.
+    for (const id of messageTargets) {
+      if (aborted(signal)) return
+      // Only a target that succeeded earlier in this pass can have been evicted; failed pulls stay for a later sync.
+      if (!syncedMessages.has(keyOf(id))) continue
+      await syncMessagesOnce(id, signal)
     }
   }
 

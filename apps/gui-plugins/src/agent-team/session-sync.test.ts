@@ -289,6 +289,32 @@ describe("agent-team session sync", () => {
     expect(callsOf(fake.calls, "session", "ses_g").length).toBe(1)
   })
 
+  test("a transcript evicted from the window is pulled again by the next family sync or catchUp", async () => {
+    const fake = createFakeClient({
+      sessions: [makeSession("ses_root"), makeSession("ses_peer")],
+      messages: {
+        ses_root: [peerMessage("m1", 1_100, "session_create", "ses_peer")],
+        ses_peer: [peerMessage("m2", 1_200, "send_message", "ses_root")],
+      },
+    })
+    const sync = createSessionSync({ client: fake.client, keyOf: (id) => id })
+
+    await sync.syncFamily("ses_root", { signal: new AbortController().signal })
+    expect(idsOf(fake.calls, "messages")).toEqual(["ses_root", "ses_peer"])
+
+    // The window's transcript retention keeps only open/recent roots, so a peer main transcript can disappear
+    // from the store after it was synced. Reading messages no longer sees the recorded non-empty transcript.
+    fake.messages.delete("ses_peer")
+    await sync.syncFamily("ses_root", { signal: new AbortController().signal })
+    expect(idsOf(fake.calls, "messages")).toEqual(["ses_root", "ses_peer", "ses_peer"])
+
+    // catchUp also repairs an evicted transcript without re-pulling intact ones.
+    fake.messages.delete("ses_root")
+    fake.messages.set("ses_peer", [peerMessage("m2", 1_200, "send_message", "ses_root")])
+    await sync.catchUp({ nodeIDs: [], parentIDs: ["ses_root", "ses_peer"] }, new AbortController().signal)
+    expect(idsOf(fake.calls, "messages")).toEqual(["ses_root", "ses_peer", "ses_peer", "ses_root"])
+  })
+
   test("catchUp syncs only sessions not seen yet and marks each only after its sync succeeds", async () => {
     const fake = createFakeClient({
       sessions: [makeSession("ses_root"), makeSession("ses_a", "ses_root")],
