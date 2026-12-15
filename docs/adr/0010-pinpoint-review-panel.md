@@ -29,5 +29,5 @@ One Person Teams 内置 Pinpoint 能力：Agent 通过工具 `pinpoint` 把方�
 - 待处理请求随官方表单生命周期消失：刷新页面可恢复，托管服务重启/插件重载/工具调用中断会结束评审，不做持久化恢复与历史记录。
 - 批注粒度为一个要点一条整点批注 + 多条所选中文字引用批注（`annotations[].quote`，仅保存引用文本，不做字符偏移或跨要点选区）+ 一条总体意见，不做直接改写原文或原有标记协议；以后要做更细的锚点可在不可变快照上追加字段，不需要引入 master 文档。
 - 扩展：要点可通过 `choices` 成为单选/多选问题（`metadata.points[].choices`），界面始终提供“其他”自由输入，答案放在反馈的 `answers` 数组；文本要点与 `answers` 可混合在一个评审里。后续替换官方 Question 工具的能力就绪后，Pinpoint 可承接问题型评审点。
-- 扩展：要点 Markdown 支持 ` ```mermaid ` 围栏图。渲染复用共享 `@opt-harness/session-ui` Markdown 与 pele，Pinpoint 只负责图表卡片外观（`--pp-*`/`--pele-*` 令牌）、按 560px 栏宽测量排版（宽图保持最小可读比例并横向滚动）和最大化入口（共享 `diagram-preview` 缩放/平移）。模型只提供 Mermaid 源码，不注入 HTML/CSS 或 Mermaid 颜色/样式覆盖，外观由界面主题决定。
+- 扩展：要点 Markdown 支持 ` ```mermaid ` 围栏图。Pinpoint 通过 `MarkdownProvider codeBlocks` 接管 Mermaid 围栏，复用共享 `renderMermaidSvg`（Pele）与 `diagram-preview`（最大化缩放/平移），自绘卡片提供：按栏宽测量排版（宽图保持最小可读比例并横向滚动）、自动分角色主题配色、只读源码↔图表切换、点击节点/连线/参与者/消息/注释/子图或源码行进行同一行级目标的批注、点击空白处标注整图。草稿与反馈新增可选 `diagram: { block, line?, id?, label?, kind? }`；服务端按不可变快照校验块序号与行号，源码视图和标注 UI 永不改写原始 Mermaid 文本。模型只提供语义化 Mermaid 源码，不注入 HTML/CSS 或颜色/样式覆盖，外观由界面主题决定。
 - 沿用 `session.form` 公开契约（`metadata.kind = "pinpoint"`、隐藏字段 `feedback` 的 JSON 字符串、`form.created/replied/cancelled` 事件）；升级官方 OpenCode 后需复核这一契约。

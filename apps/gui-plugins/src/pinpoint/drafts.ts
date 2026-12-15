@@ -1,4 +1,10 @@
-import type { PinpointChoiceDraft, PinpointDraftLike, PinpointReview, PinpointUnannotated } from "./codec"
+import type {
+  PinpointChoiceDraft,
+  PinpointDiagramAnnotation,
+  PinpointDraftLike,
+  PinpointReview,
+  PinpointUnannotated,
+} from "./codec"
 
 const EMPTY: PinpointDraftLike = Object.freeze({
   overall: "",
@@ -20,7 +26,10 @@ export function draftOf(value: DraftStoreValue | undefined, formID: string): Pin
 export function emptyDraft(): {
   overall: string
   points: Record<string, string>
-  selections: Record<string, Array<{ id: string; quote: string; comment: string }>>
+  selections: Record<
+    string,
+    Array<{ id: string; quote: string; comment: string; diagram?: PinpointDiagramAnnotation }>
+  >
   answers: Record<string, PinpointChoiceDraft>
   unannotated: PinpointUnannotated
 } {

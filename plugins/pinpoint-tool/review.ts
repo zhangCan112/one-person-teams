@@ -3,6 +3,8 @@
 // 一次调用是一份不可变评审快照：模型给标题、可选摘要和若干要点，用户在界面上逐点批注后提交。
 // 快照在评审期间不变，所以反馈直接用要点 id 对应，不需要原 pinpoint 的 master 标记、重锚或孤儿守卫。
 
+import { mermaidBlocks } from "./mermaid"
+
 export const PINPOINT_KIND = "pinpoint"
 export const PINPOINT_VERSION = 1
 export const FEEDBACK_FIELD = "feedback"
@@ -23,6 +25,9 @@ export const MAX_OPTION_ID = 64
 export const MAX_OPTION_LABEL = 200
 export const MAX_OPTION_DESCRIPTION = 1_000
 export const MAX_CHOICE_CUSTOM = 2_000
+export const MAX_DIAGRAM_ELEMENT_ID = 200
+export const MAX_DIAGRAM_LABEL = 500
+export const MAX_DIAGRAM_KIND = 64
 
 export const PINPOINT_DESCRIPTION =
   "Ask the user to review a plan, proposal, or long text point by point in the Pinpoint panel, and wait for their annotations and answers. " +
@@ -30,7 +35,8 @@ export const PINPOINT_DESCRIPTION =
   "Split the material into self-contained points; each point is either a text review item the user can annotate, or a choice question. " +
   "A choice question sets `choices` with one or more options; single-select is the default and `multiple: true` makes it multi-select. " +
   "The user can always type a custom answer, so do not add an 'Other' option yourself, and do not fake choices with Markdown checkboxes or lists. " +
-  "Point content is Markdown and may include fenced ```mermaid blocks for diagrams (such as flowcharts and sequence diagrams); supply only the Mermaid source, with no raw HTML/CSS or Mermaid color/style overrides, because the panel themes diagrams for light and dark and lets the user maximize and zoom them. " +
+  "Point content is Markdown and may include fenced ```mermaid blocks for diagrams (such as flowcharts and sequence diagrams); supply only the Mermaid source, with no raw HTML/CSS or Mermaid color/style overrides, because the panel automatically themes diagrams for light and dark and lets the user toggle source, maximize, and zoom them. " +
+  "The user can annotate a specific diagram element or Mermaid source line; such an annotation reports the element and its source line, so update that line in the Mermaid source. " +
   "The review also has one overall note field. The call blocks until the user submits, cancels, or stops the call. " +
   "When it returns annotations and answers, revise the work accordingly; if the revision needs another review, call pinpoint again with the updated points."
 
@@ -349,10 +355,24 @@ export function parseReviewInput(input: unknown): ReviewParseResult {
   }
 }
 
+export interface PinpointDiagramAnnotation {
+  /** 1-based Mermaid block index within the point's Markdown content. */
+  readonly block: number
+  /** 1-based line inside that Mermaid block; omitted for a whole-diagram annotation or an unmapped element. */
+  readonly line?: number
+  /** Rendered element id when the annotation came from a diagram element. */
+  readonly id?: string
+  /** Rendered element label or source text summary for the user and model. */
+  readonly label?: string
+  /** Element kind such as node, edge, participant, message, note, or group. */
+  readonly kind?: string
+}
+
 export interface PinpointAnnotation {
   readonly pointId: string
   readonly comment: string
   readonly quote?: string
+  readonly diagram?: PinpointDiagramAnnotation
 }
 
 export interface PinpointChoiceAnswer {
@@ -372,6 +392,53 @@ export interface PinpointFeedback {
 export type FeedbackParseResult =
   | { readonly ok: true; readonly feedback: PinpointFeedback }
   | { readonly ok: false; readonly error: string }
+
+type DiagramParseResult = { readonly ok: true; readonly diagram?: PinpointDiagramAnnotation } | { readonly ok: false; readonly error: string }
+
+function parseDiagram(raw: unknown, index: number): DiagramParseResult {
+  if (raw === undefined) return { ok: true }
+  const path = `feedback.annotations[${index}].diagram`
+  if (!isRecord(raw)) return { ok: false, error: `${path} must be an object when provided` }
+
+  const rawBlock = raw.block
+  if (typeof rawBlock !== "number" || !Number.isInteger(rawBlock) || rawBlock < 1)
+    return { ok: false, error: `${path}.block must be a positive integer` }
+  const block = rawBlock
+
+  const rawLine = raw.line
+  if (rawLine !== undefined && (typeof rawLine !== "number" || !Number.isInteger(rawLine) || rawLine < 1))
+    return { ok: false, error: `${path}.line must be a positive integer when provided` }
+  const line = rawLine as number | undefined
+
+  const optional = (key: "id" | "label" | "kind", max: number): { readonly ok: true; readonly value?: string } | { readonly ok: false; readonly error: string } => {
+    const value = raw[key]
+    if (value === undefined) return { ok: true }
+    if (typeof value !== "string") return { ok: false, error: `${path}.${key} must be a string when provided` }
+    const trimmed = value.trim()
+    if (!trimmed) return { ok: true }
+    if (trimmed.length > max)
+      return { ok: false, error: `${path}.${key} is limited to ${max} characters (got ${trimmed.length})` }
+    return { ok: true, value: trimmed }
+  }
+
+  const id = optional("id", MAX_DIAGRAM_ELEMENT_ID)
+  if (!id.ok) return id
+  const label = optional("label", MAX_DIAGRAM_LABEL)
+  if (!label.ok) return label
+  const kind = optional("kind", MAX_DIAGRAM_KIND)
+  if (!kind.ok) return kind
+
+  return {
+    ok: true,
+    diagram: {
+      block,
+      ...(line !== undefined ? { line } : {}),
+      ...(id.value ? { id: id.value } : {}),
+      ...(label.value ? { label: label.value } : {}),
+      ...(kind.value ? { kind: kind.value } : {}),
+    },
+  }
+}
 
 /** 表单回答里 feedback 字段的 JSON → 结构化反馈。界面构造的载荷也再检查一遍，形状不对就说清楚。 */
 export function parseFeedback(answer: unknown): FeedbackParseResult {
@@ -418,7 +485,15 @@ export function parseFeedback(answer: unknown): FeedbackParseResult {
         ok: false,
         error: `feedback.annotations[${index}].quote is limited to ${MAX_QUOTE} characters (got ${quote.length})`,
       }
-    annotations.push(quote ? { pointId, comment, quote } : { pointId, comment })
+    const parsedDiagram = parseDiagram(item.diagram, index)
+    if (!parsedDiagram.ok) return parsedDiagram
+    const diagram = parsedDiagram.diagram
+    annotations.push({
+      pointId,
+      comment,
+      ...(quote ? { quote } : {}),
+      ...(diagram ? { diagram } : {}),
+    })
   }
 
   const rawAnswers = decoded.answers
@@ -500,6 +575,33 @@ export function parseFeedback(answer: unknown): FeedbackParseResult {
   }
 }
 
+export type FeedbackTargetValidation = { readonly ok: true } | { readonly ok: false; readonly error: string }
+
+/** Diagram annotations must point at a Mermaid block and line that exist in the immutable review snapshot. */
+export function validateFeedbackTargets(review: PinpointReview, feedback: PinpointFeedback): FeedbackTargetValidation {
+  const byID = new Map(review.points.map((point) => [point.id, point]))
+  for (let index = 0; index < feedback.annotations.length; index++) {
+    const annotation = feedback.annotations[index]!
+    const diagram = annotation.diagram
+    if (!diagram) continue
+    const point = byID.get(annotation.pointId)
+    if (!point) return { ok: false, error: `feedback.annotations[${index}] refers to unknown point "${annotation.pointId}"` }
+    const blocks = mermaidBlocks(point.content)
+    const block = blocks[diagram.block - 1]
+    if (!block)
+      return {
+        ok: false,
+        error: `feedback.annotations[${index}].diagram.block ${diagram.block} does not exist in point "${point.id}"`,
+      }
+    if (diagram.line !== undefined && diagram.line > block.lines.length)
+      return {
+        ok: false,
+        error: `feedback.annotations[${index}].diagram.line ${diagram.line} is outside Mermaid diagram ${diagram.block} of point "${point.id}" (${block.lines.length} lines)`,
+      }
+  }
+  return { ok: true }
+}
+
 export interface PinpointToolResult {
   readonly content: string
   readonly metadata: {
@@ -514,6 +616,17 @@ export interface PinpointToolResult {
 function pointLabel(index: number, point: PinpointPoint): string {
   const title = point.title ? `${point.title}` : `Point ${index + 1}`
   return `[${point.id}] ${title}`
+}
+
+function diagramElementDescriptor(diagram: PinpointDiagramAnnotation): string | undefined {
+  const label = diagram.label?.replace(/\s+/g, " ").trim()
+  const kind = diagram.kind?.trim()
+  const id = diagram.id?.trim()
+  const name = [kind, label ? `"${label.replace(/"/g, "'")}"` : undefined].filter((part): part is string => !!part).join(" ")
+  if (name && id) return `${name} (id: ${id})`
+  if (name) return name
+  if (id) return `id: ${id}`
+  return undefined
 }
 
 function quoteComment(comment: string): string {
@@ -551,6 +664,22 @@ export function formatSubmitted(review: PinpointReview, feedback: PinpointFeedba
     annotations.forEach((entry, index) => {
       lines.push(`${index + 1}. ${pointLabel(entry.index, entry.point)}`)
       if (entry.quote) lines.push(`  Quote: "${entry.quote}"`)
+      if (entry.diagram) {
+        const block = mermaidBlocks(entry.point.content)[entry.diagram.block - 1]
+        const descriptor = diagramElementDescriptor(entry.diagram)
+        const placement =
+          entry.diagram.line !== undefined
+            ? `line ${entry.diagram.line}`
+            : descriptor
+              ? undefined
+              : "whole diagram"
+        const target = [placement, descriptor].filter((part): part is string => !!part)
+        lines.push(`  Diagram ${entry.diagram.block}${target.length > 0 ? ` · ${target.join(" · ")}` : ""}`)
+        if (entry.diagram.line !== undefined && block) {
+          const sourceLine = block.lines[entry.diagram.line - 1]
+          if (sourceLine !== undefined) lines.push(`  Source: ${sourceLine.trim() || "(blank line)"}`)
+        }
+      }
       lines.push(quoteComment(entry.comment))
     })
   }

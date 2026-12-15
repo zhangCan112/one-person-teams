@@ -38,10 +38,35 @@ export interface PinpointFormLike {
   readonly metadata?: unknown
 }
 
+export interface PinpointDiagramAnnotation {
+  /** 1-based Mermaid block index inside the point's Markdown content. */
+  readonly block: number
+  /** 1-based line inside the Mermaid block; omitted for whole-diagram annotations. */
+  readonly line?: number
+  /** Rendered element id when the annotation targets a diagram element. */
+  readonly id?: string
+  /** Element or source text summary shown on the annotation card. */
+  readonly label?: string
+  /** Element kind such as node, edge, participant, message, note, or group. */
+  readonly kind?: string
+}
+
 export interface PinpointSelectionAnnotation {
   readonly id: string
   readonly quote: string
   readonly comment: string
+  readonly diagram?: PinpointDiagramAnnotation
+}
+
+/** Two diagram annotations share a draft when they point at the same block and line, or at the same whole diagram. */
+export function diagramTargetKey(target: PinpointDiagramAnnotation): string {
+  if (target.line !== undefined) return `line:${target.line}`
+  if (target.kind || target.id || target.label) return `element:${target.kind ?? ""}:${target.id ?? ""}:${target.label ?? ""}`
+  return "whole"
+}
+
+export function sameDiagramTarget(a: PinpointDiagramAnnotation, b: PinpointDiagramAnnotation): boolean {
+  return a.block === b.block && diagramTargetKey(a) === diagramTargetKey(b)
 }
 
 export interface PinpointChoiceDraft {
@@ -206,16 +231,45 @@ export function draftIsEmpty(review: PinpointReview, draft: PinpointDraftLike): 
   return annotationCount(review, draft) === 0 && answeredChoiceCount(review, draft) === 0 && !draft.overall.trim()
 }
 
+function feedbackDiagram(target: PinpointDiagramAnnotation): PinpointDiagramAnnotation | undefined {
+  if (!Number.isInteger(target.block) || target.block < 1) return undefined
+  const line = target.line !== undefined && Number.isInteger(target.line) && target.line >= 1 ? target.line : undefined
+  const clean = (value: string | undefined) => {
+    const trimmed = value?.trim()
+    return trimmed ? trimmed : undefined
+  }
+  const id = clean(target.id)
+  const label = clean(target.label)
+  const kind = clean(target.kind)
+  return {
+    block: target.block,
+    ...(line !== undefined ? { line } : {}),
+    ...(id ? { id } : {}),
+    ...(label ? { label } : {}),
+    ...(kind ? { kind } : {}),
+  }
+}
+
 /** 构造 session.form.reply 的 answer：feedback 字段是 JSON 字符串。 */
 export function buildFeedbackAnswer(
   review: PinpointReview,
   draft: PinpointDraftLike,
 ): { readonly [FEEDBACK_FIELD]: string } {
   const annotations = review.points.flatMap((point) => {
-    const entries: Array<{ pointId: string; comment: string; quote?: string }> = []
+    const entries: Array<{
+      pointId: string
+      comment: string
+      quote?: string
+      diagram?: PinpointDiagramAnnotation
+    }> = []
     for (const item of selectionsOf(draft, point.id)) {
       const comment = item.comment.trim()
       if (!comment) continue
+      const diagram = item.diagram ? feedbackDiagram(item.diagram) : undefined
+      if (diagram) {
+        entries.push({ pointId: point.id, comment, diagram })
+        continue
+      }
       const quote = item.quote.trim()
       entries.push(quote ? { pointId: point.id, comment, quote } : { pointId: point.id, comment })
     }

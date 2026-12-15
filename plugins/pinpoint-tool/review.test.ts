@@ -17,6 +17,8 @@ import {
   parseReviewInput,
   PINPOINT_DESCRIPTION,
   PINPOINT_INPUT,
+  validateFeedbackTargets,
+  type PinpointFeedback,
   type PinpointReview,
 } from "./review"
 
@@ -299,6 +301,68 @@ describe("parseFeedback", () => {
     })
   })
 
+  test("reads diagram element and whole-diagram annotations without touching source text", () => {
+    const result = parseFeedback(
+      encode({
+        version: 1,
+        annotations: [
+          { pointId: "flow", comment: " Add retries. ", diagram: { block: 1, line: 3, id: " L_B_C_0 ", label: " 接口 ", kind: " edge " } },
+          { pointId: "flow", comment: "  Simplify the whole figure. ", diagram: { block: 1 } },
+          { pointId: "flow", comment: " Line only. ", diagram: { block: 2, line: 1, label: "接口", id: "", kind: "" } },
+        ],
+      }),
+    )
+
+    expect(result).toEqual({
+      ok: true,
+      feedback: {
+        version: 1,
+        annotations: [
+          {
+            pointId: "flow",
+            comment: "Add retries.",
+            diagram: { block: 1, line: 3, id: "L_B_C_0", label: "接口", kind: "edge" },
+          },
+          {
+            pointId: "flow",
+            comment: "Simplify the whole figure.",
+            diagram: { block: 1 },
+          },
+          {
+            pointId: "flow",
+            comment: "Line only.",
+            diagram: { block: 2, line: 1, label: "接口" },
+          },
+        ],
+        answers: [],
+        unannotated: "undecided",
+      },
+    })
+  })
+
+  test("rejects malformed diagram annotation targets", () => {
+    const diagramCases: unknown[] = [
+      null,
+      "node",
+      {},
+      { block: 0 },
+      { block: 1.5 },
+      { block: "1" },
+      { block: 1, line: 0 },
+      { block: 1, line: 1.2 },
+      { block: 1, line: "2" },
+      { block: 1, line: 2, id: 5 },
+      { block: 1, line: 2, id: "x".repeat(201) },
+      { block: 1, line: 2, label: "x".repeat(501) },
+      { block: 1, line: 2, kind: "x".repeat(65) },
+    ]
+
+    for (const diagram of diagramCases) {
+      const result = parseFeedback(encode({ version: 1, annotations: [{ pointId: "p1", comment: "x", diagram }] }))
+      expect(result.ok).toBe(false)
+    }
+  })
+
   test("rejects malformed payloads", () => {
     const inputs: unknown[] = [
       undefined,
@@ -443,6 +507,59 @@ describe("formatting tool results", () => {
     })
     expect(all.content).toContain("Every point received an annotation or answer.")
     expect(all.metadata.annotationCount).toBe(2)
+  })
+
+  test("formats diagram annotations with element labels, source lines, and whole-diagram scope", () => {
+    const diagramReview: PinpointReview = {
+      title: "Diagram plan",
+      points: [
+        {
+          id: "flow",
+          title: "Flow",
+          content: "Intro\n\n```mermaid\nflowchart LR\n  A[需求] --> B[接口]\n  B --> C{评审}\n```\n\nOutro",
+        },
+      ],
+    }
+    const feedback: PinpointFeedback = {
+      version: 1,
+      annotations: [
+        { pointId: "flow", comment: "缓存响应。", diagram: { block: 1, line: 3, id: "B", label: "接口", kind: "node" } },
+        { pointId: "flow", comment: "拆成两步。", diagram: { block: 1, line: 2, id: "L_A_B_0", label: "需求 -> 接口", kind: "edge" } },
+        { pointId: "flow", comment: "整体简化。", diagram: { block: 1 } },
+        { pointId: "flow", comment: "保留原文。", quote: "Outro" },
+      ],
+      answers: [],
+      unannotated: "undecided",
+    }
+
+    expect(validateFeedbackTargets(diagramReview, feedback)).toEqual({ ok: true })
+    const result = formatSubmitted(diagramReview, feedback)
+    expect(result.content).toContain('1. [flow] Flow\n  Diagram 1 · line 3 · node "接口" (id: B)\n  Source: B --> C{评审}\n  缓存响应。')
+    expect(result.content).toContain(
+      '2. [flow] Flow\n  Diagram 1 · line 2 · edge "需求 -> 接口" (id: L_A_B_0)\n  Source: A[需求] --> B[接口]\n  拆成两步。',
+    )
+    expect(result.content).toContain("3. [flow] Flow\n  Diagram 1 · whole diagram\n  整体简化。")
+    expect(result.content).toContain('4. [flow] Flow\n  Quote: "Outro"\n  保留原文。')
+    expect(result.metadata.annotationCount).toBe(4)
+  })
+
+  test("rejects diagram annotations whose block or line is not in the review snapshot", () => {
+    const diagramReview: PinpointReview = {
+      title: "Broken",
+      points: [{ id: "flow", content: "```mermaid\nflowchart LR\n  A --> B\n```" }],
+    }
+    const feedback = (diagram: { block: number; line?: number }, pointId = "flow"): PinpointFeedback => ({
+      version: 1,
+      annotations: [{ pointId, comment: "note", diagram }],
+      answers: [],
+      unannotated: "undecided",
+    })
+
+    expect(validateFeedbackTargets(diagramReview, feedback({ block: 1, line: 2 }))).toEqual({ ok: true })
+    expect(validateFeedbackTargets(diagramReview, feedback({ block: 1 }))).toEqual({ ok: true })
+    expect(validateFeedbackTargets(diagramReview, feedback({ block: 2, line: 1 }))).toMatchObject({ ok: false })
+    expect(validateFeedbackTargets(diagramReview, feedback({ block: 1, line: 4 }))).toMatchObject({ ok: false })
+    expect(validateFeedbackTargets(diagramReview, feedback({ block: 1, line: 1 }, "missing"))).toMatchObject({ ok: false })
   })
 
   test("cancelled, invalid, unavailable, and unreadable feedback have distinct outcomes", () => {

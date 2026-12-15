@@ -8,9 +8,11 @@ import {
   choiceAnswerOf,
   decodePendingReviews,
   decodeReview,
+  diagramTargetKey,
   draftIsEmpty,
   FEEDBACK_FIELD,
   pointCommentCount,
+  sameDiagramTarget,
   unannotatedCount,
   type PinpointDraftLike,
   type PinpointReview,
@@ -344,6 +346,57 @@ describe("draft helpers and feedback payload", () => {
       overall: "Overall",
       unannotated: "undecided",
     })
+  })
+
+  test("builds diagram annotations with stable targets and keeps source quote out of them", () => {
+    const answer = buildFeedbackAnswer(review, {
+      overall: "",
+      points: {},
+      selections: {
+        p1: [
+          {
+            id: "d1",
+            quote: "B --> C{评审}",
+            comment: "  缓存响应  ",
+            diagram: { block: 1, line: 3, id: " B ", label: " 接口 ", kind: " node " },
+          },
+          { id: "d2", quote: "flowchart LR", comment: "整体简化", diagram: { block: 1 } },
+          { id: "d3", quote: "line", comment: "  ", diagram: { block: 1, line: 2 } },
+        ],
+        p2: [
+          { id: "s1", quote: "  raw text  ", comment: "quote note" },
+          { id: "d4", quote: "x", comment: "no valid block", diagram: { block: 0, line: 1 } },
+        ],
+      },
+      unannotated: "undecided",
+    })
+
+    expect(JSON.parse(answer[FEEDBACK_FIELD]!)).toEqual({
+      version: 1,
+      annotations: [
+        {
+          pointId: "p1",
+          comment: "缓存响应",
+          diagram: { block: 1, line: 3, id: "B", label: "接口", kind: "node" },
+        },
+        { pointId: "p1", comment: "整体简化", diagram: { block: 1 } },
+        { pointId: "p2", comment: "quote note", quote: "raw text" },
+        { pointId: "p2", comment: "no valid block", quote: "x" },
+      ],
+      unannotated: "undecided",
+    })
+  })
+
+  test("compares diagram targets by block and line or whole-diagram identity", () => {
+    const line = { block: 1, line: 3, id: "B", label: "接口", kind: "node" }
+    expect(diagramTargetKey({ block: 1 })).toBe("whole")
+    expect(diagramTargetKey({ block: 1, line: 3 })).toBe("line:3")
+    expect(sameDiagramTarget({ block: 1, line: 3 }, line)).toBe(true)
+    expect(sameDiagramTarget({ block: 2, line: 3 }, line)).toBe(false)
+    expect(sameDiagramTarget({ block: 1 }, { block: 1 })).toBe(true)
+    expect(sameDiagramTarget({ block: 1 }, line)).toBe(false)
+    expect(sameDiagramTarget({ block: 1, id: "x", kind: "node" }, { block: 1, id: "x", kind: "node" })).toBe(true)
+    expect(sameDiagramTarget({ block: 1, id: "x", kind: "node" }, { block: 1, id: "y", kind: "node" })).toBe(false)
   })
 
   test("reads empty drafts and prunes resolved reviews", () => {

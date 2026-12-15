@@ -11,6 +11,7 @@ import {
   PINPOINT_DESCRIPTION,
   PINPOINT_INPUT,
   PINPOINT_SHORT_DESCRIPTION,
+  validateFeedbackTargets,
   type PinpointReview,
 } from "./review"
 
@@ -82,6 +83,8 @@ export default Plugin.define({
 
           const feedback = parseFeedback(outcome.answer)
           if (!feedback.ok) return formatInvalidFeedback(review, feedback.error)
+          const targets = validateFeedbackTargets(review, feedback.feedback)
+          if (!targets.ok) return formatInvalidFeedback(review, targets.error)
           return formatSubmitted(review, feedback.feedback)
         },
       })

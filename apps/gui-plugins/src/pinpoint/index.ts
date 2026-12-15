@@ -4,10 +4,19 @@ import { Plugin, Store } from "@opencode/plugin/gui"
 import en from "./i18n/en"
 import pinpoint from "./icons/pinpoint.svg?raw"
 
+export const PinpointDiagramTarget = Schema.Struct({
+  block: Schema.Number,
+  line: Schema.optional(Schema.Number),
+  id: Schema.optional(Schema.String),
+  label: Schema.optional(Schema.String),
+  kind: Schema.optional(Schema.String),
+})
+
 export const PinpointSelection = Schema.Struct({
   id: Schema.String,
   quote: Schema.String,
   comment: Schema.String,
+  diagram: Schema.optional(PinpointDiagramTarget),
 })
 
 export const PinpointChoiceAnswer = Schema.Struct({

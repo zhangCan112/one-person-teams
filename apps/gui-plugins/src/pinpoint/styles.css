@@ -278,8 +278,116 @@
 
 /* --- Mermaid diagrams --- */
 
-/* Match Pinpoint's flat raised cards and let the shared Markdown diagram tokens follow the panel palette. */
-.pp-root .pp-point-content [data-component="markdown-mermaid"] {
+/* Automatic categorical palette for Pele diagrams; each tone mixes a hue into the active theme surface. */
+:is(.pp-root, [data-component="diagram-preview"]) {
+  --pp-tone-blue-fill: color-mix(in srgb, var(--v2-blue-500) 16%, var(--v2-background-bg-base));
+  --pp-tone-blue-stroke: color-mix(in srgb, var(--v2-blue-600) 62%, var(--v2-text-text-base));
+  --pp-tone-violet-fill: color-mix(in srgb, var(--v2-purple-500) 16%, var(--v2-background-bg-base));
+  --pp-tone-violet-stroke: color-mix(in srgb, var(--v2-purple-600) 62%, var(--v2-text-text-base));
+  --pp-tone-teal-fill: color-mix(in srgb, var(--v2-cyan-500) 15%, var(--v2-background-bg-base));
+  --pp-tone-teal-stroke: color-mix(in srgb, var(--v2-cyan-800) 68%, var(--v2-text-text-base));
+  --pp-tone-green-fill: color-mix(in srgb, var(--v2-green-500) 15%, var(--v2-background-bg-base));
+  --pp-tone-green-stroke: color-mix(in srgb, var(--v2-green-800) 68%, var(--v2-text-text-base));
+  --pp-tone-amber-fill: color-mix(in srgb, var(--v2-yellow-400) 22%, var(--v2-background-bg-base));
+  --pp-tone-amber-stroke: color-mix(in srgb, var(--v2-yellow-800) 72%, var(--v2-text-text-base));
+  --pp-tone-rose-fill: color-mix(in srgb, var(--v2-pink-400) 15%, var(--v2-background-bg-base));
+  --pp-tone-rose-stroke: color-mix(in srgb, var(--v2-pink-800) 66%, var(--v2-text-text-base));
+  --pp-tone-slate-fill: color-mix(in srgb, var(--v2-grey-500) 14%, var(--v2-background-bg-base));
+  --pp-tone-slate-stroke: color-mix(in srgb, var(--v2-grey-500) 55%, var(--v2-text-text-base));
+  --pp-tone-note-fill: color-mix(in srgb, var(--v2-yellow-400) 30%, var(--v2-background-bg-base));
+  --pp-tone-note-stroke: color-mix(in srgb, var(--v2-yellow-800) 65%, var(--v2-text-text-base));
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) [data-pp-tone="blue"] {
+  --_a: var(--pp-tone-blue-fill);
+  --_s: var(--pp-tone-blue-fill);
+  --_b: var(--pp-tone-blue-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) [data-pp-tone="violet"] {
+  --_a: var(--pp-tone-violet-fill);
+  --_s: var(--pp-tone-violet-fill);
+  --_b: var(--pp-tone-violet-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) [data-pp-tone="teal"] {
+  --_a: var(--pp-tone-teal-fill);
+  --_s: var(--pp-tone-teal-fill);
+  --_b: var(--pp-tone-teal-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) [data-pp-tone="green"] {
+  --_a: var(--pp-tone-green-fill);
+  --_s: var(--pp-tone-green-fill);
+  --_b: var(--pp-tone-green-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) [data-pp-tone="amber"] {
+  --_a: var(--pp-tone-amber-fill);
+  --_s: var(--pp-tone-amber-fill);
+  --_b: var(--pp-tone-amber-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) [data-pp-tone="rose"] {
+  --_a: var(--pp-tone-rose-fill);
+  --_s: var(--pp-tone-rose-fill);
+  --_b: var(--pp-tone-rose-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) [data-pp-tone="slate"] {
+  --_a: var(--pp-tone-slate-fill);
+  --_s: var(--pp-tone-slate-fill);
+  --_b: var(--pp-tone-slate-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) [data-pp-tone="note"] {
+  --_a: var(--pp-tone-note-fill);
+  --_s: var(--pp-tone-note-fill);
+  --_b: var(--pp-tone-note-stroke);
+}
+
+/* The custom Mermaid block owns its card; hide the shared Markdown code chrome around it. */
+.pp-root .pp-point-content [data-slot="markdown-code-content"] {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.pp-root .pp-point-content [data-component="markdown-code"][data-code-content] > [data-slot="markdown-code-toolbar"] {
+  display: none;
+}
+
+.pp-point-content .pp-diagram {
+  position: relative;
+  margin: 10px 0 12px;
+}
+
+.pp-root
+  .pp-point-content
+  [data-component="markdown"]
+  > [data-markdown-block]:first-child
+  > [data-component="markdown-code"]:first-child
+  .pp-diagram {
+  margin-top: 0;
+}
+
+.pp-root
+  .pp-point-content
+  [data-component="markdown"]
+  > [data-markdown-block]:last-child
+  > [data-component="markdown-code"]:last-child
+  .pp-diagram {
+  margin-bottom: 0;
+}
+
+.pp-diagram[data-view="source"] .pp-diagram-card {
+  display: none;
+}
+
+.pp-diagram:not([data-view="source"]) .pp-diagram-source {
+  display: none;
+}
+
+.pp-diagram-card {
   --pele-bg: var(--pp-raised);
   --pele-fg: var(--pp-text);
   --pele-muted: var(--pp-muted);
@@ -295,7 +403,6 @@
   --pele-radius: 7px;
 
   min-height: 96px;
-  margin: 10px 0 12px;
   padding: 14px;
   overflow: auto;
   border: 0.5px solid var(--pp-line);
@@ -304,15 +411,23 @@
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--pp-surface) 55%, transparent);
 }
 
-.pp-root
-  .pp-point-content
-  [data-component="markdown-code"][data-mermaid-ready="true"]
-  > [data-component="markdown-mermaid"] {
+.pp-diagram[data-ready="true"] .pp-diagram-card {
   min-height: 0;
 }
 
-/* Width is measured once the diagram is ready: fit moderate diagrams, keep very wide ones readable and scroll. */
-.pp-root .pp-point-content [data-component="markdown-mermaid"] > svg {
+.pp-diagram[data-annotated] .pp-diagram-card {
+  border-color: var(--pp-accent-line);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--pp-surface) 55%, transparent),
+    0 0 0 3px var(--pp-accent-soft);
+}
+
+.pp-diagram-svg {
+  min-width: 0;
+}
+
+.pp-diagram-svg > svg {
+  display: block;
   width: var(--pp-diagram-width, auto);
   min-width: var(--pp-diagram-width, 0);
   max-width: 100%;
@@ -320,55 +435,268 @@
   margin: 0 auto;
 }
 
-.pp-root
-  .pp-point-content
-  [data-component="markdown"]
-  > [data-markdown-block]:first-child
-  > [data-component="markdown-code"]:first-child
-  > [data-component="markdown-mermaid"] {
-  margin-top: 0;
-}
-
-.pp-root
-  .pp-point-content
-  [data-component="markdown"]
-  > [data-markdown-block]:last-child
-  > [data-component="markdown-code"]:last-child
-  > [data-component="markdown-mermaid"] {
-  margin-bottom: 0;
-}
-
-/* The maximize button stays discoverable in the narrow review panel and gets a surface over diagrams. */
-.pp-root .pp-point-content [data-slot="markdown-mermaid-maximize"] {
+.pp-diagram-toolbar {
+  position: absolute;
   top: 8px;
   inset-inline-end: 8px;
-  opacity: 0.72;
-  transition: opacity 140ms var(--pp-ease);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
-.pp-root .pp-point-content [data-component="markdown-code"]:hover > [data-slot="markdown-mermaid-maximize"],
-.pp-root .pp-point-content [data-slot="markdown-mermaid-maximize"]:focus-within {
-  opacity: 1;
-}
-
-.pp-root .pp-point-content [data-slot="markdown-mermaid-maximize"] button {
+.pp-diagram-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  min-width: 24px;
+  padding: 0 8px;
+  border: 0;
   border-radius: 7px;
-  background-color: color-mix(in srgb, var(--pp-surface) 86%, transparent);
+  background: color-mix(in srgb, var(--pp-surface) 86%, transparent);
   color: var(--pp-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: -0.02px;
   box-shadow: inset 0 0 0 0.5px var(--pp-line-strong);
   backdrop-filter: blur(8px);
+  cursor: pointer;
   transition:
     background-color 140ms var(--pp-ease),
     color 140ms var(--pp-ease),
-    box-shadow 140ms var(--pp-ease);
+    box-shadow 140ms var(--pp-ease),
+    transform 100ms var(--pp-ease);
+}
+
+.pp-diagram-tool--icon {
+  width: 24px;
+  padding: 0;
+}
+
+.pp-diagram-tool [data-slot="icon-svg"] {
+  color: currentColor;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .pp-root .pp-point-content [data-slot="markdown-mermaid-maximize"] button:hover {
-    background-color: var(--pp-surface);
+  .pp-diagram-tool:hover {
+    background: var(--pp-surface);
     color: var(--pp-strong);
     box-shadow: inset 0 0 0 0.5px var(--pp-line-strong);
   }
+}
+
+.pp-diagram-tool:active {
+  transform: scale(0.97);
+}
+
+.pp-diagram-tool:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: 2px;
+}
+
+.pp-diagram-source {
+  overflow: hidden;
+  border: 0.5px solid var(--pp-line);
+  border-radius: 11px;
+  background: var(--pp-raised);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--pp-surface) 55%, transparent);
+}
+
+.pp-diagram-source-head {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 14px;
+  color: var(--pp-faint);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.pp-diagram-source-lines {
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.pp-diagram-source-line {
+  --pp-source-row-bg: var(--pp-raised);
+
+  display: grid;
+  grid-template-columns: 34px minmax(max-content, 1fr);
+  align-items: start;
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  padding: 0 12px 0 0;
+  border: 0;
+  background: var(--pp-source-row-bg);
+  color: var(--pp-text);
+  font-family: var(--font-family-mono);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: left;
+  white-space: pre;
+  cursor: pointer;
+  transition: background-color 120ms var(--pp-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pp-diagram-source-line:hover:not(:disabled) {
+    --pp-source-row-bg: color-mix(in srgb, var(--pp-text) 5%, var(--pp-raised));
+  }
+}
+
+.pp-diagram-source-line[data-pp-annotated] {
+  --pp-source-row-bg: color-mix(in srgb, var(--pp-accent) 10%, var(--pp-raised));
+  box-shadow: inset 2px 0 0 var(--pp-accent);
+}
+
+.pp-diagram-source-line:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: -2px;
+}
+
+.pp-diagram-source-line:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.pp-diagram-source-number {
+  position: sticky;
+  left: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding-right: 8px;
+  background: var(--pp-source-row-bg);
+  color: var(--pp-faint);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.pp-diagram-source-line[data-pp-annotated] .pp-diagram-source-number {
+  color: var(--pp-accent);
+}
+
+.pp-root .pp-diagram-source-code {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--pp-text);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  white-space: pre;
+}
+
+/* Element annotation targets, hover affordance, and annotated highlights. */
+.pp-root .pp-diagram-svg [data-pp-element] {
+  cursor: pointer;
+}
+
+.pp-diagram[data-disabled="true"] .pp-diagram-svg [data-pp-element] {
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pp-diagram:not([data-disabled="true"]) .pp-diagram-svg [data-pp-element]:hover {
+    filter: drop-shadow(0 0 2px color-mix(in srgb, var(--pp-accent) 45%, transparent));
+  }
+
+  .pp-diagram:not([data-disabled="true"]) .pp-diagram-svg g.pele-edge[data-pp-element]:hover
+    > path:not(.pele-marker):not(.pp-diagram-hit) {
+    stroke: var(--pp-accent);
+  }
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) .pp-diagram-hit {
+  pointer-events: stroke;
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) [data-pp-element][data-pp-annotated] {
+  --_b: var(--pp-accent);
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--pp-accent) 55%, transparent));
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) [data-pp-element][data-pp-annotated]
+  :is(rect, path, circle, ellipse, polygon, polyline):not(.pp-diagram-hit) {
+  stroke-width: 1.8;
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) g.pele-edge[data-pp-annotated]
+  > path:not(.pele-marker):not(.pp-diagram-hit) {
+  stroke: var(--pp-accent);
+  stroke-width: 2;
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) g.pele-edge[data-pp-annotated] > .pele-marker {
+  fill: var(--pp-accent);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) g.pele-edge-label[data-pp-annotated] rect {
+  stroke: var(--pp-accent);
+  stroke-width: 1;
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) g.pele-note[data-pp-tone="note"] > rect {
+  fill: var(--pp-tone-note-fill);
+  stroke: var(--pp-tone-note-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) g.pele-note[data-pp-annotated] > rect {
+  stroke: var(--pp-accent);
+  stroke-width: 1.8;
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) path.pele-lifeline[data-pp-tone] {
+  stroke: var(--pp-tone-slate-stroke);
+  stroke-width: 1.2;
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) path.pele-lifeline[data-pp-tone="blue"] {
+  stroke: var(--pp-tone-blue-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) path.pele-lifeline[data-pp-tone="violet"] {
+  stroke: var(--pp-tone-violet-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) path.pele-lifeline[data-pp-tone="teal"] {
+  stroke: var(--pp-tone-teal-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) path.pele-lifeline[data-pp-tone="green"] {
+  stroke: var(--pp-tone-green-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) path.pele-lifeline[data-pp-tone="amber"] {
+  stroke: var(--pp-tone-amber-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) path.pele-lifeline[data-pp-tone="rose"] {
+  stroke: var(--pp-tone-rose-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) path.pele-lifeline[data-pp-annotated] {
+  stroke: var(--pp-accent);
+  stroke-width: 2;
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) rect.pele-activation[data-pp-tone] {
+  fill: var(--pp-tone-slate-fill);
+  stroke: var(--pp-tone-slate-stroke);
+}
+
+:is(.pp-root .pp-diagram-svg, [data-component="diagram-preview"]) path.pele-slice[data-pp-annotated] {
+  stroke: var(--pp-accent);
+  stroke-width: 2;
 }
 
 /* --- Choice questions --- */
@@ -739,6 +1067,34 @@
   font-size: 11.5px;
   line-height: 17px;
   letter-spacing: -0.01px;
+}
+
+.pp-selection-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.pp-selection-meta {
+  overflow: hidden;
+  color: var(--pp-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pp-selection-text--code {
+  color: var(--pp-text);
+  font-family: var(--font-family-mono);
+  font-size: 11.5px;
+  line-height: 17px;
+  letter-spacing: 0;
+  white-space: pre;
 }
 
 .pp-selection-input {

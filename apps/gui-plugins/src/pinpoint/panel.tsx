@@ -1,9 +1,13 @@
-import { For, Show, createMemo, createSignal, createUniqueId, onCleanup, onMount } from "solid-js"
+import { For, Show, createMemo, createSignal, createUniqueId, getOwner, onCleanup, onMount, runWithOwner } from "solid-js"
 import { createStore } from "solid-js/store"
+import { render } from "solid-js/web"
 import { Icon } from "@opt-harness/ui/icon"
 import { Loader } from "@opt-harness/ui/loader"
+import { DiagramPreview } from "@opt-harness/ui/diagram-preview"
+import { useDialog } from "@opt-harness/ui/context/dialog"
 import { Markdown } from "@opt-harness/session-ui/markdown"
-import { usePlugin, type MountedSession } from "@opencode/plugin/gui"
+import { MarkdownProvider, type MarkdownCodeBlocks } from "@opt-harness/session-ui/context/markdown"
+import { createKeyed, usePlugin, type MountedSession } from "@opencode/plugin/gui"
 import { uuid } from "@opencode/util/uuid"
 import type definition from "./index"
 import {
@@ -14,17 +18,20 @@ import {
   choiceAnswered,
   choiceAnswerOf,
   draftIsEmpty,
+  sameDiagramTarget,
   selectionsOf,
   unannotatedCount,
   type PinpointChoiceDraft,
   type PinpointChoices,
+  type PinpointDiagramAnnotation,
   type PinpointPoint,
   type PinpointReview,
   type PinpointSelectionAnnotation,
   type PinpointUnannotated,
 } from "./codec"
-import { layoutDiagrams } from "./diagrams"
 import { draftOf } from "./drafts"
+import { PinpointMermaid } from "./mermaid-block"
+import { mermaidBlocks } from "./mermaid-source"
 import {
   INITIAL_REVIEW_STATE,
   reviewBusy,
@@ -43,10 +50,15 @@ type EditableAnswer = { selected: string[]; custom: string; customSelected: bool
 type EditableDraft = {
   overall: string
   points: Record<string, string>
-  selections?: Record<string, Array<{ id: string; quote: string; comment: string }>>
+  selections?: Record<
+    string,
+    Array<{ id: string; quote: string; comment: string; diagram?: PinpointDiagramAnnotation }>
+  >
   answers?: Record<string, EditableAnswer | undefined>
   unannotated: PinpointUnannotated
 }
+
+type SelectionFocus = { readonly id: string; readonly token: number }
 
 type PendingSelection = {
   readonly pointID: string
@@ -84,9 +96,14 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
   const [state, setState] = createSignal<ReviewState>(INITIAL_REVIEW_STATE)
   const [editors, setEditors] = createStore<Record<string, boolean | undefined>>({})
   const [pendingSelection, setPendingSelection] = createSignal<PendingSelection | undefined>()
-  const [focusSelection, setFocusSelection] = createSignal<string | undefined>()
+  const [focusSelection, setFocusSelection] = createSignal<SelectionFocus | undefined>()
   const timers = new Map<number, ReturnType<typeof setTimeout>>()
+  let focusToken = 0
   let rootRef: HTMLDivElement | undefined
+
+  const requestFocus = (id: string) => {
+    setFocusSelection({ id, token: ++focusToken })
+  }
 
   const busy = () => reviewBusy(state())
   const error = () => reviewError(state())
@@ -181,24 +198,6 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
   onMount(() => {
     // The floating action is tied to a transient selection; clear it when the browser selection collapses.
     document.addEventListener("selectionchange", handleSelectionChange)
-    const root = rootRef
-    if (!root) return
-    // Mermaid renders asynchronously after Markdown mounts, and the side panel can be resized: re-measure cards as both change.
-    const measure = () => layoutDiagrams(root)
-    measure()
-    const mutations = new MutationObserver(measure)
-    mutations.observe(root, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["data-mermaid-ready"],
-    })
-    const resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure)
-    resizes?.observe(root)
-    onCleanup(() => {
-      mutations.disconnect()
-      resizes?.disconnect()
-    })
   })
 
   const setNote = (pointID: string, value: string) => {
@@ -223,9 +222,26 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
       list.push({ id, quote, comment: "" })
       selections[pointID] = list
     })
-    setFocusSelection(id)
+    requestFocus(id)
     setPendingSelection(undefined)
     window.getSelection()?.removeAllRanges()
+  }
+
+  const openDiagramAnnotation = (pointID: string, target: PinpointDiagramAnnotation, quote: string) => {
+    if (state().status !== "editing") return
+    const existing = selectionsOf(draft(), pointID).find((item) => item.diagram && sameDiagramTarget(item.diagram, target))
+    if (existing) {
+      requestFocus(existing.id)
+      return
+    }
+    const id = uuid()
+    mutateDraft((entry) => {
+      const selections = (entry.selections ??= {})
+      const list = selections[pointID] ?? []
+      list.push({ id, quote, comment: "", diagram: target })
+      selections[pointID] = list
+    })
+    requestFocus(id)
   }
 
   const setSelectionNote = (pointID: string, id: string, value: string) => {
@@ -464,7 +480,7 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
                   selections={selections()}
                   answer={choiceAnswerOf(draft(), point.id)}
                   addressed={annotated() || answered()}
-                  focusSelectionId={focusSelection()}
+                  focusSelection={focusSelection()}
                   open={editorOpen(point.id, note())}
                   autofocus={!!editors[point.id] && note().trim().length === 0}
                   disabled={busy()}
@@ -474,6 +490,7 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
                   onChoicePick={(optionID) => pickChoice(point, optionID)}
                   onChoiceCustomSelected={(selected) => setChoiceCustomSelected(point, selected)}
                   onChoiceCustomInput={(value) => setChoiceCustomText(point, value)}
+                  onDiagramAnnotate={(target, quote) => openDiagramAnnotation(point.id, target, quote)}
                   onSelectionInput={(id, value) => setSelectionNote(point.id, id, value)}
                   onSelectionRemove={(id) => removeSelectionNote(point.id, id)}
                 />
@@ -615,7 +632,7 @@ function PointSection(props: {
   selections: readonly PinpointSelectionAnnotation[]
   answer: PinpointChoiceDraft
   addressed: boolean
-  focusSelectionId?: string
+  focusSelection?: SelectionFocus
   open: boolean
   autofocus: boolean
   disabled: boolean
@@ -625,10 +642,50 @@ function PointSection(props: {
   onChoicePick: (optionID: string) => void
   onChoiceCustomSelected: (selected: boolean) => void
   onChoiceCustomInput: (value: string) => void
+  onDiagramAnnotate: (target: PinpointDiagramAnnotation, quote: string) => void
   onSelectionInput: (id: string, value: string) => void
   onSelectionRemove: (id: string) => void
 }) {
   const ctx = usePlugin<typeof definition>()
+  const dialog = useDialog()
+  const owner = getOwner()
+  const diagrams = mermaidBlocks(props.point.content)
+  const diagramMatch = { render: new Set(["mermaid"]), actions: new Set<string>() }
+  const usedDiagramSources = new Map<string, number>()
+  const codeBlocks: MarkdownCodeBlocks = {
+    current: () => diagramMatch,
+    actions: () => [],
+    render: (target, block, fallback) => {
+      if (block.language !== "mermaid") return undefined
+      const candidates = diagrams
+        .map((candidate, index) => ({ candidate, index: index + 1 }))
+        .filter((entry) => entry.candidate.source === block.code)
+      const seen = usedDiagramSources.get(block.code) ?? 0
+      usedDiagramSources.set(block.code, seen + 1)
+      const initialBlock = candidates[Math.min(seen, candidates.length - 1)]?.index ?? 1
+      return runWithOwner(owner, () =>
+        render(
+          () => (
+            <PinpointMermaid
+              ctx={ctx}
+              source={block.code}
+              blocks={diagrams}
+              initialBlock={initialBlock}
+              fallback={fallback}
+              annotations={() => props.selections}
+              disabled={props.disabled}
+              onAnnotate={(target, quote) => props.onDiagramAnnotate(target, quote)}
+              onMaximize={(svg) => {
+                const clone = svg.cloneNode(true) as SVGSVGElement
+                dialog.show(() => <DiagramPreview svg={clone} />)
+              }}
+            />
+          ),
+          target,
+        ),
+      )
+    },
+  }
 
   return (
     <section class="pp-point" data-annotated={props.addressed || undefined} data-slot="pinpoint-point">
@@ -644,7 +701,9 @@ function PointSection(props: {
           )}
         </Show>
         <div class="pp-point-content" data-slot="pinpoint-point-content" data-point-id={props.point.id} dir="auto">
-          <Markdown text={props.point.content} />
+          <MarkdownProvider codeBlocks={codeBlocks}>
+            <Markdown text={props.point.content} />
+          </MarkdownProvider>
         </div>
         <Show when={props.point.choices}>
           {(choices) => (
@@ -664,7 +723,7 @@ function PointSection(props: {
             {(item) => (
               <SelectionNote
                 item={item}
-                autofocus={props.focusSelectionId === item.id}
+                focus={props.focusSelection}
                 disabled={props.disabled}
                 onInput={(value) => props.onSelectionInput(item.id, value)}
                 onRemove={() => props.onSelectionRemove(item.id)}
@@ -801,7 +860,7 @@ function ChoiceGroup(props: {
 
 function SelectionNote(props: {
   item: PinpointSelectionAnnotation
-  autofocus: boolean
+  focus?: SelectionFocus
   disabled: boolean
   onInput: (value: string) => void
   onRemove: () => void
@@ -810,22 +869,64 @@ function SelectionNote(props: {
   let textarea: HTMLTextAreaElement | undefined
   let card: HTMLDivElement | undefined
 
-  onMount(() => {
-    if (!props.autofocus) return
-    textarea?.focus({ preventScroll: true })
-    card?.scrollIntoView({
-      block: "nearest",
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-    })
-  })
+  createKeyed(
+    () => (props.focus?.id === props.item.id ? props.focus.token : 0),
+    (token) => {
+      if (!token) return
+      textarea?.focus({ preventScroll: true })
+      card?.scrollIntoView({
+        block: "nearest",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      })
+    },
+  )
+
+  const diagram = () => props.item.diagram
+  const meta = () => {
+    const target = diagram()
+    if (!target) return ""
+    if (target.line !== undefined) {
+      const label = target.label || target.id || target.kind || ""
+      if (label) {
+        return ctx.t("diagram.cardElement", {
+          block: String(target.block),
+          line: String(target.line),
+          label,
+        })
+      }
+      return ctx.t("diagram.cardLine", { block: String(target.block), line: String(target.line) })
+    }
+    const label = target.label || target.id || target.kind || ""
+    if (label) return ctx.t("diagram.cardElementOnly", { block: String(target.block), label })
+    return ctx.t("diagram.cardWhole", { block: String(target.block) })
+  }
 
   return (
-    <div class="pp-selection-card" data-slot="pinpoint-selection" ref={card}>
+    <div
+      class="pp-selection-card"
+      data-slot="pinpoint-selection"
+      data-diagram={diagram() ? "true" : undefined}
+      ref={card}
+    >
       <div class="pp-selection-quote">
         <span class="pp-selection-rule" aria-hidden="true" />
-        <span class="pp-selection-text" dir="auto">
-          {props.item.quote}
-        </span>
+        <Show
+          when={diagram()}
+          fallback={
+            <span class="pp-selection-text" dir="auto">
+              {props.item.quote}
+            </span>
+          }
+        >
+          <span class="pp-selection-copy">
+            <span class="pp-selection-meta" dir="auto">
+              {meta()}
+            </span>
+            <span class="pp-selection-text pp-selection-text--code" dir="ltr">
+              {props.item.quote}
+            </span>
+          </span>
+        </Show>
         <button
           type="button"
           class="pp-note-remove"
@@ -843,8 +944,8 @@ function SelectionNote(props: {
         dir="auto"
         value={props.item.comment}
         disabled={props.disabled}
-        placeholder={ctx.t("selection.placeholder")}
-        aria-label={ctx.t("selection.aria")}
+        placeholder={diagram() ? ctx.t("diagram.placeholder") : ctx.t("selection.placeholder")}
+        aria-label={diagram() ? ctx.t("diagram.aria") : ctx.t("selection.aria")}
         onInput={(event) => props.onInput(event.currentTarget.value)}
       />
     </div>
