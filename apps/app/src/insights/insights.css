@@ -6,38 +6,57 @@
    3. 文字遵守 13px 行高不低于紧凑行高的排版规则。 */
 
 .insights-screen {
-  --ins-card-radius: 12px;
+  --ins-card-radius: 16px;
   --ins-surface-border: var(--v2-border-border-muted);
   color: var(--v2-text-text-base);
+  background: var(--v2-background-bg-deep);
 }
 
 .insights-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   flex-wrap: wrap;
   min-width: 0;
-  padding: 14px 16px 12px;
+  padding: 22px 24px 18px;
   border-bottom: 0.5px solid var(--v2-border-border-muted);
   background: var(--v2-background-bg-base);
 }
 
 .ins-header-title {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ins-header-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 
 .ins-title {
   margin: 0;
   min-width: 0;
-  font-size: 15px;
-  line-height: 20px;
+  font-size: 22px;
+  line-height: 28px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.025em;
   color: var(--v2-text-text-base);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ins-subtitle {
+  margin: 0;
+  min-width: 0;
+  color: var(--v2-text-text-muted);
+  font-size: 12px;
+  line-height: var(--line-height-compact);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -47,7 +66,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
   min-width: 0;
   margin-left: auto;
@@ -58,17 +77,23 @@
 }
 
 .ins-server {
-  height: 34px;
+  height: 38px;
   border: 1px solid var(--v2-border-border-muted);
-  background: var(--v2-background-bg-layer-01);
+  background: var(--v2-background-bg-base);
   color: var(--v2-text-text-base);
-  border-radius: 10px;
-  padding: 0 10px;
+  border-radius: 12px;
+  padding: 0 12px;
   font-size: 12px;
   line-height: 16px;
   max-width: 200px;
   min-width: 0;
   cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ins-server:hover {
+  border-color: var(--v2-border-border-strong);
+  background: var(--v2-background-bg-layer-01);
 }
 
 /* 段选：轻量分段控件，选中态用抬升的底片而不是彩色高亮。 */
@@ -77,9 +102,9 @@
   display: inline-flex;
   align-items: stretch;
   gap: 2px;
-  padding: 2px;
-  border: 0.5px solid var(--v2-border-border-muted);
-  border-radius: 10px;
+  padding: 3px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 12px;
   background: var(--v2-background-bg-layer-01);
   min-width: 0;
 }
@@ -89,11 +114,11 @@
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
   color: var(--v2-text-text-muted);
-  padding: 0 11px;
-  min-height: 28px;
+  padding: 0 13px;
+  min-height: 30px;
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
@@ -107,14 +132,11 @@
   background: var(--v2-overlay-simple-overlay-hover);
 }
 
-.ins-range-active {
-  color: var(--v2-text-text-base);
-  background: var(--v2-background-bg-base);
-  box-shadow: 0 0 0 0.5px var(--v2-border-border-muted), var(--v2-elevation-elements);
-}
-
+.ins-range-active,
 .ins-range-active:hover {
-  background: var(--v2-background-bg-base);
+  color: var(--v2-text-text-inverse);
+  background: var(--v2-background-bg-inverse);
+  box-shadow: none;
 }
 
 button:focus-visible,
@@ -130,8 +152,8 @@ select:focus-visible,
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px 16px 18px;
+  gap: 16px;
+  padding: 20px 24px 28px;
   overflow-y: auto;
 }
 
@@ -151,14 +173,14 @@ select:focus-visible,
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 180px;
-  padding: 24px;
+  min-height: 200px;
+  padding: 28px;
   text-align: center;
   font-size: 13px;
   color: var(--v2-text-text-muted);
   border: 1px dashed var(--v2-border-border-base);
   border-radius: var(--ins-card-radius);
-  background: var(--v2-background-bg-layer-01);
+  background: var(--v2-background-bg-base);
 }
 
 .ins-board-item {
@@ -221,11 +243,13 @@ select:focus-visible,
 /* 布局风格：间距/行半径由布局函数给出，这里只调节卡片内边距的疏密。 */
 
 .ins-board[data-layout="compact"] .uikit-stat {
-  padding: 10px 8px;
+  padding: 12px 14px;
+  gap: 4px;
 }
 
 .ins-board[data-layout="spacious"] .uikit-stat {
-  padding: 16px 14px;
+  padding: 20px 22px;
+  gap: 8px;
 }
 
 /* 卡片：层底色 + 发丝内描边，标题下 0.5px 分隔线。 */
@@ -238,7 +262,7 @@ select:focus-visible,
 
 .ins-card-fill > .uikit-bars {
   flex: 1;
-  min-height: 170px;
+  min-height: 190px;
 }
 
 .ins-card-fill > .uikit-heat {
@@ -252,28 +276,28 @@ select:focus-visible,
 }
 
 .ins-card {
-  background: var(--v2-background-bg-layer-01);
+  background: var(--v2-background-bg-base);
   border-radius: var(--ins-card-radius);
-  padding: 12px 14px 14px;
+  padding: 16px 18px 18px;
   min-width: 0;
-  box-shadow: inset 0 0 0 0.5px var(--ins-surface-border);
+  box-shadow: var(--v2-elevation-raised);
 }
 
 .ins-board[data-layout="compact"] .ins-card {
-  padding: 9px 11px 11px;
+  padding: 12px 14px 14px;
 }
 
 .ins-board[data-layout="spacious"] .ins-card {
-  padding: 15px 17px 17px;
+  padding: 20px 22px 22px;
 }
 
 .ins-card-head {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: 10px;
   min-width: 0;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
   border-bottom: 0.5px solid var(--v2-border-border-muted);
 }
 
@@ -283,21 +307,23 @@ select:focus-visible,
   margin: 0;
   flex: none;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 13px;
   line-height: var(--line-height-compact);
   font-weight: 600;
-  letter-spacing: 0.005em;
+  letter-spacing: -0.01em;
   color: var(--v2-text-text-base);
 }
 
 .ins-card-note {
+  margin-left: auto;
   min-width: 0;
-  font-size: 11px;
+  font-size: 10px;
   line-height: var(--line-height-compact);
   color: var(--v2-text-text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: right;
 }
 
 /* 技能调用 */
@@ -379,38 +405,42 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 12px;
-  border: 0.5px solid var(--v2-border-border-muted);
-  border-radius: 10px;
-  background: var(--v2-background-bg-layer-01);
-  color: var(--v2-text-text-base);
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--v2-background-bg-inverse);
+  color: var(--v2-text-text-inverse);
   font-size: 12px;
   line-height: 16px;
-  font-weight: 550;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  box-shadow: var(--v2-elevation-button-contrast);
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 120ms ease;
 }
 
 .ins-edit-toggle:hover {
-  background: var(--v2-overlay-simple-overlay-hover);
-  box-shadow: 0 0 0 0.5px var(--v2-border-border-muted);
+  box-shadow: 0 0 0 1px var(--v2-border-border-strong), var(--v2-elevation-button-contrast);
+}
+
+.ins-edit-toggle:active {
+  transform: scale(0.98);
 }
 
 .ins-edit-toggle-active,
 .ins-edit-toggle-active:hover {
-  color: var(--v2-text-text-inverse);
-  background: var(--v2-background-bg-inverse);
-  box-shadow: none;
+  color: var(--v2-text-text-base);
+  background: var(--v2-background-bg-base);
+  box-shadow: inset 0 0 0 1px var(--v2-border-border-strong);
 }
 
 .ins-edit-toggle-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
+  width: 16px;
   font-size: 12px;
   line-height: var(--line-height-compact);
 }
@@ -419,13 +449,13 @@ select:focus-visible,
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: 10px;
   min-width: 0;
-  margin: 10px 16px 0;
-  padding: 8px 10px;
-  border-radius: 12px;
-  background: var(--v2-background-bg-layer-01);
-  box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted);
+  margin: 14px 24px 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--v2-background-bg-base);
+  box-shadow: var(--v2-elevation-raised);
 }
 
 .ins-edit-bar-head {
@@ -463,40 +493,45 @@ select:focus-visible,
 }
 
 .ins-edit-select {
-  height: 34px;
+  height: 36px;
   max-width: 190px;
   min-width: 0;
   padding: 0 10px;
-  border: 1px solid var(--v2-border-border-base);
-  border-radius: 9px;
-  background: var(--v2-background-bg-base);
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 10px;
+  background: var(--v2-background-bg-layer-01);
   color: var(--v2-text-text-base);
   font-size: 12px;
   line-height: 16px;
   cursor: pointer;
+}
+
+.ins-edit-select:hover {
+  border-color: var(--v2-border-border-strong);
 }
 
 .ins-edit-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--v2-border-border-base);
-  border-radius: 9px;
-  background: transparent;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 10px;
+  background: var(--v2-background-bg-layer-01);
   color: var(--v2-text-text-muted);
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .ins-edit-action:hover {
   color: var(--v2-text-text-base);
-  background: var(--v2-overlay-simple-overlay-hover);
+  border-color: var(--v2-border-border-strong);
+  background: var(--v2-background-bg-base);
 }
 
 .ins-card-edit {
@@ -505,9 +540,9 @@ select:focus-visible,
   flex-wrap: wrap;
   gap: 4px;
   min-width: 0;
-  margin-bottom: 6px;
-  padding: 5px 6px;
-  border-radius: 10px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border-radius: 12px;
   background: var(--v2-background-bg-layer-02);
   box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted);
   color: var(--v2-text-text-muted);
@@ -527,11 +562,11 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   flex: none;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--v2-text-text-muted);
   font: inherit;
@@ -542,7 +577,7 @@ select:focus-visible,
 }
 
 .ins-drag-handle {
-  width: 34px;
+  width: 38px;
   background: var(--v2-background-bg-base);
   box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted);
   letter-spacing: -2px;
@@ -581,14 +616,14 @@ select:focus-visible,
 .ins-sessions {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .ins-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -596,23 +631,24 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 18px;
-  padding: 0 6px;
+  min-height: 22px;
+  padding: 0 8px;
   border-radius: 999px;
   background: var(--v2-background-bg-layer-02);
-  color: var(--v2-text-text-muted);
+  color: var(--v2-text-text-base);
   font-size: 10px;
   line-height: 16px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .ins-search {
-  width: 200px;
-  height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--v2-border-border-base);
-  border-radius: 10px;
-  background: var(--v2-background-bg-base);
+  width: 220px;
+  height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 12px;
+  background: var(--v2-background-bg-layer-01);
   color: var(--v2-text-text-base);
   font-size: 12px;
   line-height: 16px;
@@ -629,17 +665,23 @@ select:focus-visible,
   border-color: var(--v2-border-border-strong);
 }
 
+.ins-search:focus {
+  background: var(--v2-background-bg-base);
+}
+
 .ins-chip {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  min-height: 20px;
-  padding: 1px 8px;
-  border: 0.5px solid var(--v2-border-border-base);
+  min-height: 22px;
+  padding: 2px 8px;
+  border: 0;
   border-radius: 999px;
+  background: var(--v2-background-bg-layer-02);
   color: var(--v2-text-text-muted);
   font-size: 10px;
   line-height: var(--line-height-compact);
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -667,18 +709,18 @@ select:focus-visible,
 
 .ins-chip-failed {
   color: var(--v2-state-fg-danger);
-  border-color: color-mix(in srgb, var(--v2-state-fg-danger) 30%, transparent);
+  background: color-mix(in srgb, var(--v2-state-fg-danger) 11%, transparent);
 }
 
 .ins-chip-interrupted {
   color: var(--v2-state-fg-warning);
-  border-color: color-mix(in srgb, var(--v2-state-fg-warning) 30%, transparent);
+  background: color-mix(in srgb, var(--v2-state-fg-warning) 13%, transparent);
 }
 
 .ins-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
   min-width: 0;
 }
 
@@ -694,10 +736,10 @@ select:focus-visible,
   min-width: 0;
   text-align: left;
   border: 0;
-  border-radius: 12px;
-  padding: 12px;
-  background: var(--v2-background-bg-base);
-  box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted);
+  border-radius: 14px;
+  padding: 14px;
+  background: var(--v2-background-bg-layer-01);
+  box-shadow: inset 0 0 0 1px var(--v2-border-border-muted);
   font-size: 13px;
   line-height: var(--line-height-compact);
   color: var(--v2-text-text-base);
@@ -706,7 +748,7 @@ select:focus-visible,
 }
 
 .ins-session:hover {
-  background: var(--v2-background-bg-base);
+  background: var(--v2-background-bg-layer-01);
   box-shadow: inset 0 0 0 1px var(--v2-border-border-strong), var(--v2-elevation-elements);
   transform: translateY(-1px);
 }
@@ -724,7 +766,7 @@ select:focus-visible,
   flex: 1;
   flex-direction: column;
   align-items: stretch;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -733,7 +775,7 @@ select:focus-visible,
   font-size: 13px;
   line-height: var(--line-height-compact);
   font-weight: 550;
-  letter-spacing: -0.005em;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -810,14 +852,14 @@ select:focus-visible,
   justify-content: flex-end;
   align-items: stretch;
   background: var(--v2-overlay-simple-overlay-scrim);
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(3px);
   animation: ins-config-fade 160ms ease-out;
 }
 
 .ins-config-panel {
   display: flex;
   flex-direction: column;
-  width: min(380px, 100vw);
+  width: min(400px, 100vw);
   max-width: 100%;
   min-height: 0;
   background: var(--v2-background-bg-base);
@@ -830,15 +872,15 @@ select:focus-visible,
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-  padding: 16px;
+  gap: 12px;
+  padding: 20px 20px 16px;
   border-bottom: 0.5px solid var(--v2-border-border-muted);
 }
 
 .ins-config-heading {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -846,7 +888,7 @@ select:focus-visible,
   font-size: 10px;
   line-height: var(--line-height-compact);
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--v2-text-text-muted);
 }
@@ -854,9 +896,10 @@ select:focus-visible,
 .ins-config-title {
   margin: 0;
   min-width: 0;
-  font-size: 15px;
-  line-height: 20px;
+  font-size: 20px;
+  line-height: 26px;
   font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--v2-text-text-base);
   white-space: nowrap;
   overflow: hidden;
@@ -864,25 +907,26 @@ select:focus-visible,
 }
 
 .ins-config-close {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   flex: none;
-  border-radius: 8px;
-  background: var(--v2-overlay-simple-overlay-hover);
+  border-radius: 10px;
+  background: var(--v2-background-bg-layer-01);
 }
 
 .ins-config-close:hover {
-  background: var(--v2-overlay-simple-overlay-pressed);
+  background: var(--v2-background-bg-layer-02);
 }
 
 .ins-config-body {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 18px;
+  gap: 22px;
   min-height: 0;
-  padding: 16px 16px 24px;
+  padding: 18px 20px 28px;
   overflow-y: auto;
+  background: var(--v2-background-bg-deep);
 }
 
 .ins-config-section {
@@ -894,10 +938,10 @@ select:focus-visible,
 
 .ins-config-section-title {
   margin: 0;
-  font-size: 11px;
+  font-size: 10px;
   line-height: var(--line-height-compact);
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--v2-text-text-muted);
 }
@@ -912,10 +956,10 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
+  min-height: 40px;
   padding: 8px 12px;
-  border: 0.5px solid var(--v2-border-border-muted);
-  border-radius: 10px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 12px;
   background: var(--v2-background-bg-base);
   color: var(--v2-text-text-muted);
   font-size: 12px;
@@ -923,18 +967,19 @@ select:focus-visible,
   font-weight: 500;
   text-align: center;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
 }
 
 .ins-config-option:hover:not(:disabled) {
   color: var(--v2-text-text-base);
-  background: var(--v2-overlay-simple-overlay-hover);
-  box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted);
+  border-color: var(--v2-border-border-strong);
+  background: var(--v2-background-bg-base);
 }
 
 .ins-config-option-active,
 .ins-config-option-active:hover:not(:disabled) {
   color: var(--v2-text-text-inverse);
+  border-color: transparent;
   background: var(--v2-background-bg-inverse);
   box-shadow: none;
 }
@@ -954,7 +999,7 @@ select:focus-visible,
 .ins-config-field-label {
   font-size: 11px;
   line-height: var(--line-height-compact);
-  font-weight: 500;
+  font-weight: 550;
   color: var(--v2-text-text-muted);
 }
 
@@ -962,17 +1007,23 @@ select:focus-visible,
 .ins-config-input {
   width: 100%;
   box-sizing: border-box;
-  height: 38px;
+  height: 40px;
   min-width: 0;
-  min-height: 38px;
-  padding: 0 10px;
-  border: 1px solid var(--v2-border-border-base);
-  border-radius: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 12px;
   background: var(--v2-background-bg-base);
   color: var(--v2-text-text-base);
   font-size: 13px;
   line-height: var(--line-height-compact);
   cursor: pointer;
+  transition: border-color 140ms ease;
+}
+
+.ins-config-select:hover,
+.ins-config-input:hover {
+  border-color: var(--v2-border-border-strong);
 }
 
 .ins-config-input {
@@ -1017,7 +1068,7 @@ select:focus-visible,
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 34px;
+  min-height: 36px;
   font-size: 13px;
   line-height: var(--line-height-compact);
   color: var(--v2-text-text-base);
@@ -1053,8 +1104,8 @@ select:focus-visible,
 @media (max-width: 720px) {
   .insights-header {
     align-items: stretch;
-    gap: 8px;
-    padding: 12px 12px 10px;
+    gap: 12px;
+    padding: 16px 14px 14px;
   }
 
   .ins-header-title {
@@ -1062,7 +1113,12 @@ select:focus-visible,
   }
 
   .ins-title {
-    font-size: 14px;
+    font-size: 20px;
+    line-height: 26px;
+  }
+
+  .ins-subtitle {
+    font-size: 11px;
   }
 
   .ins-header-controls {
@@ -1099,26 +1155,26 @@ select:focus-visible,
   }
 
   .ins-body {
-    gap: 10px;
-    padding: 10px 12px calc(14px + env(safe-area-inset-bottom, 0px));
+    gap: 12px;
+    padding: 14px 12px calc(16px + env(safe-area-inset-bottom, 0px));
   }
 
   .ins-card,
   .ins-board[data-layout="compact"] .ins-card,
   .ins-board[data-layout="spacious"] .ins-card {
-    padding: 12px;
+    padding: 14px;
   }
 
   .ins-card-head {
-    margin-bottom: 8px;
-    padding-bottom: 6px;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
   }
 
   .ins-edit-bar {
     gap: 8px;
-    margin: 8px 12px 0;
-    padding: 8px;
-    border-radius: 12px;
+    margin: 10px 12px 0;
+    padding: 10px;
+    border-radius: 14px;
   }
 
   .ins-edit-bar-head {
@@ -1209,7 +1265,12 @@ select:focus-visible,
     height: 44px;
     min-height: 44px;
     font-size: 13px;
-    padding: 0 12px;
+    padding: 0 14px;
+  }
+
+  .ins-session {
+    min-height: 68px;
+    padding: 14px;
   }
 
   .ins-chip {
@@ -1232,12 +1293,7 @@ select:focus-visible,
 
   .ins-cards {
     grid-template-columns: 1fr;
-    gap: 8px;
-  }
-
-  .ins-session {
-    min-height: 64px;
-    padding: 12px;
+    gap: 10px;
   }
 
   .insights-screen .uikit-row-click {
@@ -1263,7 +1319,7 @@ select:focus-visible,
     max-height: 90dvh;
     border-left: 0;
     border-top: 0.5px solid var(--v2-border-border-muted);
-    border-radius: 16px 16px 0 0;
+    border-radius: 20px 20px 0 0;
     animation-name: ins-config-slide-up;
   }
 
@@ -1271,15 +1327,15 @@ select:focus-visible,
     content: "";
     display: block;
     flex: none;
-    width: 36px;
+    width: 40px;
     height: 4px;
-    margin: 8px auto 0;
+    margin: 10px auto 0;
     border-radius: 999px;
     background: var(--v2-border-border-strong);
   }
 
   .ins-config-head {
-    padding: 8px 16px 12px;
+    padding: 10px 18px 14px;
   }
 
   .ins-config-close {
@@ -1287,14 +1343,16 @@ select:focus-visible,
     height: 44px;
     min-height: 44px;
     font-size: 16px;
+    border-radius: 12px;
   }
 
   .ins-config-body {
-    padding: 12px 16px calc(22px + env(safe-area-inset-bottom, 0px));
+    padding: 14px 18px calc(24px + env(safe-area-inset-bottom, 0px));
   }
 
   .ins-config-option {
     min-height: 44px;
+    border-radius: 12px;
     font-size: 13px;
   }
 
@@ -1303,6 +1361,7 @@ select:focus-visible,
     height: 44px;
     min-height: 44px;
     padding: 0 12px;
+    border-radius: 12px;
     font-size: 13px;
   }
 
@@ -1419,30 +1478,34 @@ select:focus-visible,
     transform: none;
   }
 
+  .ins-edit-toggle:active {
+    transform: none;
+  }
+
   .ins-config-backdrop,
   .ins-config-panel {
     animation: none;
   }
 }
 
-/* 卡级骨架的 min-height：对齐真卡在真实数据下的典型高度（2026-12-10 在真页面 DevTools 实测：
-   KPI 82、fill 卡 337、排行/异常/工具耗时卡 369、会话卡 106；复核 1280 与 1600 宽一致），
-   骨架换真数据零位移。只作用于骨架态（ins-skel 修饰链），真卡不受影响。 */
+/* 卡级骨架的 min-height：对齐真卡在真实数据下的典型高度（2026-12-15 在真页面实测：
+   KPI 108、fill 卡 404、排行/异常/工具耗时卡 440、会话卡 98），骨架换真数据零位移。
+   只作用于骨架态（ins-skel 修饰链），真卡不受影响。 */
 
 .uikit-stat.ins-skel {
-  min-height: 82px;
+  min-height: 108px;
 }
 
 .ins-card.ins-card-fill.ins-skel {
-  min-height: 337px;
+  min-height: 404px;
 }
 
 .ins-card.ins-skel {
-  min-height: 369px;
+  min-height: 440px;
 }
 
 .ins-session.ins-skel {
-  min-height: 106px;
+  min-height: 98px;
 }
 
 /* 会话工具栏的两条短占位：标题条与搜索框的形状。 */

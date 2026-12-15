@@ -93,6 +93,7 @@ export const dict = {
   "automations.model.noVariants": "“{{model}}” has no variants. Drop the variant.",
   "automations.model.variant": "“{{variant}}” isn’t a variant of {{model}}. Available: {{available}}.",
   "insights.title": "Context insights",
+  "insights.subtitle": "Usage, cost, and health signals across every session",
   "insights.server": "Server",
   "insights.range.today": "Today",
   "insights.range.7d": "7 days",

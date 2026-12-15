@@ -53,9 +53,9 @@ describe("响应式栏数与布局风格", () => {
     const compact = layoutMetrics("compact", 1440)
     const spacious = layoutMetrics("spacious", 1440)
 
-    expect(balanced).toEqual({ columns: 12, gap: 10, rowMin: 80 })
-    expect(compact).toEqual({ columns: 12, gap: 6, rowMin: 64 })
-    expect(spacious).toEqual({ columns: 12, gap: 14, rowMin: 96 })
+    expect(balanced).toEqual({ columns: 12, gap: 14, rowMin: 84 })
+    expect(compact).toEqual({ columns: 12, gap: 8, rowMin: 64 })
+    expect(spacious).toEqual({ columns: 12, gap: 20, rowMin: 100 })
     expect(balanced.columns).toBe(compact.columns)
     expect(compact.gap).toBeLessThan(balanced.gap)
     expect(spacious.gap).toBeGreaterThan(balanced.gap)

@@ -33,9 +33,9 @@ export interface BoardLayout extends LayoutMetrics {
 }
 
 const STYLE_METRICS: Record<BoardLayoutStyle, { gap: number; rowMin: number }> = {
-  balanced: { gap: 10, rowMin: 80 },
-  compact: { gap: 6, rowMin: 64 },
-  spacious: { gap: 14, rowMin: 96 },
+  balanced: { gap: 14, rowMin: 84 },
+  compact: { gap: 8, rowMin: 64 },
+  spacious: { gap: 20, rowMin: 100 },
 }
 
 /** 视口宽度 → 看板栏数：桌面多列、平板缩减、手机单列。 */

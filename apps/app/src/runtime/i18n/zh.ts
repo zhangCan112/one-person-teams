@@ -1473,6 +1473,7 @@ export const dict = {
   // token 取「词元」（本仓库手册一贯用语），cache = 缓存。数量短语走 .other（中文只有
   // 一种复数类别），全部是完整短语，不拼片段。
   "insights.title": "上下文洞察",
+  "insights.subtitle": "跨全部会话的用量、费用与健康信号",
   "insights.server": "服务器",
   "insights.range.today": "今天",
   "insights.range.7d": "7 天",

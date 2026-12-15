@@ -1485,6 +1485,7 @@ export const dict = {
   // 快取、專案、訊息、外掛程式；token 取「詞元」，cache = 快取。數量短語走 .other
   // （中文只有一種複數類別），全部是完整短語，不拼片段。
   "insights.title": "上下文洞察",
+  "insights.subtitle": "跨全部工作階段的用量、費用與健康訊號",
   "insights.server": "伺服器",
   "insights.range.today": "今天",
   "insights.range.7d": "7 天",

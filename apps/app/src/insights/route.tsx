@@ -184,12 +184,15 @@ export function InsightsScreen() {
     <div
       data-slot="insights-panel"
       data-editing={editing() ? "" : undefined}
-      class="insights-screen mx-[var(--shell-inline-inset,8px)] mb-[var(--shell-bottom-inset,8px)] mt-[var(--shell-top-inset,8px)] flex min-h-0 flex-1 flex-col self-stretch overflow-hidden rounded-[14px] bg-v2-background-bg-base shadow-[var(--v2-elevation-raised)]"
+      class="insights-screen mx-[var(--shell-inline-inset,8px)] mb-[var(--shell-bottom-inset,8px)] mt-[var(--shell-top-inset,8px)] flex min-h-0 flex-1 flex-col self-stretch overflow-hidden rounded-[18px] bg-v2-background-bg-base shadow-[var(--v2-elevation-raised)]"
     >
       <header class="insights-header">
         <div class="ins-header-title">
           <CollapsedSidebarToggleSpace />
-          <h1 class="ins-title">{language.t("insights.title")}</h1>
+          <div class="ins-header-copy">
+            <h1 class="ins-title">{language.t("insights.title")}</h1>
+            <p class="ins-subtitle">{language.t("insights.subtitle")}</p>
+          </div>
         </div>
         <div class="ins-header-controls">
           <Show when={controller.servers.options().length > 1}>

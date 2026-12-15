@@ -26,9 +26,6 @@ export function RankingRow(props: RankingRowProps) {
   const body = () => (
     <>
       <span class="uikit-row-label">
-        <Show when={props.color}>
-          <i class="uikit-row-dot" style={{ background: props.color }} />
-        </Show>
         <span class="uikit-row-text">{props.label}</span>
       </span>
       <span class="uikit-row-bar" aria-hidden="true">
