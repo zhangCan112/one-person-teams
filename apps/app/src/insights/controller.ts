@@ -5,7 +5,7 @@
 import { displayName } from "@opt-harness/ui/project-avatar"
 import { useQueries } from "@tanstack/solid-query"
 import { createEffect, createMemo, startTransition } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore, reconcile } from "solid-js/store"
 import { Schema } from "effect"
 import type { SessionInfo, SessionStatsInfo } from "@opencode/client/promise"
 import { useLanguage } from "@/runtime/i18n/language"
@@ -18,26 +18,56 @@ import { officialPriceMap, resolveActiveReferencePrice } from "@/settings/pricin
 import { useTabs } from "@/shell/tabs/tabs"
 import {
   RANGES,
-  childCount,
-  dailyBuckets,
   fetchCore,
   fetchServerPlugins,
   fetchSkillTrail,
   fetchTokenMeter,
   modelRows,
   projectRows,
-  rangeDays,
   rangeFrom,
   sessionResolvedCost,
-  skillUsage,
-  statsCostSummary,
-  tokenSlices,
   toolRows,
-  toolTotals,
   topLevel,
   totalTokens,
 } from "./data"
 import type { PriceLookup, RangeKey, SkillTrailSummary, TokenMeterSummary } from "./data"
+import {
+  BoardPersistence,
+  addBoardCard,
+  cardParams,
+  createDefaultBoard,
+  parseBoardConfig,
+  removeBoardCard,
+  reorderBoardCard,
+  resizeBoardCard,
+  setBoardCardStyle,
+  setBoardLayoutStyle,
+  updateBoardCardParams,
+  type BoardConfig,
+  type CardDropPlacement,
+} from "./board"
+import type { CardId, CardSize, CardStyle } from "./cards"
+import {
+  selectActiveKpis,
+  selectActivityHeatmap,
+  selectCostKpis,
+  selectDailyUsage,
+  selectIssueSessions,
+  selectModelRanking,
+  selectOutcomeKpis,
+  selectProjectRanking,
+  selectSessionCards,
+  selectSessionGroups,
+  selectSessionKpis,
+  selectSkillKpis,
+  selectSkillRanking,
+  selectSlowTools,
+  selectTokenComposition,
+  selectTokenKpis,
+  selectToolKpis,
+  selectToolRanking,
+  selectUnusedSkills,
+} from "./selectors"
 
 const prefsSchema = Persistence.struct({ range: Schema.Literals(["today", "7d", "30d", "all"]) })
 
@@ -49,6 +79,18 @@ export function createInsightsController() {
   const tabs = useTabs()
 
   const [prefs, setPrefs] = persisted("insights.prefs", prefsSchema, { range: "7d" })
+  // 本机应用级看板配置：持久化层与界面读取前都按当前版本与注册表整体校验，非法即回退默认预设。
+  const [board, setBoard] = persisted("insights.board", BoardPersistence, createDefaultBoard())
+  const boardConfig = createMemo((): BoardConfig => parseBoardConfig(board) ?? createDefaultBoard())
+  const updateBoard = (mutate: (current: BoardConfig) => BoardConfig) => {
+    const current = boardConfig()
+    const next = mutate(current)
+
+    if (next === current) return false
+    setBoard(reconcile(parseBoardConfig(next) ?? createDefaultBoard()))
+
+    return true
+  }
 
   const range = () => prefs.range
   const setRange = (r: RangeKey) => setPrefs("range", r)
@@ -194,88 +236,63 @@ export function createInsightsController() {
   // 会话全量（含归档），来自分页拉取，与统计同源。
   const sessions = createMemo(() => core()?.sessions ?? [])
 
-  // 声明序要在 archivedCount 之前：createMemo 创建时同步执行回调，核心数据有缓存时
-  // 回调首跑就走进 filter，晚声明的 const 会 TDZ（「Cannot access before initialization」）。
-  const inRange = (s: { time: { updated: number } }) => {
-    const f = from()
-
-    return f === undefined || s.time.updated >= f
-  }
-
-  const archivedCount = createMemo(() => {
-    const ids = core()?.archivedIds
-
-    if (!ids) return 0
-
-    return sessions().filter((s) => ids.has(s.id) && !s.parentID && inRange(s)).length
-  })
-
   const top = createMemo(() => topLevel(sessions(), from()))
-  const children = createMemo(() => childCount(sessions(), from()))
+  const sessionKpis = createMemo(() => selectSessionKpis(sessions(), from(), core()?.archivedIds))
+  const children = createMemo(() => sessionKpis().subagents)
+  const archivedCount = createMemo(() => sessionKpis().archived)
 
   const projectNames = createMemo(() => new Map((selected()?.ctx.projects.list() ?? []).map((p) => [p.id, displayName(p)])))
   const projectOf = (id: string) => projectNames().get(id) ?? id.slice(0, 12)
 
   const projectList = createMemo(() => [...projectNames()].map(([id, name]) => ({ id, name })))
-  const projects = createMemo(() => projectRows(sessions(), from(), projectList(), priceOf))
+  const allProjects = createMemo(() => projectRows(sessions(), from(), projectList(), priceOf))
+  const projects = createMemo(() => selectProjectRanking(allProjects(), cardParams(boardConfig(), "project-ranking")))
 
-  const days = createMemo(() => dailyBuckets(sessions(), from(), rangeDays(range()), undefined, priceOf))
+  const days = createMemo(() => selectDailyUsage(sessions(), from(), range(), priceOf, cardParams(boardConfig(), "daily-usage")))
 
-  const tools = createMemo(() => toolRows(stats()))
-  const totals = createMemo(() => toolTotals(stats()))
-  const skill = createMemo(() => skillUsage(stats()))
-  const models = createMemo(() => modelRows(stats(), priceOf))
-  const costSummary = createMemo(() => statsCostSummary(stats(), priceOf))
+  const allTools = createMemo(() => toolRows(stats()))
+  const tools = createMemo(() => selectToolRanking(allTools(), cardParams(boardConfig(), "tool-ranking")))
+  const totals = createMemo(() => selectToolKpis(stats()))
+  const skill = createMemo(() => selectSkillKpis(stats()))
+  const allModels = createMemo(() => modelRows(stats(), priceOf))
+  const models = createMemo(() => selectModelRanking(allModels(), cardParams(boardConfig(), "model-ranking")))
+  const costSummary = createMemo(() => selectCostKpis(stats(), priceOf))
   const sessionCostOf = (s: SessionInfo) => sessionResolvedCost(s, priceOf)
-  const slices = createMemo(() => tokenSlices(stats()))
-  const heat = () => stats()?.activity ?? []
+  const tokenKpis = createMemo(() => selectTokenKpis(stats()))
+  const active = createMemo(() => selectActiveKpis(stats()))
+  const slices = createMemo(() => tokenKpis().slices)
+  const tokensTotal = createMemo(() => tokenKpis().total)
+  const cachePct = createMemo(() => tokenKpis().cachePct)
+  const heat = () => selectActivityHeatmap(stats(), cardParams(boardConfig(), "activity-heatmap"))
+  const tokenComposition = createMemo(() =>
+    selectTokenComposition(stats(), meter(), cardParams(boardConfig(), "token-composition")),
+  )
+  const skillRanking = createMemo(() => selectSkillRanking(trail(), cardParams(boardConfig(), "skill-ranking")))
 
   // —— 体检信号（目标：从统计里发现 Agent 可能的问题） ——
 
+  const outcomes = createMemo(() => selectOutcomeKpis(top()))
+
   /** 范围内中断的顶层会话数。 */
-  const interrupted = createMemo(() => top().filter((s) => s.outcome === "interrupted").length)
+  const interrupted = createMemo(() => outcomes().interrupted)
 
   /** 范围内失败的顶层会话数。 */
-  const failedSessions = createMemo(() => top().filter((s) => s.outcome === "failed").length)
+  const failedSessions = createMemo(() => outcomes().failed)
 
-  /** 异常会话（中断/失败），最近的在前；点击直达会话。 */
-  const issues = createMemo(() =>
-    top()
-      .filter((s) => s.outcome === "failed" || s.outcome === "interrupted")
-      .sort((a, b) => b.time.updated - a.time.updated)
-      .slice(0, 10),
-  )
+  /** 异常会话（中断/失败），排序与条数按卡片配置。 */
+  const issues = createMemo(() => selectIssueSessions(sessions(), from(), cardParams(boardConfig(), "issue-sessions")))
 
-  /** 慢工具：按中位执行耗时，最慢的在前。 */
-  const slowTools = createMemo(() =>
-    tools()
-      .filter((t) => t.durationP50 !== undefined && t.calls > 0)
-      .sort((a, b) => (b.durationP50 ?? 0) - (a.durationP50 ?? 0))
-      .slice(0, 10),
-  )
+  /** 慢工具：按配置的指标排序取前 N；默认按中位执行耗时。 */
+  const slowTools = createMemo(() => selectSlowTools(allTools(), cardParams(boardConfig(), "slow-tools")))
 
   /** 从未触发的技能（agent 从不自行选用——描述可能没写好）；技能清单不可用时为空。 */
-  const unusedSkills = createMemo(() => {
-    const t = trail()
+  const unusedSkills = createMemo(() => selectUnusedSkills(trail(), cardParams(boardConfig(), "unused-skills")))
 
-    return t !== undefined && t.availableCount > 0 ? t.unused : []
-  })
-
-  const tokensTotal = createMemo(() => slices().reduce((acc, s) => acc + s.value, 0))
-
-  const cachePct = createMemo(() => {
-    const t = stats()?.tokens
-
-    if (!t) return null
-
-    const read = t.cache?.read ?? 0
-
-    return ((read / ((t.input ?? 0) + read + (t.cache?.write ?? 0))) * 100).toFixed(1) + "%"
-  })
+  const sessionListParams = () => cardParams(boardConfig(), "session-list")
 
   const [ui, setUi] = createStore<{ search: string; sort: "recent" | "tokens" | "cost"; skill?: string }>({
     search: "",
-    sort: "recent",
+    sort: sessionListParams().sort,
   })
 
   /** 排行里被点中的技能行（undefined = 没在筛会话）。 */
@@ -290,32 +307,41 @@ export function createInsightsController() {
 
   const setSkillFilter = (id: string | undefined) => setUi("skill", id)
 
-  const cards = createMemo(() => {
-    let list = top()
-    const q = ui.search.trim().toLowerCase()
-
-    if (q) list = list.filter((s) => (s.title ?? "").toLowerCase().includes(q))
-
-    // 技能行点选筛选：会话卡片只留该技能出现过的那些（插件为每个技能留的最近若干会话）。
-    if (ui.skill) {
-      const ids = new Set(activeSkill()?.sessionIDs ?? [])
-      list = list.filter((s) => ids.has(s.id))
-    }
-
-    const mode = ui.sort
-
-    return [...list].sort((a, b) =>
-      mode === "recent"
-        ? b.time.updated - a.time.updated
-        : mode === "tokens"
-          ? totalTokens(b.tokens) - totalTokens(a.tokens)
-          : sessionCostOf(b).amount - sessionCostOf(a).amount,
-    )
-  })
+  const cards = createMemo(() =>
+    selectSessionCards(sessions(), from(), sessionListParams(), {
+      search: ui.search,
+      sort: ui.sort,
+      // 技能行点选筛选：会话卡片只留该技能出现过的那些（插件为每个技能留的最近若干会话）。
+      skillSessionIDs: ui.skill ? (activeSkill()?.sessionIDs ?? []) : undefined,
+      priceOf,
+    }),
+  )
+  const sessionGroups = createMemo(() => selectSessionGroups(cards(), sessionListParams().groupBy))
 
   return {
     language,
     prefs: { range, setRange, ranges: RANGES },
+    board: {
+      config: boardConfig,
+      set: (next: unknown) => setBoard(reconcile(parseBoardConfig(next) ?? createDefaultBoard())),
+      reset: () => setBoard(reconcile(createDefaultBoard())),
+      setLayoutStyle: (style: BoardConfig["layoutStyle"]) => updateBoard((current) => setBoardLayoutStyle(current, style)),
+      addCard: (id: CardId) => updateBoard((current) => addBoardCard(current, id)),
+      removeCard: (id: CardId) => updateBoard((current) => removeBoardCard(current, id)),
+      resizeCard: (id: CardId, patch: Partial<CardSize>) =>
+        updateBoard((current) => resizeBoardCard(current, id, patch)),
+      moveCard: (id: CardId, targetId: CardId, placement: CardDropPlacement) =>
+        updateBoard((current) => reorderBoardCard(current, id, targetId, placement)),
+      setCardStyle: (id: CardId, style: CardStyle) =>
+        updateBoard((current) => setBoardCardStyle(current, id, style)),
+      setCardParams: (id: CardId, patch: Record<string, unknown>) => {
+        const changed = updateBoard((current) => updateBoardCardParams(current, id, patch))
+
+        if (changed && id === "session-list" && (patch.sort === "recent" || patch.sort === "tokens" || patch.sort === "cost")) {
+          setUi("sort", patch.sort)
+        }
+      },
+    },
     servers: { options: serverOptions, key: serverKey, set: setServer },
     state: { ui, set: setUi },
     stats: { data: stats, loading, failed, retry },
@@ -329,8 +355,10 @@ export function createInsightsController() {
       totals,
       skill,
       trail,
+      skillRanking,
       activeSkill,
       meter,
+      tokenComposition,
       meterBySession,
       hasTokenMeter,
       interrupted,
@@ -345,8 +373,10 @@ export function createInsightsController() {
       slices,
       tokensTotal,
       cachePct,
+      active,
       heat,
       cards,
+      sessionGroups,
       projectOf,
       totalTokensOf: totalTokens,
     },

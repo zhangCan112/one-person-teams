@@ -63,7 +63,7 @@
 | 模型价格、价目表、参考价、参考成本、pricing、model pricing、单价、成本口径、实际、参考 | [model-pricing](features/model-pricing.md) |
 | 供应商、provider、模型、model、模型选择器、登录、API key、OAuth、模型变体、effort | [providers-models](features/providers-models.md) |
 | 自动化、automation、定时任务、Run now、cron | [automations](features/automations.md) |
-| 洞察、上下文洞察、统计、用量统计、技能统计、insights | [insights](features/insights.md) |
+| 洞察、上下文洞察、统计、用量统计、技能统计、insights、看板、编辑看板、单卡配置、布局风格、恢复默认 | [insights](features/insights.md) |
 | 工作区、workspace、worktree、分支、文件树、文件预览、artifact、代码审查、Review | [workspaces-files](features/workspaces-files.md) |
 | 服务器、server、配对、pairing、二维码、连接、切换服务器、健康检查 | [servers](features/servers.md) |
 | 用量、额度、limits、Go、Go meter、订阅、余额 | [usage](features/usage.md) |
