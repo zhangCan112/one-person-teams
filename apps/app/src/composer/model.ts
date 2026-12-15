@@ -2,9 +2,15 @@ import { ImagePreview } from "@opt-harness/ui/image-preview"
 import { useDialog } from "@opt-harness/ui/context/dialog"
 import type { ReferenceInfo, SessionInfo } from "@opencode/client/promise"
 import type { Links, MountedSession } from "@opencode/plugin/gui"
-import { createComponent, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
+import {
+  EMPTY_MINIMAL_CONFIG,
+  MINIMAL_AGENT_ID,
+  readMinimalConfig,
+} from "@opt-harness/plugin-harness-modes/minimal-config"
+import { HarnessModes } from "@opt-harness/plugin-harness-modes/rpc"
+import { createComponent, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js"
 import { Predicate } from "effect"
-import type { ComposerSuggestion } from "./types"
+import type { ComposerMinimalSkill, ComposerMinimalTool, ComposerSuggestion } from "./types"
 import { createComposerEditor, type ComposerEditorModel } from "./editor/interaction"
 import { selectionFromLines, type SelectedLineRange, useFile } from "@/workspaces/files/model"
 import { useComments } from "@/composer/comments"
@@ -256,6 +262,32 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
   )
 
   const skills = createMemo(() => data.location.skill.list({ directory: sdk().directory }) ?? [])
+
+  const minimalActive = () => adapter.controls().agents.current === MINIMAL_AGENT_ID
+  const minimalConfig = () => {
+    if (adapter.kind === "new-session") return prompt.minimal.current()
+
+    return readMinimalConfig(adapter.session().current()?.metadata) ?? EMPTY_MINIMAL_CONFIG
+  }
+  const [minimalTools, { refetch: refetchMinimalTools }] = createResource(
+    () => (minimalActive() && available() ? sdk().directory : undefined),
+    async (directory) => {
+      if (!directory) return []
+
+      const result = await serverSDK.api.rpc(HarnessModes).listTools({}, { location: { directory } })
+      return result as readonly ComposerMinimalTool[]
+    },
+    { initialValue: [] as readonly ComposerMinimalTool[] },
+  )
+  const minimalSkills = createMemo<readonly ComposerMinimalSkill[]>(() =>
+    skills().map((skill) => ({
+      id: skill.id,
+      name: skill.name,
+      description: skill.description,
+      path: skill.path,
+      content: skill.content,
+    })),
+  )
 
   // Keep searched sessions local until one is actually picked, so opening `@` does not flush the global session
   // store once per search result across every open tab.
@@ -610,6 +642,21 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
               keybind: () => command.keybindParts("agent.cycle"),
             }
           : undefined
+      },
+      minimal: {
+        active: minimalActive,
+        editable: () => adapter.kind === "new-session",
+        config: minimalConfig,
+        onChange: (next) => {
+          if (adapter.kind === "new-session") prompt.minimal.set(next)
+        },
+        tools: {
+          list: () => minimalTools.latest ?? [],
+          loading: () => minimalTools.loading,
+          failed: () => minimalTools.state === "errored",
+          reload: () => void refetchMinimalTools(),
+        },
+        skills: minimalSkills,
       },
       variant: {
         options: () => {

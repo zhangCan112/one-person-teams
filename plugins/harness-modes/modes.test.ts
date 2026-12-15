@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { creator, minimal, referencedFiles, render } from "./modes"
+import { creator, minimal, minimalExtendedSystem, referencedFiles, render, switchMinimalSystemPrompt } from "./modes"
 
 const template = await Bun.file(join(import.meta.dir, "references", "instructions.md")).text()
 
@@ -16,6 +16,20 @@ test("两个模式的 id 是英文标识符 minimal 和 creator，id 与描述�
     expect([mode.id, cjk.test(mode.id)]).toEqual([mode.id, false])
     expect([mode.description, cjk.test(mode.description)]).toEqual([mode.description, false])
   }
+})
+
+test("扩展配置的固定提示词不枚举工具，替换基线提示词时保留其他文本段", () => {
+  expect(minimalExtendedSystem).not.toContain("exactly two tools")
+  expect(minimalExtendedSystem).toContain("Use the tools available to you")
+
+  const parts = [
+    { type: "text", text: "prefix " + (minimal.system ?? "") + " suffix" },
+    { type: "text", text: "unchanged" },
+  ]
+  expect(switchMinimalSystemPrompt(parts)).toBe(true)
+  expect(parts[0]?.text).toBe("prefix " + minimalExtendedSystem + " suffix")
+  expect(parts[1]?.text).toBe("unchanged")
+  expect(switchMinimalSystemPrompt([{ type: "text", text: "no match" }])).toBe(false)
 })
 
 test("说明模板渲染后不再有占位符，目录占位符换成了实际路径", () => {

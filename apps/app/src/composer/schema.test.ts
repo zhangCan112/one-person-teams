@@ -76,6 +76,29 @@ describe("composer persistence schemas", () => {
     expect(decode({}).prompt).toEqual(DEFAULT_PROMPT)
   })
 
+  test("restores the minimal session configuration stored with a draft", () => {
+    const value = decode({
+      minimal: {
+        tools: ["edit", "write"],
+        skills: { ids: ["code-review"], names: ["Code review"] },
+        mcpServers: ["godot-ai"],
+      },
+    })
+    expect(value.minimal).toEqual({
+      tools: ["edit", "write"],
+      skills: { ids: ["code-review"], names: ["Code review"] },
+      mcpServers: ["godot-ai"],
+    })
+    expect(decode({ minimal: { tools: ["edit"], skills: "all" } }).minimal).toEqual({
+      tools: ["edit"],
+      skills: "all",
+    })
+    expect(decode({ minimal: { skills: { ids: 42 } } }).minimal).toEqual({
+      tools: [],
+      skills: { ids: [], names: [] },
+    })
+  })
+
   test("restores plugin notes and legacy browser comments without their process-bound refs", () => {
     const durable = {
       type: "note" as const,

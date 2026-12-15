@@ -1,4 +1,5 @@
 import type { SessionMessage } from "@opencode/schema/session-message"
+import type { MinimalConfig } from "@opt-harness/plugin-harness-modes/minimal-config"
 import type { ComposerDelivery, ComposerSelection, ComposerSession } from "./adapter"
 import { parseSlashCommand } from "./client-slash-command"
 import type { PromptHistoryComment } from "./history/entry"
@@ -18,6 +19,7 @@ export type ComposerSubmission = {
   selection: ComposerSelection
   delivery: ComposerDelivery
   first?: boolean
+  minimal?: MinimalConfig
 }
 
 type CommentItem = ComposerSubmission["context"][number]
@@ -107,6 +109,7 @@ export type SubmitSnapshot = {
   first?: boolean
   delivery: ComposerDelivery
   selection: ComposerSelection | undefined
+  minimal?: MinimalConfig
   loading: boolean
   retry: ComposerRetry | undefined
   id: SessionMessage.ID
@@ -450,6 +453,7 @@ function prepare(
     selection,
     delivery: snapshot.delivery,
     first: snapshot.first,
+    minimal: snapshot.minimal,
   }
 
   // Only a prompt is admitted under its ID; shell commands and server commands always start fresh.

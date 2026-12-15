@@ -6,7 +6,9 @@
   "type": "module",
   "license": "MIT",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./rpc": "./rpc.ts",
+    "./minimal-config": "./minimal-config.ts"
   },
   "scripts": {
     "test": "bun test --only-failures",

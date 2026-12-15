@@ -408,6 +408,20 @@ const LegacyBrowserContextEntry = Schema.Struct({
 
 const ContextEntry = Schema.Union([FileContextEntry, NoteContextEntry, QuoteContextEntry, LegacyBrowserContextEntry])
 
+export const MinimalSkillConfig = Schema.Union([
+  Schema.Literal("all"),
+  Persistence.struct({
+    ids: Persistence.array(Schema.String),
+    names: Persistence.array(Schema.String),
+  }),
+])
+
+export const MinimalConfigSchema = Persistence.struct({
+  tools: Persistence.array(Schema.String),
+  skills: Persistence.optional(MinimalSkillConfig),
+  mcpServers: Persistence.optional(Persistence.array(Schema.String)),
+})
+
 export const DEFAULT_PROMPT: Prompt = [{ type: "text", content: "", start: 0, end: 0 }]
 
 export const ComposerStore = Persistence.struct({
@@ -438,6 +452,7 @@ export const ComposerStore = Persistence.struct({
   ),
   context: Persistence.struct({ items: Persistence.array(ContextEntry) }),
   quoteSources: Persistence.optional(Persistence.record(Schema.UndefinedOr(TimelineQuoteSource))),
+  minimal: Persistence.optional(MinimalConfigSchema),
 })
 
 export type ComposerStore = typeof ComposerStore.Type

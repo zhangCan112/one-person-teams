@@ -27,6 +27,7 @@
         "@opencode/util": "catalog:",
         "@opentui/keymap": "catalog:",
         "@opt-harness/gui-plugins": "workspace:*",
+        "@opt-harness/plugin-harness-modes": "workspace:*",
         "@opt-harness/session-ui": "workspace:*",
         "@opt-harness/ui": "workspace:*",
         "@pierre/highlights": "catalog:",

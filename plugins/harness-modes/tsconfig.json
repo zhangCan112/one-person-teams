@@ -6,5 +6,5 @@
     "noUnusedLocals": true,
     "lib": ["ESNext", "DOM", "DOM.Iterable"]
   },
-  "include": ["index.ts", "modes.ts", "modes.test.ts"]
+  "include": ["index.ts", "modes.ts", "modes.test.ts", "minimal-config.ts", "minimal-config.test.ts", "rpc.ts", "tools.ts", "tools.test.ts"]
 }

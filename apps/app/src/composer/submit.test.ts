@@ -1401,6 +1401,23 @@ describe("Composer submission", () => {
     expect(history).toEqual([`add:${entry}`, `remove:${entry}`, `add:${entry}`, `remove:${entry}`])
   })
 
+  test("passes the minimal config captured with the first prompt to the new Session", async () => {
+    const draft = createMemoryComposerState({ prompt: "ship it" }).capture()
+    const config = { tools: ["edit", "godot-ai_animation_create"], skills: "all" as const, mcpServers: ["godot-ai"] }
+    draft.minimal.set(config)
+    const target = session({ calls: [] })
+    const seen: Parameters<NewSessionComposerAdapter["start"]>[3][] = []
+
+    await submitInput(
+      fresh(draft, async (_selection, _submission, _message, minimal) => {
+        seen.push(minimal)
+        return { session: target, cleanupReady: Promise.resolve() }
+      }),
+    ).submit(new Event("submit"))
+
+    expect(seen).toEqual([config])
+  })
+
   test("restores first-prompt comments into the promoted Session", async () => {
     const draft = createMemoryComposerState({ prompt: "first prompt" }).capture()
     draft.store[1]("context", "items", [

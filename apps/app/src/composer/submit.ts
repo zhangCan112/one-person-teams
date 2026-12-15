@@ -462,6 +462,7 @@ function snapshot(input: ComposerSubmitInput, alternate: boolean, first = false)
     delivery: queueFirst ? "queue" : (input.delivery?.(alternate) ?? "steer"),
     first: queueFirst,
     selection: currentSelection(input),
+    minimal: target.minimal.current(),
     loading: input.adapter.controls().model.loading,
     retry: target.retry.current(),
     id: SessionMessage.ID.create(),
@@ -502,7 +503,12 @@ async function startSession(
 
   if (input.adapter.kind === "active-session")
     return { images, session: input.adapter.session(), cleanupReady: Promise.resolve(), complete: undefined }
-  const started = await input.adapter.start(submission.selection, handle, handoffMessage({ ...submission, images }))
+  const started = await input.adapter.start(
+    submission.selection,
+    handle,
+    handoffMessage({ ...submission, images }),
+    submission.minimal,
+  )
 
   return started && { ...started, images }
 }

@@ -1,3 +1,5 @@
+import type { MinimalConfig } from "@opt-harness/plugin-harness-modes/minimal-config"
+import type { Accessor } from "solid-js"
 import type {
   AgentPart,
   AttachmentMentionPart,
@@ -9,6 +11,40 @@ import type {
   SkillPart,
   SessionPart,
 } from "./state"
+
+export type ComposerMinimalToolSource = "official" | "plugin" | "mcp"
+
+export type ComposerMinimalTool = {
+  readonly name: string
+  readonly permission: string
+  readonly description: string
+  readonly source: ComposerMinimalToolSource
+  readonly namespace?: string
+  readonly mcpServer?: string
+  readonly mcpTitle?: string
+}
+
+export type ComposerMinimalSkill = {
+  readonly id: string
+  readonly name: string
+  readonly description?: string
+  readonly path?: string
+  readonly content?: string
+}
+
+export type ComposerMinimalControl = {
+  readonly active: Accessor<boolean>
+  readonly editable: Accessor<boolean>
+  readonly config: Accessor<MinimalConfig>
+  readonly onChange: (config: MinimalConfig) => void
+  readonly tools: {
+    readonly list: Accessor<readonly ComposerMinimalTool[]>
+    readonly loading: Accessor<boolean>
+    readonly failed: Accessor<boolean>
+    readonly reload: () => void
+  }
+  readonly skills: Accessor<readonly ComposerMinimalSkill[]>
+}
 
 export type ComposerFilePart = FileAttachmentPart
 

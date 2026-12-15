@@ -12,6 +12,7 @@ import type {
   ComposerComment,
   ComposerHistory,
   ComposerHistoryEntry,
+  ComposerMinimalControl,
   ComposerOption,
   ComposerPersistedState,
   ComposerSuggestion,
@@ -61,6 +62,7 @@ export type ComposerEditorView = {
     onAttach: () => void
   }
   agent?: ComposerSelectControl
+  minimal?: ComposerMinimalControl
   variant?: ComposerSelectControl
   submit: {
     available?: Accessor<boolean>

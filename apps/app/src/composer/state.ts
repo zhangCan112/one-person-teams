@@ -1,5 +1,11 @@
 import { batch, getOwner, onCleanup, untrack, type Accessor } from "solid-js"
 import { createStore, unwrap, type SetStoreFunction } from "solid-js/store"
+import {
+  EMPTY_MINIMAL_CONFIG,
+  isMinimalConfigActive,
+  normalizeMinimalConfig,
+  type MinimalConfig,
+} from "@opt-harness/plugin-harness-modes/minimal-config"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { ServerScope } from "@/runtime/server/scope"
 import type { Platform } from "@/runtime/platform/platform"
@@ -67,6 +73,7 @@ function createComposerActions(setStore: SetStoreFunction<ComposerStore>) {
           prompt: clonePrompt(DEFAULT_PROMPT),
           cursor: 0,
           retry: undefined,
+          minimal: undefined,
         }),
       )
     },
@@ -126,6 +133,10 @@ export interface ComposerStateValue {
   }
   readonly quoteComment: QuoteCommentController
   readonly quoteSource: ReturnType<typeof createComposerQuoteSource>
+  readonly minimal: {
+    readonly current: () => MinimalConfig
+    readonly set: (config: MinimalConfig) => void
+  }
   readonly set: (prompt: Prompt, cursorPosition?: number) => void
   readonly reset: () => void
   readonly capture: () => ComposerStateValue
@@ -227,6 +238,29 @@ function createComposerStateValue(store: ComposerStore, setStore: SetStoreFuncti
     },
     quoteComment,
     quoteSource,
+    minimal: {
+      current: () => (store.minimal ? normalizeMinimalConfig(store.minimal) : EMPTY_MINIMAL_CONFIG),
+      set: (config: MinimalConfig) => {
+        const normalized = normalizeMinimalConfig(config)
+        setStore(
+          "minimal",
+          isMinimalConfigActive(normalized)
+            ? {
+                tools: [...normalized.tools],
+                ...(normalized.skills === undefined
+                  ? {}
+                  : {
+                      skills:
+                        normalized.skills === "all"
+                          ? ("all" as const)
+                          : { ids: [...normalized.skills.ids], names: [...normalized.skills.names] },
+                    }),
+                ...(normalized.mcpServers?.length ? { mcpServers: [...normalized.mcpServers] } : {}),
+              }
+            : undefined,
+        )
+      },
+    },
     set: (prompt: Prompt, cursorPosition?: number) => actions.set(prompt, cursorPosition),
     reset: () => actions.reset(),
     capture: () => value,

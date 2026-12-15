@@ -69,6 +69,7 @@ import {
 } from "./machine"
 import { composerHistoryPreviewHeight, composerPopoverActiveID, isComposerPopoverOpen } from "../suggestions/machine"
 import { QuoteCommentEditor } from "./quote-comment"
+import { MinimalConfigControl } from "../minimal-control"
 import { selectQuoteCommentView, type QuoteCommentController } from "../quote-comment-machine"
 import "../attachments/attachments.css"
 import "./editor.css"
@@ -573,6 +574,9 @@ export function ComposerEditor(props: ComposerEditorProps) {
                     control={control}
                   />
                 )}
+              </Show>
+              <Show when={view.minimal?.active() ? view.minimal : undefined} keyed>
+                {(control) => <MinimalConfigControl control={control} />}
               </Show>
               <Show when={props.modelControlsVisible ?? true}>
                 {props.modelControl}

@@ -38,6 +38,38 @@ export const minimal: Mode = {
   ].join("\n"),
 }
 
+/**
+ * 极简模式扩展配置使用的固定提示词：不枚举额外工具，工具定义由官方 OpenCode 按权限提供。
+ * 追加了工具或技能时替换 minimal.system，避免固定提示词还声称只有两个工具。
+ */
+export const minimalExtendedSystem = [
+  "You are a helpful software engineer assistant.",
+  "",
+  "Use the tools available to you to complete the task.",
+  "- `shell` runs one command and returns its output. Every call starts a fresh shell in the project directory: variables, functions and directory changes do not carry over between calls. Use the `workdir` parameter instead of changing directories in the command.",
+  "- `read` shows a file or an image.",
+  "Avoid commands that produce very large output, and run long-lived commands in the background.",
+  "Find out the environment with shell commands when a task depends on it.",
+].join("\n")
+
+type SystemTextPart = { type?: string; text?: string }
+
+/** 把极简模式的固定提示词换成扩展版；返回是否找到并替换。 */
+export function switchMinimalSystemPrompt(system: readonly SystemTextPart[]): boolean {
+  const base = minimal.system
+
+  if (!base) return false
+  let changed = false
+
+  for (const part of system) {
+    if (part.type !== "text" || typeof part.text !== "string" || !part.text.includes(base)) continue
+    part.text = part.text.replaceAll(base, minimalExtendedSystem)
+    changed = true
+  }
+
+  return changed
+}
+
 /** 参考文件里目录占位符的名字；渲染时换成插件在磁盘上的目录。 */
 export const DIRECTORY = "{{dir}}"
 

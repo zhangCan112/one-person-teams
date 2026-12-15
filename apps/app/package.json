@@ -50,6 +50,7 @@
     "@opencode/client": "catalog:",
     "@opencode/schema": "catalog:",
     "@opt-harness/gui-plugins": "workspace:*",
+    "@opt-harness/plugin-harness-modes": "workspace:*",
     "@opencode/plugin": "workspace:*",
     "@opt-harness/session-ui": "workspace:*",
     "opencode-proactive-compaction": "workspace:*",

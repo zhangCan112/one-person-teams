@@ -1,5 +1,13 @@
 import { Predicate } from "effect"
 import { base64Encode } from "@opencode/util/encode"
+import {
+  isMinimalConfigActive,
+  MINIMAL_AGENT_ID,
+  minimalConfigMetadata,
+  minimalSessionPermissions,
+  normalizeMinimalConfig,
+  type MinimalConfig,
+} from "@opt-harness/plugin-harness-modes/minimal-config"
 import { Session } from "@opencode/schema/session"
 import { createMemo, createSignal, onCleanup, startTransition, untrack } from "solid-js"
 import type { ComposerSession, NewSessionComposerAdapter } from "@/composer/adapter"
@@ -102,12 +110,18 @@ export function createNewSessionComposerAdapter(props: {
     controls,
     working: () => false,
     submitted: props.submitted,
-    start(selection, submission, message) {
+    start(selection, submission, message, minimal?: MinimalConfig) {
       const projectDirectory = props.root()
       const worktree = props.worktree()
       const directory = worktree === "main" ? projectDirectory : worktree
       const sessionID = Session.ID.create()
       const settled = Promise.withResolvers<Started>()
+      const normalizedMinimal =
+        selection.agent === MINIMAL_AGENT_ID && minimal ? normalizeMinimalConfig(minimal) : undefined
+      const minimalConfig =
+        normalizedMinimal && isMinimalConfigActive(normalizedMinimal) ? normalizedMinimal : undefined
+      const minimalPermissions = minimalConfig ? minimalSessionPermissions(minimalConfig) : undefined
+      const minimalMetadata = minimalConfig ? minimalConfigMetadata(minimalConfig) : undefined
 
       const accepted = props.start.start(
         {
@@ -202,18 +216,25 @@ export function createNewSessionComposerAdapter(props: {
                 if (ended.signal.aborted) void data.session.remove(effect.sessionID).catch(() => undefined)
               }
 
+              const createInput: Parameters<typeof data.session.create>[0] & {
+                permissions?: typeof minimalPermissions
+                metadata?: typeof minimalMetadata
+              } = {
+                id: effect.sessionID,
+                agent: selection.agent,
+                model: {
+                  id: selection.model.modelID,
+                  providerID: selection.model.providerID,
+                  variant: selection.variant,
+                },
+                location: { directory: effect.directory },
+                ...(minimalPermissions?.length ? { permissions: minimalPermissions } : {}),
+                ...(minimalMetadata ? { metadata: minimalMetadata } : {}),
+              }
+
               props.start.dispatch(
                 await data.session
-                  .create({
-                    id: effect.sessionID,
-                    agent: selection.agent,
-                    model: {
-                      id: selection.model.modelID,
-                      providerID: selection.model.providerID,
-                      variant: selection.variant,
-                    },
-                    location: { directory: effect.directory },
-                  })
+                  .create(createInput)
                   .request.then(
                     () => {
                       discard()
