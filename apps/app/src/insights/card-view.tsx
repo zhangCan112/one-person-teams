@@ -266,30 +266,61 @@ export function createCardRenderer(controller: InsightsController) {
     return key
   }
 
-  function SessionCard(props: { session: SessionInfo; display: SessionDisplay }) {
+  function SessionCard(props: { session: SessionInfo; display: SessionDisplay; index: number }) {
     const resolvedCost = createMemo(() => view.sessionCostOf(props.session))
     const session = () => props.session
     const display = () => props.display
+    const outcome = createMemo(() => (display().outcome ? outcomeChip(session().outcome) : undefined))
+    const ring = createMemo(() => {
+      if (!display().ring) return undefined
+
+      const purposes = view.meterBySession()?.get(session().id)
+
+      if (!purposes) return undefined
+
+      const slices = sessionSlices(purposes, language)
+
+      if (slices.length === 0) return undefined
+
+      const composition = sessionRingTitle(purposes, language)
+      const title = display().tokens
+        ? `${language.t("insights.config.column.tokens")} ${compact(view.totalTokensOf(session().tokens))} · ${composition}`
+        : composition
+
+      return { slices, title, tint: slices[0]?.color }
+    })
+    const tokensFallback = () => display().tokens && ring() === undefined
 
     return (
       <button
         type="button"
         class="ins-session"
+        data-outcome={outcome() ? session().outcome : undefined}
+        style={{ "--ins-tint": ring()?.tint, "animation-delay": `${Math.min(props.index, 11) * 16}ms` }}
         onClick={() => controller.openSession(session().id)}
-        title={session().title ?? session().id}
       >
-        <Show when={display().ring ? view.meterBySession()?.get(session().id) : undefined}>
-          {(purposes) => (
+        <Show when={ring()}>
+          {(mix) => (
             <MiniDonut
-              slices={sessionSlices(purposes())}
-              title={sessionRingTitle(purposes(), language)}
+              slices={mix().slices}
+              center={
+                display().tokens ? (
+                  <span class="ins-s-dial">
+                    <span class="ins-s-dial-value">{compact(view.totalTokensOf(session().tokens))}</span>
+                    <span class="ins-s-dial-label">{language.t("insights.config.column.tokens")}</span>
+                  </span>
+                ) : null
+              }
+              title={mix().title}
               formatValue={compact}
             />
           )}
         </Show>
         <span class="ins-session-body">
           <Show when={display().title}>
-            <span class="ins-s-title">{session().title || session().id}</span>
+            <span class="ins-s-title" title={session().title || session().id}>
+              {session().title || session().id}
+            </span>
           </Show>
           <Show when={display().archived || display().project || display().time}>
             <span class="ins-s-meta">
@@ -304,29 +335,35 @@ export function createCardRenderer(controller: InsightsController) {
               </Show>
             </span>
           </Show>
-          <Show when={display().tokens || display().cost || display().outcome}>
-            <span class="ins-s-stats">
-              <Show when={display().tokens}>
-                <span class="ins-s-stat" title={language.t("insights.kpi.tokens")}>
-                  {compact(view.totalTokensOf(session().tokens))}
-                </span>
-              </Show>
+          <Show when={display().cost || outcome() || tokensFallback()}>
+            <span class="ins-s-foot">
               <Show when={display().cost}>
                 <span
-                  class="ins-s-stat"
+                  class="ins-s-metric ins-s-cost"
                   title={
                     resolvedCost().kind === "reference"
                       ? language.t("insights.cost.reference.tip")
                       : language.t("insights.kpi.cost")
                   }
                 >
-                  {resolvedCost().kind === "reference"
-                    ? language.t("insights.cost.reference", { amount: money(resolvedCost().amount) })
-                    : money(resolvedCost().amount)}
+                  <span class="ins-s-metric-label">{language.t("insights.config.column.cost")}</span>
+                  <span class="ins-s-metric-value">
+                    {resolvedCost().kind === "reference"
+                      ? language.t("insights.cost.reference", { amount: money(resolvedCost().amount) })
+                      : money(resolvedCost().amount)}
+                  </span>
                 </span>
               </Show>
-              <Show when={display().outcome && outcomeChip(session().outcome)} keyed>
-                {(key) => <span class={`ins-chip ins-chip-${session().outcome}`}>{language.t(key)}</span>}
+              <Show when={tokensFallback()}>
+                <span class="ins-s-metric ins-s-tokens" title={language.t("insights.kpi.tokens")}>
+                  <span class="ins-s-metric-label">{language.t("insights.config.column.tokens")}</span>
+                  <span class="ins-s-metric-value">{compact(view.totalTokensOf(session().tokens))}</span>
+                </span>
+              </Show>
+              <Show when={outcome()} keyed>
+                {(key) => (
+                  <span class={`ins-chip ins-s-chip ins-chip-${session().outcome}`}>{language.t(key)}</span>
+                )}
               </Show>
             </span>
           </Show>
@@ -453,7 +490,9 @@ export function createCardRenderer(controller: InsightsController) {
             when={groupBy() !== "none"}
             fallback={
               <div class={listClass()}>
-                <For each={shown()}>{(s) => <SessionCard session={s} display={display()} />}</For>
+                <For each={shown()}>
+                  {(s, index) => <SessionCard session={s} display={display()} index={index()} />}
+                </For>
               </div>
             }
           >
@@ -467,7 +506,7 @@ export function createCardRenderer(controller: InsightsController) {
                     </h3>
                     <div class={listClass()}>
                       <For each={group.sessions}>
-                        {(s) => <SessionCard session={s} display={display()} />}
+                        {(s, index) => <SessionCard session={s} display={display()} index={index()} />}
                       </For>
                     </div>
                   </section>
@@ -1123,16 +1162,20 @@ export function createCardRenderer(controller: InsightsController) {
   return renderCard
 }
 
-/** 会话卡迷你环的切片：按用途构成画（「词元去向」同一色系），非零、按 tokens 降序。
+/** 会话卡迷你环的切片：按用途构成画（「词元去向」同一色系），非零、按 tokens 降序，
+ *  标签走 insights.meter.* 本地化文案（环的悬停明细直接展示）。
  *  没有用途明细的会话不渲染环（缺数据 ≠ 零值），渲染条件在调用处的 Show 上。 */
-function sessionSlices(purposes: TokenMeterPurpose[] | undefined): DonutSlice[] {
+function sessionSlices(
+  purposes: TokenMeterPurpose[] | undefined,
+  language: InsightsController["language"],
+): DonutSlice[] {
   return (purposes ?? [])
     .filter((p) => p.tokens > 0)
     .sort((a, b) => b.tokens - a.tokens)
-    .map((p) => ({ label: p.key, value: p.tokens, color: METER_COLORS[p.key] ?? FALLBACK_COLOR }))
+    .map((p) => ({ label: meterLabel(p.key, language.t), value: p.tokens, color: METER_COLORS[p.key] ?? FALLBACK_COLOR }))
 }
 
-/** 迷你环的悬停提示：用途构成摘要（top 3 桶各带百分比），标签复用 insights.meter.*。 */
+/** 迷你环的无障碍名称：用途构成摘要（top 3 桶各带百分比），标签复用 insights.meter.*。 */
 function sessionRingTitle(
   purposes: readonly TokenMeterPurpose[],
   language: InsightsController["language"],

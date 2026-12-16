@@ -321,8 +321,11 @@
 
 .uikit-mini-ring {
   position: relative;
-  width: 44px;
-  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
   flex: none;
   align-self: center;
 }
@@ -336,7 +339,11 @@
 .uikit-mini-track {
   fill: none;
   stroke: var(--v2-border-border-muted);
-  stroke-width: 5;
+  stroke-width: 4.4;
+}
+
+.uikit-mini-arc {
+  stroke-width: 4.4;
 }
 
 .uikit-mini-label {
@@ -354,6 +361,70 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.uikit-mini-tip {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 10px);
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 148px;
+  max-width: 240px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: var(--v2-background-bg-base);
+  color: var(--v2-text-text-base);
+  box-shadow:
+    inset 0 0 0 0.5px var(--v2-border-border-strong),
+    0 14px 30px -12px rgb(0 0 0 / 0.34),
+    0 3px 8px rgb(0 0 0 / 0.08);
+  font-size: 11px;
+  line-height: var(--line-height-compact);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-4px, -50%);
+  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
+}
+
+.uikit-mini-ring:hover .uikit-mini-tip,
+.uikit-mini-ring:focus-within .uikit-mini-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(0, -50%);
+}
+
+.uikit-mini-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.uikit-mini-tip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.uikit-mini-tip-label {
+  flex: 1;
+  min-width: 0;
+  color: var(--v2-text-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.uikit-mini-tip-value {
+  flex: none;
+  padding-left: 10px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
 }
 
 @container (max-width: 200px) {
@@ -996,6 +1067,7 @@ button.uikit-row-click:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .uikit-donut-arc,
   .uikit-legend-row,
+  .uikit-mini-tip,
   .uikit-bar,
   .uikit-bar-stack,
   .uikit-heat-cell,
