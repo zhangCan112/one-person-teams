@@ -27,6 +27,8 @@ export default Plugin.define({
   id: "pinpoint-tool",
   async setup(ctx) {
     const registration = await ctx.tool.transform((tools) => {
+      // 只保留 Pinpoint 作为提问/评审入口；禁用本插件（-pinpoint-tool）会恢复官方 Question。
+      tools.remove("question")
       tools.namespace({ name: "pinpoint", description: PINPOINT_SHORT_DESCRIPTION })
       tools.add({
         name: "pinpoint",

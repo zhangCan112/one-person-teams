@@ -12,6 +12,7 @@ One Person Teams 自带的 Pinpoint 评审工具：让模型把方案或长文�
 - 工具阻塞等待 `form.replied` / `form.cancelled`，先读一次表单详情覆盖竞态，事件流断了用低频轮询兜底；调用被停止时取消表单并返回“已取消”，不把中断当成同意。不设自动超时。
 - 反馈 JSON 形状：`{ version: 1, annotations: [{ pointId, comment, quote?, diagram?: { block, line?, id?, label?, kind? } }], answers?: [{ pointId, selected: string[], custom? }], agreed?: string[], overall?, unannotated: "undecided" | "agreed" }`。同一要点允许多条批注：整点批注、带 `quote`（用户选中的文字，≤1000 字符）的引用批注，以及带 `diagram` 的图表批注（`block` 为要点内第几张 Mermaid 图、1 起；`line?` 为源码行号、1 起，省略表示整图；`id?`/`label?`/`kind?` 为元素信息，如节点 `A` / `需求` / `node` 或消息 `i0` / `提交批注` / `message`）；共至多 100 条。`agreed` 是逐点同意的纯文本要点 id（与批注独立，可并存）；服务端按不可变快照校验 `diagram.block`、`diagram.line` 与 `agreed` 目标，越界、未知要点或把选择题标为同意都会作为无效反馈返回。选择题每个要点最多一条答案：`selected` 是选中的选项 id，`custom` 是自定义答案（≤2000 字）。服务端校验后把批注、答案与逐点同意映射回要点，返回给模型：总体意见、逐条批注（带要点 id、标题，引用批注附 `Quote: "…"`，图表批注附 `Diagram N · line L · 元素`/`whole diagram` 与 `Source: 对应 Mermaid 源码行`）、选择题答案（带 `Selected: 选项标签 [id]` 与 `Custom: …`）、逐点同意（`Agreed (N)`）、未批注要点，以及用户对剩余未批注要点选的是“未表态”还是“同意”。
 - 只在顶层会话可用；子会话、自动化调用被拒绝。走默认 Code Mode（命名空间 `pinpoint`，权限动作仍是 `pinpoint`），目录显示短描述 `Use when you want the user to answer questions or review a plan, proposal, or any long text point by point.`，完整描述与 schema 按需 `search`。
+- 加载时从工具注册表移除官方 `question`，只保留 `pinpoint` 作为提问/评审入口；禁用本插件（`-pinpoint-tool`）即恢复。
 - 不存任何插件状态、不注册 RPC；表单随工具调用结束消失（与官方 Question 工具相同）。
 
 ## 文件
