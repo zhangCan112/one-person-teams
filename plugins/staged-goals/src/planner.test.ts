@@ -48,4 +48,19 @@ describe("planPrompt", () => {
   test("重试时提醒上一条回复读不出来", () => {
     expect(planPrompt("Build a shop", true)).toContain("Your previous reply could not be read as that array.")
   })
+
+  test("只交代活动与机制边界，不写死阶段数量、字数或阶段写法", () => {
+    const prompt = planPrompt("Build a shop", false)
+
+    expect(prompt).toContain("main requirement")
+    expect(prompt).toContain("conversation context")
+    expect(prompt).toContain("only the current stage's objective")
+    expect(prompt).toContain("do not put stage numbers")
+    expect(prompt).toContain("numbered series")
+    expect(prompt).toContain("do not describe later stages")
+    expect(prompt).not.toContain("2 to 8")
+    expect(prompt).not.toContain("300 words")
+    expect(prompt).not.toContain("self-contained")
+    expect(prompt).not.toContain("checkable conditions")
+  })
 })

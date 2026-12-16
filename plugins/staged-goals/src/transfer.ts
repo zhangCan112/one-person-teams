@@ -249,10 +249,10 @@ export function createTransferQueue(input: {
   }
 }
 
-/** 新会话开场消息：把交接简报放在最前面，开场阶段的目标随后交给 /goal。 */
+/** 新会话开场消息：只把交接简报作为当前工作的背景，不提示后面还有阶段。 */
 export function briefMessage(brief: string): string {
   return [
-    "Shared handoff brief for this cross-session staged plan. Use it as context for every stage.",
+    "Shared handoff brief for this session. Use it as background context for the work.",
     "",
     brief,
   ].join("\n")

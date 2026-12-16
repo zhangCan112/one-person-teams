@@ -47,9 +47,10 @@
 - 跟随官方目标必须走 `ctx.rpc(OfficialGoal).events.on("changed")`（仅送达会话所属目录的 1 个实例），不得改用公开事件流（会送到全部实例）
 - 保留官方目标胶囊，暂停/恢复/清除当前这条目标仍在官方胶囊操作；两枚胶囊并存
 - 当前阶段因会话失败等意外被官方暂停后，由 `plugins/goal-tool` 在会话重新跑起来时自动执行 `/goal resume`，本插件不另做恢复；官方目标的 `changed` 事件让阶段状态和队列照常跟进。用户主动暂停当前目标时不自动恢复
+- 同会话 `/stages` 的规划提示词（`src/planner.ts`）只交代活动与机制边界（当前会话已有上下文；每次只把当前阶段目标交给 `/goal`，后面阶段不进会话），不规定阶段数量、字数或每阶段写法；用户给出的总目标是主要要求，具体拆分交给目标与上下文；阶段目标不写编号/序号或跨阶段引用；`briefMessage` 注入新会话时只说背景，不提示后面还有阶段；同会话流程不设确认门（用户发起规划即为准备执行）；`session.generate` 保持原请求结构（不传 `output` schema、不增删工具），不调用工具仍靠提示词，避免破坏长会话前缀缓存
 - 跨会话交接：按钮叫「起草交接计划」，不用 `/handoff` 命令或 `handoff` 命名（handoff 是另一个 skill 且不等于规划）；模型工具名是 `draft_staged_goals`；**提示词刻意留白**：只交代活动边界、交付字段、工具入口与运行时事实，Pinpoint 只作为讨论/评审时的推荐工具（不写成强制流程），不规定阶段数量、阶段模板、每阶段内容公式、简报固定小节或字数语气；具体规划交给会话里用户和 Agent 讨论决定；**阶段目标文字不写编号或序号（不写「阶段 0/1」「Stage 1」「第一步」），也不互相引用**，顺序只由列表、队列和侧栏承载；计划保存后不自动派发，由用户选模式/模型点「在新会话执行」
 - 草稿与确认门的边界：起草/保存只允许顶层会话、无未完成目标、无已有队列；一个会话至多一份草稿，重新保存覆盖旧草稿与旧派发记录；**第一个阶段后的用户确认是结构化门**：`confirmAfterOpening` 为 true 时第一个阶段达成后队列停在 `awaiting`，必须由用户点「确认并继续」才进入下一阶段（只写目标文字会被官方 goal 评审判成达成后自动接力，实测事故见 ADR 0012）；等待确认时可改待开始阶段，确认时无剩余阶段则结束；派发失败回滚新会话与队列、原草稿保持可重试；旧草稿的 `confirmStage0` 字段兼容读取
-- 写交接相关提示词时遵循 `C:/Users/user/.agents/skills/writing-for-agents`（少规定写作模板、正面表述、避免重复）；改 `src/transfer.ts` 的提示词与工具描述后跑插件测试，并在真实会话里验证模型按边界落地、阶段目标无编号
+- 写交接相关提示词时遵循 `C:/Users/user/.agents/skills/writing-for-agents`（少规定写作模板、正面表述、避免重复）；改 `src/transfer.ts` 或 `src/planner.ts` 的提示词与工具描述后跑插件测试，并在真实会话里验证模型按边界落地、阶段目标无编号
 - 改完界面代码后在 `plugins/staged-goals` 跑 `bun run build`，再跑 `bun run plugins:sync` 同步到全局插件目录（`plugins:sync` 也会自动先构建）；停用在全局配置 `plugins` 加 `-staged-goals`
 
 ## 官方对应
@@ -60,7 +61,7 @@
 
 - `plugins/staged-goals/src/machine.test.ts` — 服务端状态机：目标达成接力、清除/替换停下、跳过、停止/继续、编辑待开始阶段与清理
 - `plugins/staged-goals/src/driver.test.ts` — 队列驱动接口：失败交接、迟到规划结果、规划失败重试、启动清理与清除目标
-- `plugins/staged-goals/src/planner.test.ts` — 规划回复解析（含围栏、杂文、空值、超长和上限截断/拒绝）
+- `plugins/staged-goals/src/planner.test.ts` — 规划提示词边界（不写死数量/字数/模板、不写编号）与规划回复解析（含围栏、杂文、空值、超长和上限截断/拒绝）
 - `plugins/staged-goals/src/store.test.ts`、`plugins/staged-goals/src/stages.test.ts` — 存储读写校验、分页与选择器
 - `plugins/staged-goals/src/view.test.ts` — 动作派生（动作顺序/文案/样式/确认策略/忙碌禁用）与视图派生（队列状态、阶段状态、跳过原因本地化）
 - `plugins/staged-goals/src/transfer.test.ts` — 交接计划输入校验（含 `confirmAfterOpening`）、草稿与执行队列构造、交接简报与会话标题、派发目标校验

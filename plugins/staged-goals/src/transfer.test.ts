@@ -141,9 +141,16 @@ describe("交接计划草稿与执行队列", () => {
     expect(queue.confirmAfterOpening).toBeUndefined()
   })
 
-  test("开场消息带共享背景标题，会话标题压缩空白并截断", () => {
-    expect(briefMessage("## 背景\n内容")).toContain("Shared handoff brief")
-    expect(briefMessage("## 背景\n内容")).toContain("## 背景\n内容")
+  test("开场消息只带共享背景，不提示后面还有阶段", () => {
+    const message = briefMessage("## 背景\n内容")
+
+    expect(message).toContain("Shared handoff brief")
+    expect(message).toContain("## 背景\n内容")
+    expect(message).not.toContain("for every stage")
+    expect(message).not.toMatch(/\bstages?\b/i)
+  })
+
+  test("会话标题压缩空白并截断", () => {
     expect(sessionTitleFor("  一个\n  很长  的目标  ")).toBe("一个 很长 的目标")
     expect(sessionTitleFor("x".repeat(100))).toBe(`${"x".repeat(79)}…`)
   })

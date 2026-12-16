@@ -1,21 +1,20 @@
 // 侧通道：一次瞬时的 `session.generate`，把总目标拆成按顺序的阶段。这里只有提示词和读回复的规则，
 // 调用由 index.ts 发起。
 //
-// 隔离是这个设计的要点：规划器的回复不进会话记录，主会话每次只拿到当前一个阶段的目标。所以每个阶段的目标
-// 必须自成一体，又不许提前描述后面的阶段——模型知道了后面要做什么，就容易跳过眼前这一步。
+// 隔离是这个设计的要点：规划器的回复不进会话记录，主会话每次只拿到当前一个阶段的目标。阶段目标依托
+// 当前会话已经聊通的上下文，不提前描述后面的阶段——模型知道了后面要做什么，就容易跳过眼前这一步。
 
 import { MAX_OBJECTIVE, MAX_STAGES, readObjective } from "./stages"
 
 /** 给规划器的说明。它带着会话的上下文回答，所以知道用户之前谈了什么。 */
 const INSTRUCTIONS = [
-  "You are planning staged goals for a coding session. Below is the overall objective the user wants it to reach.",
-  "Break the objective into 2 to 8 ordered stages that the session completes one at a time, each building on the ones before it.",
+  "You are planning staged goals for this coding session. Below is the user's overall objective; it is the main requirement. Use it together with the conversation context to plan ordered stage goals the session works on one at a time.",
+  "This session already has the context from the conversation. Let the objective and the conversation decide how many stages are useful and what each stage covers.",
   "",
-  "Each stage's objective is handed to the session on its own, as the only thing it is asked to do at that point, and a reviewer",
-  "judges the session's evidence against that text alone. So for each stage:",
-  "- make it self-contained: say what to build or change, and the concrete, checkable conditions that show it is done;",
-  "- keep it to this stage: do not describe later stages or the work that belongs to them;",
-  "- write it in the user's language, in at most 300 words.",
+  "As the session works through the plan, only the current stage's objective is handed to /goal, one at a time, and later stages stay out of the conversation. So for each stage:",
+  "- keep it focused on that stage; do not describe later stages or the work that belongs to them;",
+  "- write it as the goal for that stage, not as part of a numbered series: do not put stage numbers, ordinals, or labels such as '阶段一', '阶段 1', 'Stage 1', or '第一步' in the objective, and do not mention other stages, previous or next steps, or prerequisites tied to a numbered stage;",
+  "- write it in the user's language.",
   "",
   "Do not call any tools. Reply with only a JSON array, without a code fence or any commentary:",
   '[{"objective": "..."}, {"objective": "..."}]',
