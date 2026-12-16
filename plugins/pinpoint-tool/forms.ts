@@ -9,6 +9,23 @@ import {
 
 export const FORM_CANCEL_MESSAGE = "Pinpoint review cancelled by tool interruption"
 
+type PinpointFormChoiceOption = {
+  readonly id: string
+  readonly label: string
+  readonly description?: string
+  readonly recommended?: boolean
+}
+
+type PinpointFormPoint = {
+  readonly id: string
+  readonly title?: string
+  readonly content: string
+  readonly choices?: {
+    readonly multiple: boolean
+    readonly options: PinpointFormChoiceOption[]
+  }
+}
+
 export interface PinpointFormCreateInput {
   readonly sessionID: string
   readonly title: string
@@ -16,7 +33,7 @@ export interface PinpointFormCreateInput {
     readonly kind: typeof PINPOINT_KIND
     readonly version: typeof PINPOINT_VERSION
     readonly summary?: string
-    readonly points: Array<{ id: string; title?: string; content: string }>
+    readonly points: PinpointFormPoint[]
   }
   readonly fields: readonly [
     {
@@ -37,7 +54,24 @@ export function createPinpointFormInput(sessionID: string, review: PinpointRevie
       kind: PINPOINT_KIND,
       version: PINPOINT_VERSION,
       ...(review.summary ? { summary: review.summary } : {}),
-      points: review.points.map((point) => ({ ...point })),
+      points: review.points.map((point): PinpointFormPoint => ({
+        id: point.id,
+        ...(point.title ? { title: point.title } : {}),
+        content: point.content,
+        ...(point.choices
+          ? {
+              choices: {
+                multiple: point.choices.multiple,
+                options: point.choices.options.map((option) => ({
+                  id: option.id,
+                  label: option.label,
+                  ...(option.description ? { description: option.description } : {}),
+                  ...(option.recommended ? { recommended: true } : {}),
+                })),
+              },
+            }
+          : {}),
+      })),
     },
     fields: [
       {

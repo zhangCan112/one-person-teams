@@ -61,7 +61,8 @@ Agent 调用 pinpoint({ title, summary?, points })
 - `points`：1–50 个要点，每个有 `id?`、`title?`、`content`（Markdown），可选 `choices`。
   - `id` 可省略，服务端按顺序补 `p1`、`p2`…，并避开显式 id 与重复；显式 id 只能由字母、数字、`.`、`-`、`_` 组成，至多 64 字符。
   - `content` 单点 ≥1 字符、≤20000 字符；所有要点合计 ≤100000 字符。按 Markdown 渲染，支持 ` ```mermaid ` 围栏图（流程图、时序图等）；对选择题要点，`content` 是选项上方的题干或说明，仍必填。模型只提供语义化的 Mermaid 源，不嵌入原始 HTML/CSS 或 Mermaid 颜色/样式覆盖；界面自动配色、支持图表/源码切换，并可点击图表元素或源码行做行级批注、点击空白处标注整图。
-  - `choices` 把要点变成可选题：`{ multiple?, options: [{ id?, label, description? }] }`。`multiple` 默认 `false`（单选），最多 20 个选项；选项 `id` 规则同要点 id（可省略，自动补 `o1`、`o2`… 并避开冲突），`label` 必填且 ≤200 字，`description` ≤1000 字。
+  - `choices` 把要点变成可选题：`{ multiple?, options: [{ id?, label, description?, recommended? }] }`。`multiple` 默认 `false`（单选），最多 20 个选项；选项 `id` 规则同要点 id（可省略，自动补 `o1`、`o2`… 并避开冲突），`label` 必填且 ≤200 字，`description` ≤1000 字，`recommended: true` 可选地标记模型推荐答案（单选至多一个，多选可多个）。
+  - 纯文本要点可用逐点「同意」明确确认（与批注独立，可同时存在）；选择题用 `recommended` 表达可选推荐，界面提供一键同意推荐但不自动预选。
   - 每个选择题都自带一个“其他”自定义文本答案，模型不要再添加 “Other” 选项，也不要用 Markdown `- [ ]` 假装选择题。
 - 不合法的参数直接返回模型可读的错误，不创建表单、不等待用户。
 - 工具描述说明何时使用（结构化方案/长文本逐点评审、单选/多选/自由输入问题）、如何拆要点、选择题写法、会阻塞到提交或取消、收到批注与答案后如何修订并再次调用；工具可自行解决的事不要调用。
@@ -73,34 +74,35 @@ Agent 调用 pinpoint({ title, summary?, points })
 
 ```json
 {
-  "feedback": "{\"version\":1,\"annotations\":[{\"pointId\":\"stage-1\",\"quote\":\"验收标准\",\"comment\":\"把这里写具体\"},{\"pointId\":\"flow\",\"comment\":\"评审节点需要超时说明\",\"diagram\":{\"block\":1,\"line\":3,\"id\":\"C\",\"label\":\"评审\",\"kind\":\"node\"}},{\"pointId\":\"flow\",\"comment\":\"整张图保持从左到右\",\"diagram\":{\"block\":1}},{\"pointId\":\"stage-1\",\"comment\":\"整段再短一点\"}],\"answers\":[{\"pointId\":\"db\",\"selected\":[\"pg\"]},{\"pointId\":\"features\",\"selected\":[\"auth\",\"search\"],\"custom\":\"离线同步\"}],\"overall\":\"总体方向可以\",\"unannotated\":\"undecided\"}"
+  "feedback": "{\"version\":1,\"annotations\":[{\"pointId\":\"stage-1\",\"quote\":\"验收标准\",\"comment\":\"把这里写具体\"},{\"pointId\":\"flow\",\"comment\":\"评审节点需要超时说明\",\"diagram\":{\"block\":1,\"line\":3,\"id\":\"C\",\"label\":\"评审\",\"kind\":\"node\"}},{\"pointId\":\"flow\",\"comment\":\"整张图保持从左到右\",\"diagram\":{\"block\":1}},{\"pointId\":\"stage-1\",\"comment\":\"整段再短一点\"}],\"answers\":[{\"pointId\":\"db\",\"selected\":[\"pg\"]},{\"pointId\":\"features\",\"selected\":[\"auth\",\"search\"],\"custom\":\"离线同步\"}],\"agreed\":[\"stage-1\"],\"overall\":\"总体方向可以\",\"unannotated\":\"undecided\"}"
 }
 ```
 
 - 每个要点最多允许一条“整点批注”（不带 `quote`/`diagram`）、多条“所选文字批注”（带 `quote`，即用户选中的文字，至多 1000 字符）和多条“图表批注”（带 `diagram`），外加一条可选总体意见；同一要点允许多条批注，按界面顺序返回。
 - 图表批注目标 `diagram`：`{ block, line?, id?, label?, kind? }`。`block` 是要点内第几张 Mermaid 图（1 起），`line` 是图内源码行号（1 起），`id`/`label`/`kind` 可选（如 `node`、`edge`、`participant`、`message`、`note`、`group`、`slice`）。带 `line` 表示行级元素/源码行批注，省略 `line` 且无元素信息表示整图批注；同一点内同一 `block` + `line` 的点击共享一张批注卡。图表批注不携带 `quote`，`quote` 仍只用于正文选中文字。
 - 服务端 `validateFeedbackTargets` 用与界面相同的 Mermaid 围栏扫描把 `diagram.block`、`diagram.line` 对照不可变评审快照：不存在的块、越界行或未知要点会作为无效反馈返回，不会张冠李戴；单测覆盖重复图/多块/越界目标。
-- 选择题答案在 `answers` 数组里：`{ pointId, selected: string[], custom? }`，按要点顺序返回；`selected` 是选中的选项 id（按选项顺序，单选至多一个；防御性地丢弃不存在的选项 id），`custom` 是用户启用并填写的自定义答案（至多 2000 字）。没有作答的选择题不会出现在 `answers` 里。只作答选择题也可以提交，文本型评审仍可只有批注。
-- 没有批注/答案的要点仍算未处理，除非用户选了同意。`unannotated` 只能是 `undecided`（默认）或 `agreed`；面板底部的分段选择显式决定未处理要点的含义，未改成 `agreed` 时返回给模型的摘要会提醒“不要把未批注要点当作已批准”。
-- 没有批注、没有答案且仍是未表态时，主按钮显示为 “Submit without notes”；没有批注/答案且选择全部同意时显示为 “Approve all”。
+- 选择题答案在 `answers` 数组里：`{ pointId, selected: string[], custom? }`，按要点顺序返回；`selected` 是选中的选项 id（按选项顺序，单选至多一个；防御性地丢弃不存在的选项 id），`custom` 是用户启用并填写的自定义答案（至多 2000 字）。没有作答的选择题不会出现在 `answers` 里。只作答选择题也可以提交，文本型评审仍可只有批注。推荐选项不会自动预选。
+- 纯文本要点的逐点同意放在 `agreed` 数组（要点 id，按要点顺序，没有时省略）；与批注相互独立，可同时存在；服务端按快照校验目标是存在的纯文本要点。
+- 没有批注、答案和逐点同意的要点才受底部 `unannotated` 开关约束；逐点同意的要点不再计入未批注。未改成 `agreed` 时摘要会提醒“不要把未批注要点当作已批准”。
+- 没有批注、答案、逐点同意且仍是未表态时，主按钮显示为 “Submit without notes”；没有批注/答案/逐点同意且选择全部同意时显示为 “Approve all”。
 - 取消评审（`form.cancel`）与调用中断返回 `outcome: "cancelled"` 和“不要当作批准”的明确文案。
-- 工具结果 `content` 给模型看的摘要包括：标题、总体意见、逐条批注（引用要点 id 与标题/序号；引用批注附 `Quote: "…"`；图表批注附 `Diagram N · line L · 元素` 或 `Diagram N · whole diagram`，并附 `Source: 对应 Mermaid 源码行`）、选择题答案（`Answers (N)`，含 `Selected: 选项标签 [id]` 与 `Custom: …`）、未批注要点清单及其用户选择；`metadata` 含 `outcome`、`annotationCount`、`answerCount`、`unannotated`。
+- 工具结果 `content` 给模型看的摘要包括：标题、总体意见、逐条批注（引用要点 id 与标题/序号；引用批注附 `Quote: "…"`；图表批注附 `Diagram N · line L · 元素` 或 `Diagram N · whole diagram`，并附 `Source: 对应 Mermaid 源码行`）、选择题答案（`Answers (N)`，含 `Selected: 选项标签 [id]` 与 `Custom: …`）、逐点同意（`Agreed (N)`，明确为用户确认这些文本要点原文）、未批注要点清单及其用户选择；`metadata` 含 `outcome`、`annotationCount`、`answerCount`、`agreedCount`、`unannotated`。
 
 ### 界面设计
 
-- **入口**：Agent 调用后，当前会话自动打开一个宽 560px、可拖拽调整的侧栏页签（`pinpoint:<formID>`，`transient`，表单结束后自动离开）；输入框上方出现 warning 色调的 “Pinpoint · N notes” 胶囊，点击重新打开；窗口失焦时按应用通知设置发一次系统通知。表单恢复加载前，已保存的页签保持隐藏，避免被 transient 清理提前丢掉。
+- **入口**：Agent 调用后，当前会话自动打开一个宽 560px、可拖拽调整的侧栏页签（`pinpoint:<formID>`，`transient`，表单结束后自动离开）；输入框上方出现 warning 色调的胶囊（按草稿显示批注、已答题或已同意数），点击重新打开；窗口失焦时按应用通知设置发一次系统通知。表单恢复加载前，已保存的页签保持隐藏，避免被 transient 清理提前丢掉。
 - **面板结构**：
-  - 顶部粘性头部：自定义准星图标 + `PINPOINT REVIEW` 小标、标题、可选摘要、要点/批注数量与一条 2px 进度条。
-  - 中间滚动文档区：编号要点纵向排布，不做厚重卡片盒；要点编号在左侧窄栏（有批注或作答后变成 accent 色），右侧是标题、Markdown 正文、选择题区（如有）和就地批注区。未批注时只有一行低对比度的 “添加批注” 入口，点击后就地展开带浅 accent 底的整点批注编辑器并聚焦；已有草稿时直接展开显示；可移除。
-  - **选择题**：`choices` 要点在正文下方显示 “单选” / “可多选” 提示和一组圆角选项行（左侧为自定义圆形 radio 或圆角方形 checkbox 标记 + 标签 + 可选说明）；选中项有浅 accent 底、accent 描边与外圈光晕。最后一行始终是「其他」自由输入行：包含同样可选的 radio/checkbox 标记与文本域；单选时选择其他会清空选项，直接在其他文本域打字也会切到其他；多选时其他可与任意选项同时选中；取消勾选其他会保留已输入文字但不提交它。键盘支持原生 radio 方向键与 checkbox 空格，`:focus-visible` 有清晰焦点环。
+  - 顶部粘性头部：自定义准星图标 + `PINPOINT REVIEW` 小标、标题、可选摘要、要点/批注/已答题/已同意数量与一条 2px 进度条。
+  - 中间滚动文档区：编号要点纵向排布，不做厚重卡片盒；要点编号在左侧窄栏（有批注、作答或逐点同意后变成 accent 色），右侧是标题、Markdown 正文、选择题区（如有）和就地批注区。纯文本要点底部有「同意 / 已同意」切换按钮（再点取消，不清空批注）；旁边是低对比度的 “添加批注” 入口，点击后就地展开带浅 accent 底的整点批注编辑器并聚焦；已有草稿时直接展开显示；可移除。选择题要点不显示逐点同意按钮，只保留下方的批注入口。
+  - **选择题**：`choices` 要点在正文下方显示 “单选” / “可多选” 提示和一组圆角选项行（左侧为自定义圆形 radio 或圆角方形 checkbox 标记 + 标签 + 可选说明）；被标记推荐的选项带「推荐」徽标，提示行右侧有「同意推荐 / 已同意推荐」切换按钮，一键选中全部推荐选项（再点取消，手动改动后不再高亮）。选中项有浅 accent 底、accent 描边与外圈光晕。最后一行始终是「其他」自由输入行：包含同样可选的 radio/checkbox 标记与文本域；单选时选择其他会清空选项，直接在其他文本域打字也会切到其他；多选时其他可与任意选项同时选中；取消勾选其他会保留已输入文字但不提交它。键盘支持原生 radio 方向键与 checkbox 空格，`:focus-visible` 有清晰焦点环。没有推荐时不显示徽标和按钮。
   - **选中文字批注**：在任一要点正文里拖动选中一行、一个列表项或一段文字（支持跨该要点内的多个块，不能跨要点），选区附近浮出深色小按钮「批注所选」。点击后在要点下方新增一张引用批注卡：上半是带 accent 竖线的引用文字（最多 3 行，超出省略），下半是自动聚焦的批注输入框并可移除；可以针对一段文字多次选中、添加多条批注，也可以同时保留一条整点批注。引用只保存选中的文本本身（不做字符偏移锚定），快照不可变所以不会漂移；滚动或点击别处会收起浮动按钮。
   - **Mermaid 图表**：Pinpoint 用 `MarkdownProvider codeBlocks` 接管要点 Markdown 里的 ` ```mermaid ` 围栏，由 `mermaid-block.tsx` 渲染自绘卡片，复用共享 `@opt-harness/session-ui` 的 `renderMermaidSvg`（Pele）与 `diagram-preview`。卡片沿用 raised 表面、0.5px 细描边与 11px 圆角，`--pp-*` 映射到 Pele 的 `--pele-*` 变量，高度随内容增长；`diagrams.ts` 继续按正文栏宽测量显示宽度（窄图原尺寸居中、略宽缩到栏宽、超宽保持 ≥85% 最小可读比例并横向滚动）。右上角工具条有「Source / Diagram」切换和最大化按钮；源码视图只读显示原始 Mermaid 行（带行号，不写回源码、不插标记），点击任意行创建/聚焦该行的批注卡；图表视图点击元素（节点、边、参与者、消息、注释、子图、饼图条目等）或空白处分别创建/聚焦行级或整图批注卡，同一 `block` + `line` 共享一张卡，重复点击已批注元素会聚焦已有卡片而不重复创建。为细线边添加透明加宽命中路径；图表 SVG 的文字选中仍按原逻辑作为正文引用批注，拖动选区不会误触元素批注。
   - **图表配色与高亮**：UI 自动给 SVG 元素分配 `data-pp-tone` 并套用明暗自适应的 `color-mix` 调色板，不消耗模型上下文：流程图普通节点蓝、判断菱形琥珀、数据/存储青、起止绿色、子程序紫；时序图参与者按出现顺序循环蓝/紫/青/琥珀/玫红（头尾参与者与生命线/激活条同色）；注释暖黄，子图灰蓝；类图紫、ER 实体青。被批注的行在源码视图与图中同时用 accent 描边/光晕高亮；整图批注给卡片加 accent 边框；最大化预览克隆保留配色与高亮。无效 Mermaid 源码仍回退为共享 Markdown 的代码块。
   - 末尾是 “总体意见” 文本域。
-  - 底部固定操作栏（不随内容滚走）：左侧批注与已答选择题计数（如 “1 条批注 · 已回答 2 题”），右侧未批注/未作答要点分段选择（原生 radio，支持键盘方向键）或 “All points addressed” 状态；其下是取消评审（有草稿时用应用确认对话框）与主按钮；提交失败/超时在操作栏内显示错误并保留草稿。
-  - 所有要点都批注完或作答完后，分段选择隐藏，显示 “All points addressed”。头部计数也同步显示批注数与已答题数；进度条按“有批注或有作答的要点数 / 总要点数”计算。
+  - 底部固定操作栏（不随内容滚走）：左侧批注、已答选择题与已同意计数，右侧剩余未批注/未作答/未同意要点分段选择（原生 radio，支持键盘方向键）或 “All points addressed” 状态；其下是取消评审（有草稿时用应用确认对话框）与主按钮；提交失败/超时在操作栏内显示错误并保留草稿。
+  - 所有要点都批注完、作答完或逐点同意完后，分段选择隐藏，显示 “All points addressed”。头部计数同步；进度条按“有批注、有作答或有逐点同意的要点数 / 总要点数”计算。
 - **交互与可达性**：`Mod+Enter` 在面板任意位置提交；`Cancel` 是普通按钮；所有图标按钮/输入框有 `aria-label`；使用应用字体、颜色令牌与明暗主题；窄于 520px 时收紧边距并隐藏分段选择的小标签；动效只用 100–220ms 的 ease-out 自定义曲线与按压缩放，尊重 `prefers-reduced-motion`。
-- **草稿**：按会话存 `Store.session` 的 `drafts`（`reviews[formID] = { overall, points, selections?, answers?, unannotated }`；`selections[pointID]` 是 `{ id, quote, comment, diagram? }[]`，`diagram` 为 `{ block, line?, id?, label?, kind? }`；`answers[pointID]` 是 `{ selected: string[], custom: string, customSelected: boolean }`，缺省兼容旧草稿），关页签或刷新不丢；提交成功、取消或在别处解决后自动清理；会话关闭时不保留视图状态。
+- **草稿**：按会话存 `Store.session` 的 `drafts`（`reviews[formID] = { overall, points, selections?, answers?, agreed?, unannotated }`；`selections[pointID]` 是 `{ id, quote, comment, diagram? }[]`，`diagram` 为 `{ block, line?, id?, label?, kind? }`；`answers[pointID]` 是 `{ selected: string[], custom: string, customSelected: boolean }`；`agreed[pointID]` 是布尔值，记录纯文本要点逐点同意，缺省兼容旧草稿），关页签或刷新不丢；提交成功、取消或在别处解决后自动清理；会话关闭时不保留视图状态。
 - **不改宿主**：不使用官方问题卡片/请求浮层，因此 `apps/app` 与 `apps/plugin` 均不需要改动；评审期间输入框仍可用。官方 `message-timeline` 因存在待处理 form 仍会显示等待状态，这是通用行为。
 
 ## 四、用到的官方接口
@@ -162,12 +164,16 @@ Agent 调用 pinpoint({ title, summary?, points })
 - 真实浏览器端到端（临时会话，模型自动调用 `pinpoint`，两个要点：流程 + 时序，混合 5 条批注）：流程图切到源码视图后源码行与原始 Mermaid 文本逐行一致，点击源码第 3 行生成 `Diagram 1 · line 3` 卡片；切回图表点击节点 `A` 生成 `Diagram 1 · line 2 · node "需求" (id: A)`；点击图表空白处生成 `Diagram 1 · whole diagram`；正文选中文字生成引用批注；时序图点击消息标签生成 `Diagram 1 · line 4 · message "提交批注" (id: i0)`。提交后模型收到 `Annotations (5)`，含 `Source: B --> C{评审}`、`Source: A[需求] --> B[接口]`、`Source: U->>P: 提交批注`、整图与文字引用，表单清空；除既有插件列表提示外无控制台错误。
 - 批注稳定性与回归：同一行/同一元素的重复点击聚焦已有卡片而不重复创建；重复的完全相同 Mermaid 块在同一要点里通过 DOM 顺序区分成 `Diagram 1` / `Diagram 2` 并各自保存；删除一条批注后其余批注值保持不变；SVG 文本拖动选区仍生成正文引用批注而不误触元素批注；在新页面重新挂载后草稿与已标注元素/源码行高亮恢复；边线加宽命中路径可点击；无效 Mermaid 源码仍回退为可见代码块；浅色/深色主题下自动配色（流程节点/判断/数据/起止/子图、时序参与者/注释、state/class/ER）与最大化预览配色正常；所有测试会话已删除。
 
+### 增强：逐点同意与选择题推荐答案
+
+2026-12-16：新增纯文本要点逐点同意（`agreed`）与选择题可选的 `recommended` 推荐答案；单测覆盖校验、目标校验、计数、反馈载荷与摘要。真实浏览器端到端验证了模型调用后无需刷新自动打开、同意/同意推荐交互及模型收到的摘要；所有临时会话已删除。
+
 ## 六、已知限制
 
 - 和官方 Question 一样，待处理表单是托管服务里的运行时请求：页面刷新不影响，但托管服务重启、插件重载或工具调用被中断会结束本次评审；Agent 需要重新调用 `pinpoint`。没有跨会话的评审历史，历史留在会话的工具调用记录里。
 - 内置 GUI 插件在 Web UI 始终运行；若在全局配置里禁用 `pinpoint-tool`，模型就看不到 `pinpoint` 工具。
 - 批注粒度是“整点批注 + 所选文字引用批注 + 图表行级/整图批注 + 总体意见”，不做直接改写原文；所选文字以文本引用保存，不保存字符偏移，也不支持跨要点的选区（选区必须落在同一个要点正文内）；图表源码视图只读，不提供直接编辑。
 - 工具调用会阻塞模型的回合，用户读多久都等多久（不设自动超时，避免把阅读掐断）；用户不提交时只能取消评审或停止这次调用。
-- 选择题目前提供单选/多选选项与一个自定义自由文本答案，不含选项级富文本或“其他”之外的附加条件；官方 Question 工具暂时保留，等 Pinpoint 接管后再考虑关闭。
+- 选择题目前提供单选/多选选项、可选推荐答案与一个自定义自由文本答案，不含选项级富文本或“其他”之外的附加条件；推荐选项不会自动预选。官方 Question 工具暂时保留，等 Pinpoint 接管后再考虑关闭。
 - Mermaid 由共享 Pele 渲染器负责，支持 Mermaid 兼容的子集而不是 Mermaid.js 全部语法/扩展；元素到源码行的映射按图表类型做启发式解析（流程图/时序图/状态图/类图/ER 已验证，其余类型尽量按 id/标签或整图回退），一行定义多个元素时共享该行批注；不支持或解析失败的源码回退为代码块。图表是只读评审内容，不支持直接拖拽节点或改图；超宽图在卡片内横向滚动并可通过最大化视图缩放/平移；自动配色是按元素角色/顺序的默认值，不读取或改写模型源码。
 - 依赖官方 `session.form` 的表单字段校验与公开事件载荷；升级官方 OpenCode 后应复核 `form.created`/`form.replied`/`form.cancelled` 的形状与 `session.form.create` 行为（与服务端插件的 `pinpoint-tool` 单测和手动验收一起看）。服务端插件创建的表单事件目前不带 `location`，窗口为此保留了原始事件监听 + `form.sync` 兜底；若官方修正事件携带 `location`，该兜底不会造成额外请求。

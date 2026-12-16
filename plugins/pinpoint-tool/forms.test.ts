@@ -29,6 +29,36 @@ function scriptedEvents(events: readonly FormEventLike[], onEnd?: Promise<void>)
 }
 
 describe("createPinpointFormInput", () => {
+  test("preserves choice options and recommended flags in form metadata", () => {
+    const choiceReview: PinpointReview = {
+      title: "Pick",
+      points: [
+        {
+          id: "q",
+          content: "Which?",
+          choices: {
+            multiple: false,
+            options: [{ id: "a", label: "A", recommended: true }, { id: "b", label: "B" }],
+          },
+        },
+      ],
+    }
+    const input = createPinpointFormInput("ses_1", choiceReview)
+    expect(input.metadata.points).toEqual([
+      {
+        id: "q",
+        content: "Which?",
+        choices: {
+          multiple: false,
+          options: [
+            { id: "a", label: "A", recommended: true },
+            { id: "b", label: "B" },
+          ],
+        },
+      },
+    ])
+  })
+
   test("uses the public form metadata contract and one hidden feedback field", () => {
     const input = createPinpointFormInput("ses_1", review)
 

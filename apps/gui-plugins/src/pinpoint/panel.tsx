@@ -12,12 +12,16 @@ import { uuid } from "@opencode/util/uuid"
 import type definition from "./index"
 import {
   addressedPointCount,
+  agreedPointCount,
   annotationCount,
   answeredChoiceCount,
   buildFeedbackAnswer,
   choiceAnswered,
   choiceAnswerOf,
+  choiceMatchesRecommendation,
   draftIsEmpty,
+  pointAgreed,
+  recommendedOptionIDs,
   sameDiagramTarget,
   selectionsOf,
   unannotatedCount,
@@ -55,6 +59,7 @@ type EditableDraft = {
     Array<{ id: string; quote: string; comment: string; diagram?: PinpointDiagramAnnotation }>
   >
   answers?: Record<string, EditableAnswer | undefined>
+  agreed?: Record<string, boolean | undefined>
   unannotated: PinpointUnannotated
 }
 
@@ -85,6 +90,7 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
   const draft = createMemo(() => draftOf(store().value, props.review.formID))
   const notes = createMemo(() => annotationCount(props.review, draft()))
   const answered = createMemo(() => answeredChoiceCount(props.review, draft()))
+  const agreed = createMemo(() => agreedPointCount(props.review, draft()))
   const addressedPoints = createMemo(() => addressedPointCount(props.review, draft()))
   const remaining = createMemo(() => unannotatedCount(props.review, draft()))
   const progress = createMemo(() => {
@@ -114,7 +120,7 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
       const reviews = value.reviews as Record<string, EditableDraft>
       let entry = reviews[props.review.formID]
       if (!entry) {
-        entry = { overall: "", points: {}, selections: {}, answers: {}, unannotated: "undecided" }
+        entry = { overall: "", points: {}, selections: {}, answers: {}, agreed: {}, unannotated: "undecided" }
         reviews[props.review.formID] = entry
       }
       mutate(entry)
@@ -307,6 +313,14 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
     })
   }
 
+  const setAgreed = (pointID: string, next: boolean) => {
+    mutateDraft((entry) => {
+      const agreedPoints = (entry.agreed ??= {})
+      if (next) agreedPoints[pointID] = true
+      else delete agreedPoints[pointID]
+    })
+  }
+
   const setOverall = (value: string) => {
     mutateDraft((entry) => {
       entry.overall = value
@@ -361,10 +375,27 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
     })
   }
 
+  const toggleRecommendation = (point: PinpointPoint) => {
+    const choices = point.choices
+    if (!choices) return
+    const recommended = recommendedOptionIDs(choices)
+    if (recommended.length === 0) return
+    mutateDraft((entry) => {
+      const answer = answerEntry(entry, point.id)
+      if (choiceMatchesRecommendation(choices, answer)) {
+        answer.selected = []
+        return
+      }
+      answer.selected = [...recommended]
+      answer.customSelected = false
+    })
+  }
+
   const footerSummary = () => {
     const parts: string[] = []
     if (notes() > 0) parts.push(ctx.plural("footer.notes", notes()))
     if (answered() > 0) parts.push(ctx.plural("footer.answers", answered()))
+    if (agreed() > 0) parts.push(ctx.plural("footer.agreed", agreed()))
     return parts.length > 0 ? parts.join(" · ") : ctx.t("footer.noNotes")
   }
 
@@ -455,6 +486,12 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
                 </span>
                 <span>{ctx.plural("header.answers", answered())}</span>
               </Show>
+              <Show when={agreed() > 0}>
+                <span class="pp-meta-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span>{ctx.plural("header.agreed", agreed())}</span>
+              </Show>
             </span>
             <span class="pp-meter" aria-hidden="true">
               <span class="pp-meter-fill" style={{ width: `${progress()}%` }} />
@@ -472,6 +509,7 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
               const annotated = () =>
                 note().trim().length > 0 || selections().some((item) => item.comment.trim().length > 0)
               const answered = () => point.choices !== undefined && choiceAnswered(draft(), point.id)
+              const agreed = () => point.choices === undefined && pointAgreed(draft(), point.id)
               return (
                 <PointSection
                   point={point}
@@ -479,7 +517,8 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
                   note={note()}
                   selections={selections()}
                   answer={choiceAnswerOf(draft(), point.id)}
-                  addressed={annotated() || answered()}
+                  addressed={annotated() || answered() || agreed()}
+                  agreed={agreed()}
                   focusSelection={focusSelection()}
                   open={editorOpen(point.id, note())}
                   autofocus={!!editors[point.id] && note().trim().length === 0}
@@ -487,7 +526,9 @@ export default function ReviewPanel(props: { session: MountedSession; review: Pi
                   onOpen={() => setEditors(point.id, true)}
                   onRemove={() => removeNote(point.id)}
                   onInput={(value) => setNote(point.id, value)}
+                  onToggleAgree={() => setAgreed(point.id, !agreed())}
                   onChoicePick={(optionID) => pickChoice(point, optionID)}
+                  onChoiceRecommend={() => toggleRecommendation(point)}
                   onChoiceCustomSelected={(selected) => setChoiceCustomSelected(point, selected)}
                   onChoiceCustomInput={(value) => setChoiceCustomText(point, value)}
                   onDiagramAnnotate={(target, quote) => openDiagramAnnotation(point.id, target, quote)}
@@ -632,6 +673,7 @@ function PointSection(props: {
   selections: readonly PinpointSelectionAnnotation[]
   answer: PinpointChoiceDraft
   addressed: boolean
+  agreed: boolean
   focusSelection?: SelectionFocus
   open: boolean
   autofocus: boolean
@@ -639,7 +681,9 @@ function PointSection(props: {
   onOpen: () => void
   onRemove: () => void
   onInput: (value: string) => void
+  onToggleAgree: () => void
   onChoicePick: (optionID: string) => void
+  onChoiceRecommend: () => void
   onChoiceCustomSelected: (selected: boolean) => void
   onChoiceCustomInput: (value: string) => void
   onDiagramAnnotate: (target: PinpointDiagramAnnotation, quote: string) => void
@@ -713,6 +757,7 @@ function PointSection(props: {
               answer={props.answer}
               disabled={props.disabled}
               onPick={props.onChoicePick}
+              onRecommend={props.onChoiceRecommend}
               onCustomSelected={props.onChoiceCustomSelected}
               onCustomInput={props.onChoiceCustomInput}
             />
@@ -730,21 +775,37 @@ function PointSection(props: {
               />
             )}
           </For>
-          <Show
-            when={props.open}
-            fallback={
-              <button
-                type="button"
-                class="pp-note-trigger"
-                disabled={props.disabled}
-                onClick={props.onOpen}
-                data-action="pinpoint-add-note"
-              >
-                <Icon name="comment" size="small" />
-                <span>{ctx.t("point.addNote")}</span>
-              </button>
-            }
-          >
+          <Show when={props.point.choices === undefined || !props.open}>
+            <div class="pp-point-actions">
+              <Show when={props.point.choices === undefined}>
+                <button
+                  type="button"
+                  class="pp-agree"
+                  data-active={props.agreed || undefined}
+                  aria-pressed={props.agreed}
+                  disabled={props.disabled}
+                  onClick={props.onToggleAgree}
+                  data-action="pinpoint-agree"
+                >
+                  <Icon name="circle-check" size="small" />
+                  <span>{props.agreed ? ctx.t("point.agreed") : ctx.t("point.agree")}</span>
+                </button>
+              </Show>
+              <Show when={!props.open}>
+                <button
+                  type="button"
+                  class="pp-note-trigger"
+                  disabled={props.disabled}
+                  onClick={props.onOpen}
+                  data-action="pinpoint-add-note"
+                >
+                  <Icon name="comment" size="small" />
+                  <span>{ctx.t("point.addNote")}</span>
+                </button>
+              </Show>
+            </div>
+          </Show>
+          <Show when={props.open}>
             <NoteEditor
               number={formatNumber(props.index)}
               note={props.note}
@@ -766,17 +827,38 @@ function ChoiceGroup(props: {
   answer: PinpointChoiceDraft
   disabled: boolean
   onPick: (optionID: string) => void
+  onRecommend: () => void
   onCustomSelected: (selected: boolean) => void
   onCustomInput: (value: string) => void
 }) {
   const ctx = usePlugin<typeof definition>()
   const radioName = createUniqueId()
   const customSelected = () => props.answer.customSelected
+  const hasRecommendation = recommendedOptionIDs(props.choices).length > 0
+  const recommendationActive = () => choiceMatchesRecommendation(props.choices, props.answer)
 
   return (
     <div class="pp-choices" data-multiple={props.choices.multiple || undefined}>
-      <div class="pp-choices-mode">
-        {props.choices.multiple ? ctx.t("choice.multiHint") : ctx.t("choice.singleHint")}
+      <div class="pp-choices-head">
+        <div class="pp-choices-mode">
+          {props.choices.multiple ? ctx.t("choice.multiHint") : ctx.t("choice.singleHint")}
+        </div>
+        <Show when={hasRecommendation}>
+          <button
+            type="button"
+            class="pp-agree pp-choice-recommend"
+            data-active={recommendationActive() || undefined}
+            aria-pressed={recommendationActive()}
+            disabled={props.disabled}
+            onClick={props.onRecommend}
+            data-action="pinpoint-agree-recommendation"
+          >
+            <Icon name="circle-check" size="small" />
+            <span>
+              {recommendationActive() ? ctx.t("choice.agreedRecommended") : ctx.t("choice.agreeRecommended")}
+            </span>
+          </button>
+        </Show>
       </div>
       <div
         class="pp-choice-list"
@@ -805,8 +887,13 @@ function ChoiceGroup(props: {
                 />
                 <span class="pp-choice-mark" aria-hidden="true" />
                 <span class="pp-choice-copy">
-                  <span class="pp-choice-text" dir="auto">
-                    {option.label}
+                  <span class="pp-choice-heading">
+                    <span class="pp-choice-text" dir="auto">
+                      {option.label}
+                    </span>
+                    <Show when={option.recommended}>
+                      <span class="pp-choice-recommended">{ctx.t("choice.recommended")}</span>
+                    </Show>
                   </span>
                   <Show when={option.description}>
                     {(description) => (

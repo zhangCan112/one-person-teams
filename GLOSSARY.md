@@ -69,7 +69,7 @@ _Avoid_: Agent 预设、preset、内置 Agent、agent mode
 _Avoid_: 智能体团队、代理团队
 
 **Pinpoint**:
-模型把方案或长文本按要点交给用户逐点评审的内置能力，界面和文档显示 `Pinpoint`：会话里打开原生评审面板，用户逐点写批注、填总体意见，并显式选择未批注要点是「未表态」还是「同意」；提交或取消后把结构化结果返回给模型。界面是内置 GUI 插件 `apps/gui-plugins/src/pinpoint`，工具 `pinpoint` 由自带服务端插件 `plugins/pinpoint-tool` 注册。
+模型把方案或长文本按要点交给用户逐点评审的内置能力，界面和文档显示 `Pinpoint`：会话里打开原生评审面板，用户逐点写批注或对纯文本要点逐点同意、回答选择题、填总体意见，并显式选择剩余未批注要点是「未表态」还是「同意」；提交或取消后把结构化结果返回给模型。界面是内置 GUI 插件 `apps/gui-plugins/src/pinpoint`，工具 `pinpoint` 由自带服务端插件 `plugins/pinpoint-tool` 注册。
 _Avoid_: pinpoint-skill、批注工具、评审弹窗
 
 ### 目标

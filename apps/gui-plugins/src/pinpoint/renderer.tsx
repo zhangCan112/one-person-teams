@@ -10,7 +10,7 @@ import {
 } from "@opencode/plugin/gui"
 import { BuiltinPanel, onIdle, type BuiltinPanelTab } from "@opencode/plugin/gui/builtin"
 import type definition from "./index"
-import { annotationCount, answeredChoiceCount, decodePendingReviews, decodeReview } from "./codec"
+import { agreedPointCount, annotationCount, answeredChoiceCount, decodePendingReviews, decodeReview } from "./codec"
 import { draftOf, pruneDrafts, reviewTitle } from "./drafts"
 import styles from "./styles.css?inline"
 
@@ -197,13 +197,16 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
       const latestDraft = draftOf(ctx.stores.drafts(input.session).value, latest.formID)
       const notes = annotationCount(latest, latestDraft)
       const answers = answeredChoiceCount(latest, latestDraft)
+      const agreed = agreedPointCount(latest, latestDraft)
       const base = {
         label:
           notes > 0
             ? ctx.plural("pill.notes", notes)
             : answers > 0
               ? ctx.plural("pill.answers", answers)
-              : ctx.plural("pill.pending", reviews.length),
+              : agreed > 0
+                ? ctx.plural("pill.agreed", agreed)
+                : ctx.plural("pill.pending", reviews.length),
         icon: ctx.icons.pinpoint,
         tone: "warning" as const,
         title: reviewTitle(latest, ctx.t("tab.title")),
@@ -217,12 +220,15 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
           const draft = draftOf(ctx.stores.drafts(input.session).value, review.formID)
           const count = annotationCount(review, draft)
           const selected = answeredChoiceCount(review, draft)
+          const agreed = agreedPointCount(review, draft)
           const detail =
             count > 0
               ? ctx.plural("footer.notes", count)
               : selected > 0
                 ? ctx.plural("footer.answers", selected)
-                : undefined
+                : agreed > 0
+                  ? ctx.plural("footer.agreed", agreed)
+                  : undefined
           return {
             id: review.formID,
             label: reviewTitle(review, ctx.t("tab.title")),

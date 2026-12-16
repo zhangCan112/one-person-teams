@@ -30,15 +30,17 @@ export const MAX_DIAGRAM_LABEL = 500
 export const MAX_DIAGRAM_KIND = 64
 
 export const PINPOINT_DESCRIPTION =
-  "Ask the user to review a plan, proposal, or long text point by point in the Pinpoint panel, and wait for their annotations and answers. " +
+  "Ask the user to review a plan, proposal, or long text point by point in the Pinpoint panel, and wait for their annotations, answers, and explicit agreements. " +
   "Use it when the user should review or approve structured material before you continue (such as a handoff plan, a staged-goal plan, or a design draft), or when you need one or more structured questions answered. " +
-  "Split the material into self-contained points; each point is either a text review item the user can annotate, or a choice question. " +
+  "Split the material into self-contained points; each point is either a text review item or a choice question. " +
+  "Text points have an explicit Agree action that confirms the point as written, separate from annotations (a point may be both agreed and annotated). " +
   "A choice question sets `choices` with one or more options; single-select is the default and `multiple: true` makes it multi-select. " +
+  "You may mark recommended options with `recommended: true`; omit recommendations when you have none. " +
   "The user can always type a custom answer, so do not add an 'Other' option yourself, and do not fake choices with Markdown checkboxes or lists. " +
   "Point content is Markdown and may include fenced ```mermaid blocks for diagrams (such as flowcharts and sequence diagrams); supply only the Mermaid source, with no raw HTML/CSS or Mermaid color/style overrides, because the panel automatically themes diagrams for light and dark and lets the user toggle source, maximize, and zoom them. " +
   "The user can annotate a specific diagram element or Mermaid source line; such an annotation reports the element and its source line, so update that line in the Mermaid source. " +
   "The review also has one overall note field. The call blocks until the user submits, cancels, or stops the call. " +
-  "When it returns annotations and answers, revise the work accordingly; if the revision needs another review, call pinpoint again with the updated points."
+  "When it returns annotations, answers, and agreed points, revise the work accordingly; if the revision needs another review, call pinpoint again with the updated points."
 
 /** Code Mode 目录里常驻的短描述：用 Use when 句式给出触发条件，完整规则与 schema 按需 search。 */
 export const PINPOINT_SHORT_DESCRIPTION =
@@ -60,7 +62,7 @@ export const PINPOINT_INPUT = {
       minItems: 1,
       maxItems: MAX_POINTS,
       description:
-        "The review items, in reading order. Each item is shown as a numbered section with its own annotation field; items with `choices` also show selectable options.",
+        "The review items, in reading order. Each item is shown as a numbered section with its own annotation field; items with `choices` show selectable options.",
       items: {
         type: "object",
         properties: {
@@ -108,6 +110,11 @@ export const PINPOINT_INPUT = {
                       type: "string",
                       description: "Optional supporting detail shown under the option label.",
                     },
+                    recommended: {
+                      type: "boolean",
+                      description:
+                        "Mark this option as your recommended answer (at most one option for single-select; any number for multi-select).",
+                    },
                   },
                   required: ["label"],
                   additionalProperties: false,
@@ -131,6 +138,7 @@ export interface PinpointChoiceOption {
   readonly id: string
   readonly label: string
   readonly description?: string
+  readonly recommended?: boolean
 }
 
 export interface PinpointChoices {
@@ -214,6 +222,7 @@ function parseChoices(raw: unknown, index: number): ChoiceParseResult {
   }
 
   const options: PinpointChoiceOption[] = []
+  let recommendedCount = 0
   for (let optionIndex = 0; optionIndex < rawOptions.length; optionIndex++) {
     const item = rawOptions[optionIndex] as Record<string, unknown>
     const rawLabel = text(item.label)
@@ -242,6 +251,15 @@ function parseChoices(raw: unknown, index: number): ChoiceParseResult {
         error: `points[${index}].choices.options[${optionIndex}].description is limited to ${MAX_OPTION_DESCRIPTION} characters (got ${description.length})`,
       }
 
+    const rawRecommended = item.recommended
+    if (rawRecommended !== undefined && typeof rawRecommended !== "boolean")
+      return {
+        ok: false,
+        error: `points[${index}].choices.options[${optionIndex}].recommended must be a boolean when provided`,
+      }
+    const recommended = rawRecommended === true
+    if (recommended) recommendedCount++
+
     let id = explicit[optionIndex]
     if (id === undefined) {
       const base = `o${optionIndex + 1}`
@@ -251,8 +269,19 @@ function parseChoices(raw: unknown, index: number): ChoiceParseResult {
       used.add(id)
     }
 
-    options.push(description ? { id, label, description } : { id, label })
+    options.push({
+      id,
+      label,
+      ...(description ? { description } : {}),
+      ...(recommended ? { recommended: true } : {}),
+    })
   }
+
+  if (rawMultiple !== true && recommendedCount > 1)
+    return {
+      ok: false,
+      error: `points[${index}].choices.recommended allows at most one option for single-select`,
+    }
 
   return { ok: true, choices: { multiple: rawMultiple === true, options } }
 }
@@ -385,6 +414,7 @@ export interface PinpointFeedback {
   readonly version: 1
   readonly annotations: readonly PinpointAnnotation[]
   readonly answers: readonly PinpointChoiceAnswer[]
+  readonly agreed?: readonly string[]
   readonly overall?: string
   readonly unannotated: "undecided" | "agreed"
 }
@@ -551,6 +581,27 @@ export function parseFeedback(answer: unknown): FeedbackParseResult {
     answers.push(custom ? { pointId, selected, custom } : { pointId, selected })
   }
 
+  const rawAgreed = decoded.agreed
+  if (rawAgreed !== undefined && !Array.isArray(rawAgreed))
+    return { ok: false, error: "feedback.agreed must be an array" }
+  if ((rawAgreed?.length ?? 0) > MAX_POINTS)
+    return { ok: false, error: `feedback.agreed is limited to ${MAX_POINTS} entries` }
+  const agreed: string[] = []
+  const agreedPoints = new Set<string>()
+  for (let index = 0; index < (rawAgreed?.length ?? 0); index++) {
+    const value = (rawAgreed as unknown[])[index]
+    if (typeof value !== "string")
+      return { ok: false, error: `feedback.agreed[${index}] must be a string` }
+    const pointId = value.trim()
+    if (!pointId) return { ok: false, error: `feedback.agreed[${index}] must not be empty` }
+    if (pointId.length > MAX_POINT_ID || !ID_PATTERN.test(pointId))
+      return { ok: false, error: `feedback.agreed[${index}] is not a valid point id` }
+    if (agreedPoints.has(pointId))
+      return { ok: false, error: `feedback.agreed repeats point "${pointId}"` }
+    agreedPoints.add(pointId)
+    agreed.push(pointId)
+  }
+
   const rawOverall = decoded.overall
   if (rawOverall !== undefined && typeof rawOverall !== "string")
     return { ok: false, error: "feedback.overall must be a string when provided" }
@@ -569,6 +620,7 @@ export function parseFeedback(answer: unknown): FeedbackParseResult {
       version: PINPOINT_VERSION,
       annotations,
       answers,
+      ...(agreed.length > 0 ? { agreed } : {}),
       ...(overall ? { overall } : {}),
       unannotated,
     },
@@ -580,6 +632,16 @@ export type FeedbackTargetValidation = { readonly ok: true } | { readonly ok: fa
 /** Diagram annotations must point at a Mermaid block and line that exist in the immutable review snapshot. */
 export function validateFeedbackTargets(review: PinpointReview, feedback: PinpointFeedback): FeedbackTargetValidation {
   const byID = new Map(review.points.map((point) => [point.id, point]))
+  for (let index = 0; index < (feedback.agreed?.length ?? 0); index++) {
+    const pointId = feedback.agreed![index]!
+    const point = byID.get(pointId)
+    if (!point) return { ok: false, error: `feedback.agreed[${index}] refers to unknown point "${pointId}"` }
+    if (point.choices)
+      return {
+        ok: false,
+        error: `feedback.agreed[${index}] refers to choice point "${pointId}"; only text points can be marked as agreed`,
+      }
+  }
   for (let index = 0; index < feedback.annotations.length; index++) {
     const annotation = feedback.annotations[index]!
     const diagram = annotation.diagram
@@ -609,6 +671,7 @@ export interface PinpointToolResult {
     readonly reviewID?: string
     readonly annotationCount?: number
     readonly answerCount?: number
+    readonly agreedCount?: number
     readonly unannotated?: "undecided" | "agreed"
   }
 }
@@ -636,7 +699,7 @@ function quoteComment(comment: string): string {
     .join("\n")
 }
 
-/** 用户提交后的模型可见摘要：总体意见、逐条批注（引用原文要点）、选择题答案、未批注要点及用户选定的含义。 */
+/** 用户提交后的模型可见摘要：总体意见、逐条批注（引用原文要点）、选择题答案、逐点同意、未批注要点及用户选定的含义。 */
 export function formatSubmitted(review: PinpointReview, feedback: PinpointFeedback): PinpointToolResult {
   const byID = new Map(review.points.map((point, index) => [point.id, { point, index }]))
   const annotations = feedback.annotations.flatMap((entry) => {
@@ -649,11 +712,20 @@ export function formatSubmitted(review: PinpointReview, feedback: PinpointFeedba
     const options = new Map(found.point.choices.options.map((option) => [option.id, option]))
     return [{ ...entry, point: found.point, index: found.index, options }]
   })
-  const addressed = new Set([...annotations.map((entry) => entry.pointId), ...answers.map((entry) => entry.pointId)])
+  const agreed = (feedback.agreed ?? []).flatMap((pointId) => {
+    const found = byID.get(pointId)
+    if (!found || found.point.choices) return []
+    return [{ point: found.point, index: found.index }]
+  })
+  const addressed = new Set([
+    ...annotations.map((entry) => entry.pointId),
+    ...answers.map((entry) => entry.pointId),
+    ...agreed.map((entry) => entry.point.id),
+  ])
   const remaining = review.points.filter((point) => !addressed.has(point.id))
 
   const lines: string[] = [`Pinpoint review "${review.title}" was submitted by the user.`]
-  if (annotations.length === 0 && answers.length === 0 && !feedback.overall) {
+  if (annotations.length === 0 && answers.length === 0 && agreed.length === 0 && !feedback.overall) {
     lines.push("The user submitted no annotations, answers, or overall note.")
   }
   if (feedback.overall) {
@@ -697,6 +769,13 @@ export function formatSubmitted(review: PinpointReview, feedback: PinpointFeedba
       if (entry.custom) lines.push(`  Custom: ${entry.custom}`)
     })
   }
+  if (agreed.length > 0) {
+    lines.push("", `Agreed (${agreed.length}):`)
+    agreed.forEach((entry, index) => {
+      lines.push(`${index + 1}. ${pointLabel(entry.index, entry.point)}`)
+    })
+    lines.push("The user explicitly agreed with these points as written.")
+  }
   if (remaining.length > 0) {
     const labels = remaining.map((point) => `[${point.id}]${point.title ? ` ${point.title}` : ""}`).join(", ")
     lines.push("", `Unannotated points (${remaining.length}): ${labels}`)
@@ -708,7 +787,12 @@ export function formatSubmitted(review: PinpointReview, feedback: PinpointFeedba
       )
     }
   } else {
-    lines.push("", "Every point received an annotation or answer.")
+    lines.push(
+      "",
+      agreed.length > 0
+        ? "Every point received an annotation, answer, or explicit agreement."
+        : "Every point received an annotation or answer.",
+    )
   }
 
   return {
@@ -717,6 +801,7 @@ export function formatSubmitted(review: PinpointReview, feedback: PinpointFeedba
       outcome: "submitted",
       annotationCount: annotations.length,
       answerCount: answers.length,
+      agreedCount: agreed.length,
       unannotated: feedback.unannotated,
     },
   }

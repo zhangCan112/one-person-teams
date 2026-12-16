@@ -1,17 +1,21 @@
 import { describe, expect, test } from "bun:test"
 import {
   addressedPointCount,
+  agreedPointCount,
   annotationCount,
   answeredChoiceCount,
   buildFeedbackAnswer,
   choiceAnswered,
   choiceAnswerOf,
+  choiceMatchesRecommendation,
   decodePendingReviews,
   decodeReview,
   diagramTargetKey,
   draftIsEmpty,
   FEEDBACK_FIELD,
+  pointAgreed,
   pointCommentCount,
+  recommendedOptionIDs,
   sameDiagramTarget,
   unannotatedCount,
   type PinpointDraftLike,
@@ -68,6 +72,21 @@ describe("decodeReview", () => {
     expect(bad([{ id: "a", content: "x", choices: { options: [{ id: "o", label: " " }] } }])).toBeUndefined()
     expect(bad([{ id: "a", content: "x", choices: { options: [{ id: "o", label: "A" }, { id: "o", label: "B" }] } }])).toBeUndefined()
     expect(bad([{ id: "a", content: "x", choices: { options: [{ id: "o", label: "A", description: 5 }] } }])).toBeUndefined()
+    expect(bad([{ id: "a", content: "x", choices: { options: [{ id: "o", label: "A", recommended: "yes" }] } }])).toBeUndefined()
+    expect(
+      bad([
+        {
+          id: "a",
+          content: "x",
+          choices: {
+            options: [
+              { id: "o1", label: "A", recommended: true },
+              { id: "o2", label: "B", recommended: true },
+            ],
+          },
+        },
+      ]),
+    ).toBeUndefined()
   })
 
   test("decodes choice points with multiple defaulting to false", () => {
@@ -113,6 +132,67 @@ describe("decodeReview", () => {
         id: "features",
         content: "Pick features",
         choices: { multiple: true, options: [{ id: "auth", label: "Auth" }] },
+      },
+    ])
+  })
+
+  test("decodes recommended options for single and multiple choice points", () => {
+    const decoded = decodeReview(
+      form({
+        metadata: {
+          kind: "pinpoint",
+          version: 1,
+          points: [
+            {
+              id: "single",
+              content: "Pick one",
+              choices: {
+                options: [
+                  { id: "a", label: "A", recommended: true },
+                  { id: "b", label: "B", recommended: false },
+                ],
+              },
+            },
+            {
+              id: "multi",
+              content: "Pick many",
+              choices: {
+                multiple: true,
+                options: [
+                  { id: "x", label: "X", recommended: true },
+                  { id: "y", label: "Y", recommended: true },
+                  { id: "z", label: "Z" },
+                ],
+              },
+            },
+          ],
+        },
+      }),
+    )
+
+    expect(decoded?.points).toEqual([
+      {
+        id: "single",
+        content: "Pick one",
+        choices: {
+          multiple: false,
+          options: [
+            { id: "a", label: "A", recommended: true },
+            { id: "b", label: "B" },
+          ],
+        },
+      },
+      {
+        id: "multi",
+        content: "Pick many",
+        choices: {
+          multiple: true,
+          options: [
+            { id: "x", label: "X", recommended: true },
+            { id: "y", label: "Y", recommended: true },
+            { id: "z", label: "Z" },
+          ],
+        },
       },
     ])
   })
@@ -320,6 +400,72 @@ describe("draft helpers and feedback payload", () => {
       answers: [{ pointId: "single", selected: [], custom: "DuckDB" }],
       unannotated: "undecided",
     })
+  })
+
+  test("counts explicit point agreements as addressed and keeps them separate from annotations", () => {
+    const mixedReview: PinpointReview = {
+      formID: "frm_1",
+      sessionID: "ses_1",
+      title: "Agreements",
+      points: [
+        { id: "a", content: "A" },
+        { id: "b", content: "B" },
+        { id: "choice", content: "Pick", choices: { multiple: false, options: [{ id: "x", label: "X" }] } },
+      ],
+    }
+    const draft: PinpointDraftLike = {
+      overall: "",
+      points: { a: "Still add a note" },
+      agreed: { a: true, b: true, choice: true, missing: true },
+      unannotated: "undecided",
+    }
+
+    expect(pointAgreed(draft, "a")).toBe(true)
+    expect(pointAgreed(draft, "missing")).toBe(true)
+    expect(pointAgreed(draft, "none")).toBe(false)
+    expect(agreedPointCount(mixedReview, draft)).toBe(2)
+    expect(annotationCount(mixedReview, draft)).toBe(1)
+    expect(addressedPointCount(mixedReview, draft)).toBe(2)
+    expect(unannotatedCount(mixedReview, draft)).toBe(1)
+    expect(draftIsEmpty(mixedReview, draft)).toBe(false)
+    expect(draftIsEmpty(mixedReview, { overall: "", points: {}, agreed: { a: true }, unannotated: "undecided" })).toBe(
+      false,
+    )
+    expect(JSON.parse(buildFeedbackAnswer(mixedReview, draft)[FEEDBACK_FIELD]!)).toEqual({
+      version: 1,
+      annotations: [{ pointId: "a", comment: "Still add a note" }],
+      agreed: ["a", "b"],
+      unannotated: "undecided",
+    })
+  })
+
+  test("matches choice answers against recommended options", () => {
+    const single = {
+      multiple: false,
+      options: [
+        { id: "a", label: "A", recommended: true },
+        { id: "b", label: "B" },
+      ],
+    }
+    const multi = {
+      multiple: true,
+      options: [
+        { id: "x", label: "X", recommended: true },
+        { id: "y", label: "Y", recommended: true },
+        { id: "z", label: "Z" },
+      ],
+    }
+    const none = { multiple: false, options: [{ id: "a", label: "A" }] }
+
+    expect(recommendedOptionIDs(single)).toEqual(["a"])
+    expect(recommendedOptionIDs(multi)).toEqual(["x", "y"])
+    expect(recommendedOptionIDs(none)).toEqual([])
+    expect(choiceMatchesRecommendation(single, { selected: ["a"], custom: "", customSelected: false })).toBe(true)
+    expect(choiceMatchesRecommendation(single, { selected: ["b"], custom: "", customSelected: false })).toBe(false)
+    expect(choiceMatchesRecommendation(single, { selected: ["a"], custom: "other", customSelected: true })).toBe(false)
+    expect(choiceMatchesRecommendation(multi, { selected: ["y", "x"], custom: "", customSelected: false })).toBe(true)
+    expect(choiceMatchesRecommendation(multi, { selected: ["x"], custom: "", customSelected: false })).toBe(false)
+    expect(choiceMatchesRecommendation(none, { selected: ["a"], custom: "", customSelected: false })).toBe(false)
   })
 
   test("builds quoted selection annotations in order and allows several per point", () => {

@@ -147,7 +147,12 @@ describe("parseReviewInput", () => {
       points: [
         {
           content: "Which database?",
-          choices: { options: [{ label: "Postgres" }, { id: "o1", label: "SQLite", description: "  " }] },
+          choices: {
+            options: [
+              { label: "Postgres", recommended: true },
+              { id: "o1", label: "SQLite", description: "  " },
+            ],
+          },
         },
         {
           id: "features",
@@ -155,8 +160,9 @@ describe("parseReviewInput", () => {
           choices: {
             multiple: true,
             options: [
-              { label: "  Auth  ", description: "  Sign in  " },
-              { id: "search", label: "Search" },
+              { label: "  Auth  ", description: "  Sign in  ", recommended: true },
+              { id: "search", label: "Search", recommended: true },
+              { label: "Billing" },
             ],
           },
         },
@@ -173,7 +179,7 @@ describe("parseReviewInput", () => {
             content: "Which database?",
             choices: {
               multiple: false,
-              options: [{ id: "o1-2", label: "Postgres" }, { id: "o1", label: "SQLite" }],
+              options: [{ id: "o1-2", label: "Postgres", recommended: true }, { id: "o1", label: "SQLite" }],
             },
           },
           {
@@ -182,8 +188,9 @@ describe("parseReviewInput", () => {
             choices: {
               multiple: true,
               options: [
-                { id: "o1", label: "Auth", description: "Sign in" },
-                { id: "search", label: "Search" },
+                { id: "o1", label: "Auth", description: "Sign in", recommended: true },
+                { id: "search", label: "Search", recommended: true },
+                { id: "o3", label: "Billing" },
               ],
             },
           },
@@ -206,6 +213,13 @@ describe("parseReviewInput", () => {
       { options: [{ label: "a", id: "dup" }, { label: "b", id: "dup" }] },
       { options: Array.from({ length: MAX_OPTIONS + 1 }, (_, index) => ({ label: `Option ${index}` })) },
       { options: [{ label: "a" }], multiple: "yes" },
+      { options: [{ label: "a", recommended: "yes" }] },
+      {
+        options: [
+          { label: "a", recommended: true },
+          { label: "b", recommended: true },
+        ],
+      },
     ]
 
     for (const choices of invalidChoices) {
@@ -213,6 +227,13 @@ describe("parseReviewInput", () => {
       expect(result.ok).toBe(false)
       if (!result.ok) expect(result.error.length).toBeGreaterThan(0)
     }
+  })
+
+  test("declares recommended options in the model-visible choice schema", () => {
+    const option = PINPOINT_INPUT.properties.points.items.properties.choices.properties.options.items
+    expect(option.properties.recommended.type).toBe("boolean")
+    expect(PINPOINT_DESCRIPTION).toContain("recommended")
+    expect(PINPOINT_DESCRIPTION).toContain("Agree")
   })
 
   test("guides diagrams as declarative Mermaid Markdown and preserves fenced source", () => {
@@ -262,6 +283,38 @@ describe("parseFeedback", () => {
         unannotated: "agreed",
       },
     })
+  })
+
+  test("reads explicitly agreed text points and rejects malformed agreed lists", () => {
+    const result = parseFeedback(
+      encode({
+        version: 1,
+        annotations: [],
+        agreed: [" brief ", "stage-1"],
+        unannotated: "agreed",
+      }),
+    )
+
+    expect(result).toEqual({
+      ok: true,
+      feedback: {
+        version: 1,
+        annotations: [],
+        answers: [],
+        agreed: ["brief", "stage-1"],
+        unannotated: "agreed",
+      },
+    })
+
+    const invalid: unknown[] = [
+      encode({ version: 1, annotations: [], agreed: "brief" }),
+      encode({ version: 1, annotations: [], agreed: [5] }),
+      encode({ version: 1, annotations: [], agreed: [" "] }),
+      encode({ version: 1, annotations: [], agreed: ["bad id"] }),
+      encode({ version: 1, annotations: [], agreed: ["brief", "brief"] }),
+      encode({ version: 1, annotations: [], agreed: Array.from({ length: MAX_POINTS + 1 }, () => "brief") }),
+    ]
+    for (const input of invalid) expect(parseFeedback(input).ok).toBe(false)
   })
 
   test("reads single, multiple, and custom choice answers", () => {
@@ -438,8 +491,82 @@ describe("formatting tool results", () => {
       outcome: "submitted",
       annotationCount: 2,
       answerCount: 0,
+      agreedCount: 0,
       unannotated: "undecided",
     })
+  })
+
+  test("reports explicit point agreements separately from annotations and unannotated semantics", () => {
+    const mixedReview: PinpointReview = {
+      title: "Mixed review",
+      points: [
+        { id: "a", title: "A", content: "Text A" },
+        { id: "b", title: "B", content: "Text B" },
+        { id: "choice", title: "Choice", content: "Pick", choices: { multiple: false, options: [{ id: "x", label: "X" }] } },
+      ],
+    }
+    const feedback: PinpointFeedback = {
+      version: 1,
+      annotations: [{ pointId: "a", comment: "Still clarify the date." }],
+      answers: [],
+      agreed: ["a", "b"],
+      unannotated: "undecided",
+    }
+
+    expect(validateFeedbackTargets(mixedReview, feedback)).toEqual({ ok: true })
+    const result = formatSubmitted(mixedReview, feedback)
+    expect(result.content).toContain("Annotations (1):\n1. [a] A\n  Still clarify the date.")
+    expect(result.content).toContain("Agreed (2):\n1. [a] A\n2. [b] B")
+    expect(result.content).toContain("The user explicitly agreed with these points as written.")
+    expect(result.content).toContain("Unannotated points (1): [choice] Choice")
+    expect(result.content).toContain("Do not treat them as approved")
+    expect(result.metadata).toEqual({
+      outcome: "submitted",
+      annotationCount: 1,
+      answerCount: 0,
+      agreedCount: 2,
+      unannotated: "undecided",
+    })
+
+    const allAgreed = formatSubmitted(mixedReview, {
+      version: 1,
+      annotations: [],
+      answers: [{ pointId: "choice", selected: ["x"] }],
+      agreed: ["a", "b"],
+      unannotated: "undecided",
+    })
+    expect(allAgreed.content).toContain("Every point received an annotation, answer, or explicit agreement.")
+    expect(allAgreed.content).not.toContain("Unannotated points")
+
+    const onlyAgreed = formatSubmitted(mixedReview, {
+      version: 1,
+      annotations: [],
+      answers: [],
+      agreed: ["a"],
+      unannotated: "undecided",
+    })
+    expect(onlyAgreed.content).not.toContain("The user submitted no annotations, answers, or overall note.")
+  })
+
+  test("rejects agreed targets that are unknown or choice points", () => {
+    const reviewWithChoice: PinpointReview = {
+      title: "Targets",
+      points: [
+        { id: "text", content: "Text" },
+        { id: "choice", content: "Pick", choices: { multiple: false, options: [{ id: "x", label: "X" }] } },
+      ],
+    }
+    const feedback = (agreed: string[]): PinpointFeedback => ({
+      version: 1,
+      annotations: [],
+      answers: [],
+      agreed,
+      unannotated: "undecided",
+    })
+
+    expect(validateFeedbackTargets(reviewWithChoice, feedback(["text"]))).toEqual({ ok: true })
+    expect(validateFeedbackTargets(reviewWithChoice, feedback(["missing"]))).toMatchObject({ ok: false })
+    expect(validateFeedbackTargets(reviewWithChoice, feedback(["choice"]))).toMatchObject({ ok: false })
   })
 
   test("formats choice answers with selected option labels, custom text, and ignored non-choice points", () => {
@@ -466,6 +593,7 @@ describe("formatting tool results", () => {
       outcome: "submitted",
       annotationCount: 1,
       answerCount: 2,
+      agreedCount: 0,
       unannotated: "undecided",
     })
   })
