@@ -77,7 +77,10 @@ export function createNewTabsState(): NewTabsState {
 }
 
 export function transitionNewTabs(state: NewTabsState, event: NewTabsEvent): NewTabsTransition {
-  if (event.type === "sync") return { state: sync(state, event.snapshot), effects: [] }
+  if (event.type === "sync") {
+    const next = sync(state, event.snapshot)
+    return { state: next.state, effects: next.emptied ? [{ type: "emptied" }] : [] }
+  }
 
   if (event.type === "open") return { state: { ...open(state, event.pane), focus: event.pane }, effects: [] }
 
@@ -146,13 +149,19 @@ export function selectHasNewTabs(state: NewTabsState) {
   return SESSION_PANES.some((pane) => state.panes[pane].ids.length > 0)
 }
 
-function sync(state: NewTabsState, snapshot: RegionTabSnapshot): NewTabsState {
+function sync(
+  state: NewTabsState,
+  snapshot: RegionTabSnapshot,
+): { readonly state: NewTabsState; readonly emptied: boolean } {
   // Another session starts with none, and opens one when it routes into an open, empty side region.
   if (snapshot.session !== state.session) {
     const reset = { ...state, session: snapshot.session, panes: emptyPanes(), focus: undefined, snapshot }
     const openedEmpty = snapshot.sideOpen && snapshot.empty
 
-    return openedEmpty ? open({ ...reset, openedEmpty }, "side") : { ...reset, openedEmpty }
+    return {
+      state: openedEmpty ? open({ ...reset, openedEmpty }, "side") : { ...reset, openedEmpty },
+      emptied: false,
+    }
   }
 
   const previous = state.snapshot
@@ -184,6 +193,18 @@ function sync(state: NewTabsState, snapshot: RegionTabSnapshot): NewTabsState {
     snapshot: previous && sameSnapshot(previous, snapshot) ? previous : snapshot,
   }
 
+  // A strip that empties while the side region stays open closes the region, as closing its last tab does, instead of
+  // leaving it open on a New tab. New tabs in the pane still keep it open.
+  if (
+    previous &&
+    previous.session === snapshot.session &&
+    !previous.empty &&
+    snapshot.empty &&
+    snapshot.sideOpen &&
+    synced.panes.side.ids.length === 0
+  )
+    return { state: { ...synced, openedEmpty: true, focus: undefined }, emptied: true }
+
   // Opening the side region with no tabs shows a New tab, once per opening. One left from an earlier opening shows
   // again rather than being joined by another.
   const want = snapshot.sideOpen && snapshot.empty
@@ -211,9 +232,9 @@ function sync(state: NewTabsState, snapshot: RegionTabSnapshot): NewTabsState {
     result.focus === state.focus &&
     result.snapshot === previous
   )
-    return state
+    return { state, emptied: false }
 
-  return result
+  return { state: result, emptied: false }
 }
 
 /**

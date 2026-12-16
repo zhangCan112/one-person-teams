@@ -166,6 +166,33 @@ describe("new tab machine", () => {
     expect(selectPaneNewTabs(reopened.state, "side")).toEqual(["new:2"])
   })
 
+  test("a strip that empties while the side region stays open closes the region", () => {
+    const before: Region = {
+      sideOpen: true,
+      regionActive: "pinpoint:frm_1",
+      side: { active: "pinpoint:frm_1", keys: ["pinpoint:frm_1"] },
+    }
+    const empty: Region = { sideOpen: true }
+    const result = run([sync(before), sync(empty)])
+
+    expect(result.emptied).toBe(1)
+    expect(selectHasNewTabs(result.state)).toBe(false)
+
+    const closed = run([sync({ sideOpen: false })], result.state)
+    const reopened = run([sync(empty)], closed.state)
+
+    expect(reopened.state.panes.side).toEqual({ ids: ["new:1"], chosen: "new:1" })
+  })
+
+  test("a New tab keeps the side region open when its last actual tab leaves", () => {
+    const before: Region = { sideOpen: true, regionActive: "a", side: { active: "a", keys: ["a"] } }
+    const empty: Region = { sideOpen: true }
+    const result = run([sync(before), { type: "open", pane: "side" }, sync(empty)])
+
+    expect(result.emptied).toBe(0)
+    expect(result.state.panes.side).toEqual({ ids: ["new:1"], chosen: "new:1" })
+  })
+
   test("an opening keeps a New tab left from an earlier one rather than adding another", () => {
     const result = run([sync({}), { type: "open", pane: "side" }, sync({ sideOpen: true })])
 
