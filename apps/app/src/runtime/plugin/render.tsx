@@ -186,7 +186,6 @@ export function PluginLinks(props: ParentProps<{ session: MountedSession; active
     <Links codeBlocks={codeBlocks}>
       <SourcesProvider
         enabled={sourcesExperiment.enabled}
-        icons={sourcesExperiment.icons}
         onOpen={(from) => void host.links.open({ href: from, origin: "sources", session: props.session })}
       >
         {props.children}

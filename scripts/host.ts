@@ -89,6 +89,25 @@ async function noteVersion(response: Response) {
 
 const hopByHop = ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"]
 
+// Browser-side guardrails: the interface only loads media from itself or inline data. This blocks remote images and
+// media at the browser layer even if a future change regresses, and keeps local URLs out of external sites.
+const securityHeaders = {
+  "content-security-policy":
+    "img-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+}
+
+function secure(headers: Headers) {
+  for (const [name, value] of Object.entries(securityHeaders)) headers.set(name, value)
+
+  return headers
+}
+
+function plainResponse(body: string, status: number) {
+  return new Response(body, { status, headers: secure(new Headers()) })
+}
+
 async function forward(request: Request, url: URL) {
   const headers = new Headers(request.headers)
   headers.delete("host")
@@ -113,23 +132,27 @@ async function forward(request: Request, url: URL) {
 
   const responseHeaders = new Headers(upstream.headers)
   for (const name of [...hopByHop, "content-encoding", "content-length"]) responseHeaders.delete(name)
-  return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders })
+  return new Response(upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: secure(responseHeaders),
+  })
 }
 
 function serveFile(path: string) {
   const file = Bun.file(new URL("./" + path, dist))
-  return new Response(file, { headers: { "cache-control": "no-cache" } })
+  return new Response(file, { headers: secure(new Headers({ "cache-control": "no-cache" })) })
 }
 
 function asset(path: string) {
   const safe = path.replace(/\\/g, "/")
   // 不允许逃出 dist 目录。
-  if (safe.includes("..") || safe.includes("\0")) return new Response("Not Found", { status: 404 })
+  if (safe.includes("..") || safe.includes("\0")) return plainResponse("Not Found", 404)
   if (safe === "/" || safe === "") return serveFile("index.html")
   if (existsSync(new URL("./" + safe, dist))) return serveFile(safe)
   // 单页应用的路由没有后缀，回落到 index.html；带后缀的找不到就是 404。
   if (!notFound.some((prefix) => safe.startsWith(prefix)) && !/\.[a-z0-9]+$/i.test(safe)) return serveFile("index.html")
-  return new Response("Not Found", { status: 404 })
+  return plainResponse("Not Found", 404)
 }
 
 const server = Bun.serve({
@@ -148,7 +171,7 @@ const server = Bun.serve({
       return forward(request, url)
     }
 
-    if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method Not Allowed", { status: 405 })
+    if (request.method !== "GET" && request.method !== "HEAD") return plainResponse("Method Not Allowed", 405)
     return asset(path)
   },
   websocket: {

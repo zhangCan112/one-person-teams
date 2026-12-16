@@ -1,6 +1,5 @@
 import { createMemo } from "solid-js"
 import { turnMessages, turnSources } from "@opt-harness/session-ui/sources"
-import { sourcesExperiment } from "@opt-harness/session-ui/sources/experiment"
 import { SourcesPanel } from "@opt-harness/session-ui/sources/panel"
 import { usePlugin, type MountedSession } from "@opencode/plugin/gui"
 import type Sources from "./index"
@@ -29,7 +28,7 @@ export default function SourcesTab(props: { session: MountedSession; from: strin
   return (
     <div class="flex h-full min-h-0 flex-col bg-v2-background-bg-base" data-slot="session-sources-panel">
       <div class="min-h-0 flex-1 overflow-y-auto" data-scrollable>
-        <SourcesPanel sources={sources()} icons={sourcesExperiment.icons} onOpen={open} />
+        <SourcesPanel sources={sources()} onOpen={open} />
       </div>
     </div>
   )

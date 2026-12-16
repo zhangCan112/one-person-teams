@@ -9,7 +9,8 @@ import {
   type MarkdownCacheEvent,
 } from "./markdown-cache-machine"
 import { abortParseMarkdown, markdownWorkerDisposed, startParseMarkdown } from "./markdown-worker"
-import { localImagePath, localLinkPath } from "./markdown-image"
+import { localLinkPath } from "./markdown-image"
+import { sanitizeMediaElement } from "./markdown-media"
 import type { MarkdownHTML } from "./markdown-worker-protocol"
 
 export type { MarkdownCacheEntry } from "./markdown-cache-machine"
@@ -227,14 +228,12 @@ if (typeof window !== "undefined" && purifier.isSupported) {
       return
     }
 
-    if (!(node instanceof HTMLImageElement)) return
-    // Local paths are not browser URLs. Keep them inert until the host reads them.
-    const path = localImagePath(node.getAttribute("src") ?? "")
+    // Message HTML must never make the browser fetch media from a remote host. Only local paths (read through the
+    // host), data: and blob: sources stay. A remote image or tracker in model output or a Markdown file therefore
+    // renders as plain content with no outbound request.
+    const path = sanitizeMediaElement(node)
 
-    if (!path) return
-    images.set(node, path)
-    node.removeAttribute("src")
-    node.removeAttribute("srcset")
+    if (node instanceof HTMLImageElement && path) images.set(node, path)
   })
   purifier.addHook("afterSanitizeAttributes", (node: Element) => {
     // This application-owned marker only adds containment. Renderer fragments never pass through this hook.

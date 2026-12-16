@@ -1,4 +1,4 @@
-import type { Terminal } from "ghostty-web"
+import type { Terminal } from "@opt-harness/ghostty-web"
 import { Option, Schema } from "effect"
 
 const cell = Schema.Struct({ x: Schema.Int, y: Schema.Int })

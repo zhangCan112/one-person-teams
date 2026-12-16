@@ -2,7 +2,6 @@ import type { SessionMessageAssistant, SessionMessageAssistantTool, SessionMessa
 import { SourcesProvider } from "@opt-harness/session-ui/context/sources"
 import type { SessionDocument } from "@opt-harness/session-ui/document"
 import { turnMessages, turnSources } from "@opt-harness/session-ui/sources"
-import type { SiteIconMode } from "@opt-harness/session-ui/sources/experiment"
 import { SourcesPanel } from "@opt-harness/session-ui/sources/panel"
 import { SourcesTitle } from "@opt-harness/session-ui/sources/title"
 import { CURRENT_SESSION_ID, LAB_MODEL, LAB_TIME } from "@opt-harness/session-ui/lab"
@@ -19,7 +18,7 @@ const timelineDetail = timelinePresets[2].value
 
 type Turn = "three" | "research" | "fetch" | "empty" | "failed" | "streaming"
 
-type SourcesArgs = { turn: Turn; icons: SiteIconMode; panel: boolean; expand: boolean }
+type SourcesArgs = { turn: Turn; panel: boolean; expand: boolean }
 
 const user = "msg_sources_user"
 
@@ -244,7 +243,7 @@ function Sources(props: SourcesArgs) {
   )
 
   return (
-    <SourcesProvider enabled icons={props.icons} onOpen={() => setState("panel", true)}>
+    <SourcesProvider enabled onOpen={() => setState("panel", true)}>
       <SessionPreview
         title="Who makes the 10,000 checkboxes thing?"
         description="opencode · sources"
@@ -258,7 +257,7 @@ function Sources(props: SourcesArgs) {
               count={sources().sources.length}
               onClose={() => setState("panel", false)}
             >
-              <SourcesPanel sources={sources()} icons={props.icons} onOpen={() => {}} />
+              <SourcesPanel sources={sources()} onOpen={() => {}} />
             </Side>
           </Show>
         }
@@ -322,10 +321,9 @@ export default {
   title: "OpenCode/Session/Sources",
   id: "session-sources",
   render: (args: SourcesArgs) => <Sources {...args} />,
-  args: { turn: "three", icons: "letters", panel: false, expand: false },
+  args: { turn: "three", panel: false, expand: false },
   argTypes: {
     turn: { options: ["three", "research", "fetch", "empty", "failed", "streaming"] },
-    icons: { options: ["letters", "site"] },
   },
   parameters: {
     layout: "fullscreen",
@@ -346,7 +344,3 @@ export const NoResults = { args: { turn: "empty", panel: true } }
 export const FailedSearch = { args: { turn: "failed", panel: true } }
 
 export const Streaming = { args: { turn: "streaming", panel: false } }
-
-export const LetterIcons = { args: { turn: "research", panel: true, icons: "letters" } }
-
-export const SiteIcons = { args: { turn: "research", panel: true, icons: "site" } }

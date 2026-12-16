@@ -17,6 +17,7 @@
     "host:lan": "bun scripts/host.ts --lan",
     "dev:lan": "bun scripts/dev.ts --lan",
     "plugins:sync": "bun scripts/bundled-plugins.ts",
+    "registry": "bun scripts/registry.ts",
     "lint": "oxlint && bun scripts/lint-styles.ts && bun scripts/check-text.ts",
     "test:scripts": "bun test ./scripts",
     "typecheck": "bun run --cwd apps/app typecheck:tsc && bun run --cwd apps/ui typecheck:tsc && bun run --cwd apps/session-ui typecheck:tsc && bun run --cwd apps/gui-plugins typecheck:tsc && bun run --cwd apps/plugin typecheck:tsc && bun run --cwd apps/patchmark typecheck && bun run --cwd plugins/glm-quota-wakeup typecheck && bun run --cwd plugins/harness-modes typecheck && bun run --cwd plugins/skill-trail typecheck && bun run --cwd plugins/token-meter typecheck && bun run --cwd plugins/goal-tool typecheck && bun run --cwd plugins/proactive-compaction typecheck && bun run --cwd plugins/staged-goals typecheck && bun run --cwd plugins/pinpoint-tool typecheck",

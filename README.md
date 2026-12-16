@@ -23,6 +23,33 @@
 
 UI 托管进程和开发服务器都通过 `opencode service status` 找官方托管服务；想指定地址时设环境变量 `OPENCODE_SERVER_URL`。
 
+### 配置 npm/Bun 镜像源
+
+安装依赖时如果需要使用自定义的 npm 镜像源，可以运行：
+
+```bash
+bun run registry https://registry.example.com/
+```
+
+命令会以交互方式询问用户名和密码（不需要认证时用户名留空），并把配置写入当前用户的 `~/.npmrc`（npm 和 Bun 都会读取，全局生效）。
+
+如果只想写入当前项目根目录的 `.npmrc`，加上 `--project`：
+
+```bash
+bun run registry https://registry.example.com/ --project
+```
+
+项目根目录的 `.npmrc` 已在 `.gitignore` 中忽略，不会进入 Git。
+
+查看或移除配置（默认查看或移除全局配置）：
+
+```bash
+bun run registry show
+bun run registry remove
+```
+
+`--project` 同样适用于 `show` 和 `remove`。
+
 ### 局域网访问
 
 默认只监听本机（`127.0.0.1`），别的设备访问不了。要让手机或另一台电脑打开，用带 `:lan` 的命令：
@@ -52,6 +79,7 @@ apps/session-ui   会话时间线与消息渲染
 apps/gui-plugins  内置 GUI 插件
 apps/plugin       插件 SDK
 apps/patchmark    流式 Markdown 补丁解析
+apps/ghostty-web  ghostty-web 终端模拟器的内部副本（预编译产物，出处见该目录的 UPSTREAM.md）
 plugins/          我们自己的插件，由官方托管服务加载，见 docs/adr/0003-custom-plugins-under-plugins.md
 patches/          上游给 7 个依赖打的补丁
 scripts/host.ts   UI 托管进程：静态文件 + 转发 /api、事件流与终端 WebSocket

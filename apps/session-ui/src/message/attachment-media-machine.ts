@@ -69,13 +69,19 @@ const CANCEL_EFFECT: AttachmentMediaEffect = Object.freeze({ type: "cancel" })
 
 const CANCEL: readonly AttachmentMediaEffect[] = Object.freeze([CANCEL_EFFECT])
 
+// Only inline sources may reach an image element as a URL. Remote URLs must never be rendered directly.
+function inlineSource(value: string) {
+  return /^(?:data|blob):/i.test(value.trim())
+}
+
 export function resolveAttachmentMediaTarget(
   file: PromptAttachment,
   options: { readonly peekMedia?: (uri: string, mime: string) => string | undefined; readonly hasReader: boolean },
 ): AttachmentMediaTarget {
   if (!file.mime.startsWith("image/")) return NONE_ATTACHMENT_MEDIA_TARGET
 
-  if (file.source?.type === "uri") return { kind: "direct", src: file.source.uri }
+  if (file.source?.type === "uri" && inlineSource(file.source.uri))
+    return { kind: "direct", src: file.source.uri }
 
   if ("data" in file && file.data !== undefined) return { kind: "direct", src: `data:${file.mime};base64,${file.data}` }
 
@@ -98,8 +104,8 @@ export function resolveMediaUriTarget(
 
   if (options.hasReader) return { kind: "remote", key: `${mime}:${uri}`, uri, mime }
 
-  // Without a reader a `media:` reference names no loadable URL; anything else is one.
-  if (uri.startsWith("media:")) return UNREADABLE_ATTACHMENT_MEDIA_TARGET
+  // Without a reader a `media:` reference names no loadable URL; only inline data and blob URLs are loadable here.
+  if (!inlineSource(uri)) return UNREADABLE_ATTACHMENT_MEDIA_TARGET
 
   return { kind: "direct", src: uri }
 }

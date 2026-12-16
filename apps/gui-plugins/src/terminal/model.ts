@@ -49,7 +49,8 @@ const OVERLAYS = '[role="dialog"], [role="menu"]'
 // How often a new terminal checks whether the server finished creating its session.
 const SESSION_POLL_MS = 250
 
-const importGhostty = () => import("ghostty-web").then(async (mod) => ({ mod, ghostty: await mod.Ghostty.load() }))
+const importGhostty = () =>
+  import("@opt-harness/ghostty-web").then(async (mod) => ({ mod, ghostty: await mod.Ghostty.load() }))
 
 /** The one ghostty-web load the window's terminals share; a failed load is retried by the next terminal. */
 type Ghostty = { shared?: ReturnType<typeof importGhostty> }

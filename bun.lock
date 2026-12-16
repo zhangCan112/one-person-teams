@@ -57,7 +57,6 @@
         "@types/node": "catalog:",
         "@typescript/native": "catalog:",
         "diff": "catalog:",
-        "ghostty-web": "github:anomalyco/ghostty-web#e91e38a9ceb13c566ddfa15185a9393849f712a9",
         "happy-dom": "20.11.1",
         "knobs": "npm:@kitlangton/knobs@0.4.0-next.22",
         "tailwindcss": "4.3.3",
@@ -66,6 +65,10 @@
         "vite-plugin-pwa": "1.3.0",
         "vite-plugin-solid": "2.11.14",
       },
+    },
+    "apps/ghostty-web": {
+      "name": "@opt-harness/ghostty-web",
+      "version": "0.3.0",
     },
     "apps/gui-plugins": {
       "name": "@opt-harness/gui-plugins",
@@ -81,6 +84,7 @@
         "@opencode/plugin": "workspace:*",
         "@opencode/schema": "catalog:",
         "@opencode/util": "catalog:",
+        "@opt-harness/ghostty-web": "workspace:*",
         "@opt-harness/session-ui": "workspace:*",
         "@opt-harness/ui": "workspace:*",
         "@pierre/trees": "1.0.0-beta.6",
@@ -92,7 +96,6 @@
         "@tanstack/solid-virtual": "catalog:",
         "effect": "catalog:",
         "fuzzysort": "catalog:",
-        "ghostty-web": "github:anomalyco/ghostty-web#e91e38a9ceb13c566ddfa15185a9393849f712a9",
         "knobs": "npm:@kitlangton/knobs@0.4.0-next.22",
         "solid-js": "catalog:",
       },
@@ -841,6 +844,8 @@
 
     "@opt-harness/app": ["@opt-harness/app@workspace:apps/app"],
 
+    "@opt-harness/ghostty-web": ["@opt-harness/ghostty-web@workspace:apps/ghostty-web"],
+
     "@opt-harness/gui-plugins": ["@opt-harness/gui-plugins@workspace:apps/gui-plugins"],
 
     "@opt-harness/patchmark": ["@opt-harness/patchmark@workspace:apps/patchmark"],
@@ -1492,8 +1497,6 @@
     "get-proto": ["get-proto@1.0.1", "", { "dependencies": { "dunder-proto": "^1.0.1", "es-object-atoms": "^1.0.0" } }, "sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g=="],
 
     "get-symbol-description": ["get-symbol-description@1.1.0", "", { "dependencies": { "call-bound": "^1.0.3", "es-errors": "^1.3.0", "get-intrinsic": "^1.2.6" } }, "sha512-w9UMqWwJxHNOvoNzSJ2oPF5wvYcvP7jUvYzhp67yEhTi17ZDBBC1z9pTdGuzjD+EFIqLSYRweZjqfiPzQ06Ebg=="],
-
-    "ghostty-web": ["ghostty-web@github:anomalyco/ghostty-web#e91e38a", {}, "anomalyco-ghostty-web-e91e38a", "sha512-EUTn6D7Pc61P8EA4qFiy1KNXW8ORr23mkerDdyZR6ngDh0do/m1QP++t/uzzw6kRpxMes1gRifxjbTvdU7w++Q=="],
 
     "glob": ["glob@13.0.5", "", { "dependencies": { "minimatch": "^10.2.1", "minipass": "^7.1.2", "path-scurry": "^2.0.0" } }, "sha512-BzXxZg24Ibra1pbQ/zE7Kys4Ua1ks7Bn6pKLkVPZ9FZe4JQS6/Q7ef3LG1H+k7lUf5l4T3PLSyYyYJVYUvfgTw=="],
 

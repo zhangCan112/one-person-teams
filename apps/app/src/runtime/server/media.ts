@@ -52,7 +52,9 @@ export function createMediaCache(getApi: () => Pick<OpenCodeClient, "experimenta
 
       if (disposed || signal?.aborted) return Promise.resolve(undefined)
 
-      if (!hash) return Promise.resolve(uri)
+      // A message's attachment or tool result may name a remote URL. Only inline bytes and media refs may reach an
+      // element, so rendering a message can never fetch an image or file from another host.
+      if (!hash) return Promise.resolve(/^(?:data|blob):/i.test(uri.trim()) ? uri : undefined)
       const cached = urls.get(hash)
 
       if (cached) return Promise.resolve(cached)

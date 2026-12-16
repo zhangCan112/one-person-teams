@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@opt-harness/ghostty-web",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Vendored ghostty-web browser terminal emulator (anomalyco/ghostty-web)",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/ghostty-web.js"
+    }
+  }
+}

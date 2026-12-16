@@ -41,7 +41,7 @@ export function mountTerminal(input: { url: string; ptyID: string }) {
   }
 
   const ghostty: TerminalModel["ghostty"] = () =>
-    import("ghostty-web").then(async (mod) => ({ mod, ghostty: await mod.Ghostty.load() }))
+    import("@opt-harness/ghostty-web").then(async (mod) => ({ mod, ghostty: await mod.Ghostty.load() }))
 
   // SAFETY: the terminal pane reads only the plugin members implemented above.
   // oxlint-disable-next-line anti-slop/no-chained-type-assertions -- see SAFETY above

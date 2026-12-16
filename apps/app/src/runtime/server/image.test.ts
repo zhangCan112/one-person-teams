@@ -175,6 +175,18 @@ describe("readLocalImage", () => {
     expect(resolveObjectURL(first!)).toBeUndefined()
   })
 
+  test("createMediaCache passes through only inline data and blob sources, never a remote URL", async () => {
+    const { api, requests } = setup()
+    const cache = createMediaCache(() => api)
+
+    expect(await cache.load("data:image/png;base64,AA==", "image/png")).toBe("data:image/png;base64,AA==")
+    expect(await cache.load("blob:https://app.example/image", "image/png")).toBe("blob:https://app.example/image")
+    expect(await cache.load("https://tracker.example/pixel.png", "image/png")).toBeUndefined()
+    expect(await cache.load("http://tracker.example/pixel.png", "image/png")).toBeUndefined()
+    expect(await cache.load("//tracker.example/pixel.png", "image/png")).toBeUndefined()
+    expect(requests).toHaveLength(0)
+  })
+
   test("createMediaCache fetches media:<hash> refs from /api/experimental/media/:hash with auth and checks disposed before createObjectURL", async () => {
     const hashA = "a".repeat(64)
     const hashB = "b".repeat(64)

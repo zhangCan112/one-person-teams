@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, onCleanup, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { writeClipboard } from "@opt-harness/session-ui/copy"
 import { useDialog } from "@opt-harness/ui/context/dialog"
 import { Tooltip } from "@opt-harness/ui/tooltip"
@@ -7,7 +7,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { ExternalLink } from "@/runtime/platform/external-link"
 import { showToast } from "@/shell/notifications/toast"
-import { FALLBACK_OTHER_CONTRIBUTORS, loadOtherContributorCount } from "./contributors"
+import { FALLBACK_OTHER_CONTRIBUTORS } from "./contributors"
 import {
   INITIAL_ABOUT_COPY_STATE,
   selectAboutCopyView,
@@ -47,12 +47,6 @@ export function SettingsAbout(props: { active: boolean }) {
   const version = () => platform.version ?? language.t("settings.about.devVersion")
   const versionLabel = () => language.t("settings.about.version", { version: version() })
   let copyTimer: ReturnType<typeof setTimeout> | undefined
-
-  const [otherContributors] = createResource(
-    () => props.active || undefined,
-    () => loadOtherContributorCount(platform.fetch ?? fetch),
-    { initialValue: FALLBACK_OTHER_CONTRIBUTORS },
-  )
 
   const dispatchCopy = (event: AboutCopyEvent) =>
     untrack(() => {
@@ -100,8 +94,8 @@ export function SettingsAbout(props: { active: boolean }) {
   const writerCredits = () => [
     ...writers.map(credit),
     <ExternalLink href="https://github.com/anomalyco/opencode/graphs/contributors">
-      {language.plural("settings.about.otherContributor", otherContributors.latest, {
-        count: otherContributors.latest,
+      {language.plural("settings.about.otherContributor", FALLBACK_OTHER_CONTRIBUTORS, {
+        count: FALLBACK_OTHER_CONTRIBUTORS,
       })}
     </ExternalLink>,
   ]

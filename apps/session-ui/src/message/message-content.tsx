@@ -1211,12 +1211,7 @@ export function AssistantTextContent(props: {
         <Show when={sources()} fallback={<Show when={props.showCopy}>{copyFooter()}</Show>}>
           {(value) => (
             <div data-slot="text-part-footer">
-              <SourcesChip
-                sources={value()}
-                icons={sourcesHost?.icons ?? "letters"}
-                appear={rendered}
-                onOpen={() => props.onOpenSources?.()}
-              />
+              <SourcesChip sources={value()} appear={rendered} onOpen={() => props.onOpenSources?.()} />
               {copyFooter()}
             </div>
           )}

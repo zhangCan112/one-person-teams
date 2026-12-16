@@ -165,23 +165,15 @@ function whatsNew(ctx: SetupContext<typeof definition>) {
     if (effect.type === "open") return void open(effect.content)
 
     timer = setTimeout(() => dispatch({ type: "load.timed-out" }), effect.timeoutMs)
-    void load(effect).then(
+    void load().then(
       (content) => dispatch({ type: "loaded", content }),
       () => dispatch({ type: "load.failed" }),
     )
   }
 
-  const load = async (effect: Extract<WhatsNewEffect, { type: "load" }>): Promise<WhatsNewContent | undefined> => {
-    const { loadWhatsNewHighlights } = await import("./whats-new")
-
-    const highlights = await loadWhatsNewHighlights({
-      previous: effect.previousVersion,
-      current: effect.version,
-      signal: controller.signal,
-    })
-
-    return { highlights }
-  }
+  // Release highlights came from the public changelog upstream. This build never requests it, so an upgrade records the
+  // version seen without opening a dialog or loading remote media.
+  const load = async (): Promise<WhatsNewContent | undefined> => ({ highlights: [] })
 
   // The chunk loaded with the notes, so this resolves at once.
   const open = async (content: WhatsNewContent) => {

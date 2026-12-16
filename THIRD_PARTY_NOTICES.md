@@ -18,6 +18,8 @@
 | `apps/patchmark` | [`packages/patchmark`](https://github.com/anomalyco/opencode/tree/891bb1ba27226896e237752663fa4d9e5067ed1d/packages/patchmark) | 流式 Markdown 补丁解析。npm 上没有发布，所以拷贝 |
 | `patches/` 里的 7 个补丁 | [`patches/`](https://github.com/anomalyco/opencode/tree/891bb1ba27226896e237752663fa4d9e5067ed1d/patches) | 上游给 `solid-js`、`vite`、`@corvu/drawer`、`@dnd-kit/dom`、`@kobalte/core`、`@tanstack/virtual-core`、`@pierre/trees` 打的补丁 |
 
+`apps/ghostty-web` 是浏览器终端模拟器 `ghostty-web` 的内部副本：取自 [`anomalyco/ghostty-web`](https://github.com/anomalyco/ghostty-web) 的提交 [`e91e38a9ceb13c566ddfa15185a9393849f712a9`](https://github.com/anomalyco/ghostty-web/commit/e91e38a9ceb13c566ddfa15185a9393849f712a9)（包版本 `0.3.0`，原项目为 [`coder/ghostty-web`](https://github.com/coder/ghostty-web)），MIT 许可证，2026-12-16 拷贝。只保留运行所需的 `dist/ghostty-web.js`、`dist/index.d.ts`、`dist/__vite-browser-external-2447137e.js`、`LICENSE`、`README.md`，详见 [apps/ghostty-web/UPSTREAM.md](apps/ghostty-web/UPSTREAM.md)。
+
 `apps/app/icons/` 原先拷自 `packages/desktop/icons/{dev,beta,prod}/`，2026-12-07 起已全部换成本仓库自己的图标（见 `docs/brand/`），不再是上游内容。
 
 其余 `@opencode/*` 依赖（`client`、`schema`、`protocol`、`util`、`ai`、`theme`）直接使用 npm 上官方发布的包，版本写在根 `package.json` 的 `catalog` 里。
@@ -30,6 +32,34 @@
 MIT License
 
 Copyright (c) 2025 opencode
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## ghostty-web 许可证
+
+`apps/ghostty-web` 的许可证原文：
+
+```
+MIT License
+
+Copyright (c) 2025 Coder
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -5,7 +5,7 @@ import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { Button } from "@opt-harness/ui/button"
 import { Keybind } from "@opt-harness/ui/keybind"
 import { Tooltip } from "@opt-harness/ui/tooltip"
-import type { Terminal as Term } from "ghostty-web"
+import type { Terminal as Term } from "@opt-harness/ghostty-web"
 import { usePlugin, type ComposerQuoteAnchor } from "@opencode/plugin/gui"
 import {
   createQuoteDispatch,

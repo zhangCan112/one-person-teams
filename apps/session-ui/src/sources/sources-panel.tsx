@@ -8,7 +8,7 @@ import {
   type DurationOptions,
 } from "@opt-harness/ui/motion"
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
-import { sourcesExpand, type SiteIconMode } from "./experiment"
+import { sourcesExpand } from "./experiment"
 import {
   COLLAPSE_SOURCES_EXPAND_EVENT,
   DISPOSED_SOURCES_EXPAND_EVENT,
@@ -26,14 +26,14 @@ import type { SourceResult, SourceStep, TurnSources } from "./sources"
 import "./sources.css"
 
 /** A turn's searches and opened pages in the order they ran. `onOpen` opens a result's or page's URL. */
-export function SourcesPanel(props: { sources: TurnSources; icons: SiteIconMode; onOpen: (url: string) => void }) {
+export function SourcesPanel(props: { sources: TurnSources; onOpen: (url: string) => void }) {
   return (
     <div data-component="sources-panel">
       <For each={props.sources.steps}>
         {(step) => (
           <Switch>
             <Match when={step.type === "search" ? step : undefined}>
-              {(search) => <SearchStep step={search()} icons={props.icons} onOpen={props.onOpen} />}
+              {(search) => <SearchStep step={search()} onOpen={props.onOpen} />}
             </Match>
             <Match when={step.type === "fetch" ? step : undefined}>
               {(page) => <FetchStep step={page()} onOpen={props.onOpen} />}
@@ -45,11 +45,7 @@ export function SourcesPanel(props: { sources: TurnSources; icons: SiteIconMode;
   )
 }
 
-function SearchStep(props: {
-  step: Extract<SourceStep, { type: "search" }>
-  icons: SiteIconMode
-  onOpen: (url: string) => void
-}) {
+function SearchStep(props: { step: Extract<SourceStep, { type: "search" }>; onOpen: (url: string) => void }) {
   const i18n = useI18n()
   let current = INITIAL_SOURCES_EXPAND_STATE
   const [state, setState] = createSignal(current)
@@ -187,7 +183,7 @@ function SearchStep(props: {
         <div ref={list} data-slot="sources-step-list">
           <Show when={mounted()}>
             <For each={props.step.results}>
-              {(result) => <ResultRow result={result} icons={props.icons} onOpen={props.onOpen} />}
+              {(result) => <ResultRow result={result} onOpen={props.onOpen} />}
             </For>
           </Show>
         </div>
@@ -196,7 +192,7 @@ function SearchStep(props: {
   )
 }
 
-function ResultRow(props: { result: SourceResult; icons: SiteIconMode; onOpen: (url: string) => void }) {
+function ResultRow(props: { result: SourceResult; onOpen: (url: string) => void }) {
   return (
     <a
       data-slot="sources-result"
@@ -207,7 +203,7 @@ function ResultRow(props: { result: SourceResult; icons: SiteIconMode; onOpen: (
         props.onOpen(props.result.url)
       }}
     >
-      <SiteIcon site={props.result.site} host={props.result.host} mode={props.icons} />
+      <SiteIcon site={props.result.site} />
       <span data-slot="sources-result-text">
         <span data-slot="sources-result-title">{props.result.title ?? props.result.url}</span>
         <span data-slot="sources-result-site">{props.result.site}</span>

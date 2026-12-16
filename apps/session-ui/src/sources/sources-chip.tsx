@@ -2,7 +2,7 @@ import { useI18n } from "@opt-harness/ui/context/i18n"
 import { Icon } from "@opt-harness/ui/icon"
 import { frameLoop, prefersReducedMotion, Spring } from "@opt-harness/ui/motion"
 import { createMemo, For, onCleanup, onMount, Show } from "solid-js"
-import { sourcesFade, type SiteIconMode } from "./experiment"
+import { sourcesFade } from "./experiment"
 import { SiteIcon } from "./site-icon"
 import type { TurnSources } from "./sources"
 import "./sources.css"
@@ -11,7 +11,7 @@ import "./sources.css"
  * "N sources" under a reply, with the first three sites stacked. `appear` fades it in, for a turn that finished while
  * it was on screen; a turn that was already done shows it at rest.
  */
-export function SourcesChip(props: { sources: TurnSources; icons: SiteIconMode; appear: boolean; onOpen: () => void }) {
+export function SourcesChip(props: { sources: TurnSources; appear: boolean; onOpen: () => void }) {
   const i18n = useI18n()
   let button: HTMLButtonElement | undefined
 
@@ -44,7 +44,7 @@ export function SourcesChip(props: { sources: TurnSources; icons: SiteIconMode; 
     <button ref={button} type="button" data-component="sources-chip" onClick={() => props.onOpen()}>
       <span data-slot="sources-chip-icons">
         <Show when={props.sources.sources.length > 0} fallback={<Icon name="globe" />}>
-          <For each={sites()}>{(source) => <SiteIcon site={source.site} host={source.host} mode={props.icons} />}</For>
+          <For each={sites()}>{(source) => <SiteIcon site={source.site} />}</For>
         </Show>
       </span>
       <span data-slot="sources-chip-label">

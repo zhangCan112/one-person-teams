@@ -156,10 +156,18 @@ describe("transitionAttachmentMedia", () => {
     const pdf = media(hashA, "application/pdf")
     const peeked = resolveAttachmentMediaTarget(media(hashA), { hasReader: true, peekMedia: () => "blob:cached" })
 
+    const remote: PromptAttachment = {
+      mime: "image/png",
+      source: { type: "uri", uri: "https://tracker.example/pixel.png" },
+      uri: "https://tracker.example/pixel.png",
+    }
+
     expect(resolveAttachmentMediaTarget(inline, reader)).toEqual({ kind: "direct", src: "data:image/png;base64,AAAA" })
     expect(resolveAttachmentMediaTarget(blob, reader)).toEqual({ kind: "direct", src: "blob:x" })
     expect(peeked).toEqual({ kind: "direct", src: "blob:cached" })
     expect(resolveAttachmentMediaTarget(pdf, reader)).toEqual({ kind: "none" })
+    expect(resolveAttachmentMediaTarget(remote, reader)).toMatchObject({ kind: "remote" })
+    expect(resolveAttachmentMediaTarget(remote, { hasReader: false })).toEqual({ kind: "unreadable" })
 
     for (const target of [peeked, resolveAttachmentMediaTarget(pdf, reader)]) {
       expect(
@@ -212,6 +220,12 @@ describe("resolveToolImageTarget", () => {
     expect(resolveToolImageTarget(dropped, { hasReader: true, hasToolFileReader: false })).toEqual({
       kind: "unreadable",
     })
+    expect(
+      resolveToolImageTarget(
+        { ...dropped, uri: "https://tracker.example/pixel.png" },
+        { hasReader: false, hasToolFileReader: false },
+      ),
+    ).toEqual({ kind: "unreadable" })
     expect(
       resolveToolImageTarget(dropped, { hasReader: true, hasToolFileReader: true, peekToolFile: () => "blob:read" }),
     ).toEqual({ kind: "direct", src: "blob:read" })
