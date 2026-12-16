@@ -79,6 +79,6 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - `apps/gui-plugins/src/pinpoint/mermaid-source.test.ts` — Mermaid 块解析、flowchart（子图/链式/重复边/`&` 分组/下划线 id）、sequence（帧/激活/注释）、state/class/ER 与通用回退的元素→源码行映射，且不修改原源码
 - `apps/gui-plugins/src/pinpoint/diagrams.test.ts` — 图表宽度排版：窄图原尺寸、适宽图缩到栏宽、超宽图保持最小可读比例与异常测量
 - `apps/gui-plugins/src/pinpoint/review-machine.test.ts` — 提交/取消生命周期、失败重试、迟到结果忽略、终态
-- `apps/app/src/runtime/plugin/transient-panel-machine.test.ts` — 通用 opt-in transient 侧栏收起与其他已存页签保留、同面板下一 tab 选中、当前选中其他页签/原关闭侧栏/New tab/手动关闭/跨会话/遗留 key 边界（表驱动）；2026-12-16 已在真实 Web UI 用临时 Pinpoint 表单验证保留文件页签时提交反馈收起侧栏并可重新打开选中文件页签、无其他页签场景同样收起（临时会话与认证信息已清理）
+- `apps/app/src/runtime/plugin/transient-panel-machine.test.ts` — 通用 opt-in transient 侧栏收起与其他已存页签保留、同面板下一 tab 选中、当前选中其他页签/原关闭侧栏/New tab/手动关闭/跨会话/遗留 key 边界（表驱动）；2026-12-16 已在真实 Web UI 用临时 Pinpoint 表单验证保留文件页签时提交反馈收起侧栏并可重新打开选中文件页签、无其他页签场景同样收起、仅固定页签「设置阶段目标」时提交后侧栏同样收起且重新打开仍保留固定页签（临时会话与认证信息已清理）
 - `apps/app/src/runtime/plugin/new-tab-machine.test.ts` — 无其他已存页签、仅固定页签与 New tab 既有行为
 - `apps/app/src/runtime/plugin/host-layout-machine.test.ts` — 侧栏归属与面板状态
