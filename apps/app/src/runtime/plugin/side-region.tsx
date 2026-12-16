@@ -505,7 +505,9 @@ export function PaneTabs(props: {
           view={props.view}
           screen={props.screen}
           frame={{
-            shown: () => props.shown() && !current(),
+            // The New tab view covers the pane; it does not hide the selected panel. Keeping the panel shown avoids
+            // dropping plugin watches and refetching diffs just because the launcher is open over it.
+            shown: () => props.shown(),
             present: props.present,
             placement: () => "side",
             reserve: () => false,

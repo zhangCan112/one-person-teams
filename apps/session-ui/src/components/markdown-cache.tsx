@@ -16,9 +16,13 @@ import type { MarkdownHTML } from "./markdown-worker-protocol"
 export type { MarkdownCacheEntry } from "./markdown-cache-machine"
 
 const max = 200
-
+// Bounds the retained rendered HTML by size as well as count: a few large tool outputs can otherwise pin many MB.
+const maxBytes = 8 * 1024 * 1024
 // Completed entries in LRU order, oldest first.
 const cache = new Map<string, MarkdownCacheEntry>()
+let cacheBytes = 0
+
+const entryBytes = (entry: MarkdownCacheEntry) => (entry.raw.length + (entry.src?.length ?? 0) + entry.html.length) * 2
 
 let state = INITIAL_MARKDOWN_CACHE_STATE
 
@@ -543,13 +547,26 @@ function parsed(
 }
 
 function remember(key: string, value: MarkdownCacheEntry) {
-  cache.delete(key)
+  const previous = cache.get(key)
+
+  if (previous) {
+    cacheBytes -= entryBytes(previous)
+    cache.delete(key)
+  }
+
+  const size = entryBytes(value)
+
+  if (size > maxBytes) return
   cache.set(key, value)
+  cacheBytes += size
 
-  if (cache.size <= max) return
+  while (cache.size > max || cacheBytes > maxBytes) {
+    const first = cache.keys().next().value
 
-  const first = cache.keys().next().value
+    if (first === undefined) return
+    const evicted = cache.get(first)
 
-  if (first === undefined) return
-  cache.delete(first)
+    cache.delete(first)
+    if (evicted) cacheBytes -= entryBytes(evicted)
+  }
 }

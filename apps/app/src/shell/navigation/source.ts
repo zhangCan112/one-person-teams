@@ -97,6 +97,29 @@ export function createNavigationSource() {
     }),
   )
 
+  const noRoute: LayoutRoute = { type: "home" }
+
+  // The only route dependency the sessions list has is the routed family that must stay visible while its project
+  // is closed. Keep it to that exception so navigating between open-project sessions and drafts keeps the list warm.
+  const hiddenRoute = createMemo((): LayoutRoute | undefined => {
+    const route = layout.route()
+
+    if (route.type !== "session") return undefined
+    const ctx = global.serverCtx(route.server)
+
+    if (!ctx) return undefined
+    const closed = ctx.projects.closed()
+
+    if (closed.length === 0) return undefined
+    const root = ctx.data.session.root(route.sessionId) ?? route.sessionId
+    const entry = inbox.entries().find((item) => item.server === route.server && item.session.id === root)
+    const projectID = entry?.session.projectID ?? ctx.data.session.get(root)?.projectID
+
+    if (projectID === undefined || !closed.includes(projectID)) return undefined
+
+    return { type: "session", server: route.server, sessionId: root }
+  })
+
   createEffect(() => {
     contexts().forEach((item) => {
       const data = item.ctx.data
@@ -115,6 +138,7 @@ export function createNavigationSource() {
     const roots = Map.groupBy(inbox.entries(), (entry) => entry.server)
 
     const pinned = Map.groupBy(pinnedRefs(pins.state), (ref) => ref.server)
+    const hidden = hiddenRoute()
 
     return contexts().flatMap((item) => {
       const data = item.ctx.data
@@ -123,7 +147,7 @@ export function createNavigationSource() {
       const indexed = shownRoots({
         entries: roots.get(item.server) ?? [],
         closed: item.ctx.projects.closed(),
-        route: layout.route(),
+        route: hidden?.type === "session" && hidden.server === item.server ? hidden : noRoute,
         server: item.server,
         root: (sessionID) => data.session.root(sessionID),
       })

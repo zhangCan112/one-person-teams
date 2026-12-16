@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, Match, on, onCleanup, Show, Switch, untrack } from "solid-js"
+import { createEffect, createMemo, createRoot, createSignal, Match, on, onCleanup, Show, Switch, untrack } from "solid-js"
 import { Portal } from "solid-js/web"
 import { useLocation, useNavigate } from "@solidjs/router"
 import { uuid } from "@opencode/util/uuid"
@@ -774,9 +774,23 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                     const newNavigation = () => settings.general.newNavigation()
 
                     // One source, auto-archive and live region per window while New navigation is on, in both modes.
-                    const navigationWindow = createMemo(() =>
-                      newNavigation() ? untrack(createNavigationWindow) : undefined,
-                    )
+                    // Toggling it off disposes the previous window's timers, listeners and query subscriptions.
+                    let navigationWindowDispose: (() => void) | undefined
+                    onCleanup(() => navigationWindowDispose?.())
+                    const navigationWindow = createMemo(() => {
+                      navigationWindowDispose?.()
+                      navigationWindowDispose = undefined
+
+                      if (!newNavigation()) return undefined
+
+                      return untrack(() =>
+                        createRoot((dispose) => {
+                          navigationWindowDispose = dispose
+
+                          return createNavigationWindow()
+                        }),
+                      )
+                    })
 
                     // The Sessions list brings its own New session and Search rows in place of the sidebar actions.
                     const navigationSessions = () => newNavigation() && settings.navigation.get().mode === "sessions"

@@ -8,26 +8,68 @@ export type MediaCache = {
   dispose(): void
 }
 
-// Object URLs stay valid until dispose. Rendered attachments, image previews and composer drafts keep the URL they
-// were given without releasing it, so revoking one earlier would break an image that is still on screen.
+// Rendered attachments, image previews and composer drafts keep the URL they were given without releasing it. Keep
+// recently used URLs alive, but bound the cache so a long-lived server connection does not retain every image seen.
+const MAX_ENTRIES = 512
+const MAX_BYTES = 64 * 1024 * 1024
+
+type CachedMedia = {
+  readonly url: string
+  readonly bytes: number
+}
+
 export function createMediaCache(getApi: () => Pick<OpenCodeClient, "experimental">): MediaCache {
-  const urls = new Map<string, string>()
+  const urls = new Map<string, CachedMedia>()
   const inflight = new Map<string, Promise<string | undefined>>()
+  let bytes = 0
   let disposed = false
+
+  const touch = (hash: string, entry: CachedMedia) => {
+    urls.delete(hash)
+    urls.set(hash, entry)
+  }
+
+  const prune = () => {
+    while (urls.size > 1 && (urls.size > MAX_ENTRIES || bytes > MAX_BYTES)) {
+      const first = urls.entries().next().value
+
+      if (!first) return
+      const [hash, entry] = first
+
+      urls.delete(hash)
+      bytes -= entry.bytes
+      URL.revokeObjectURL(entry.url)
+    }
+  }
+
+  const store = (hash: string, url: string, size: number) => {
+    const existing = urls.get(hash)
+
+    if (existing) {
+      touch(hash, existing)
+
+      return existing.url
+    }
+
+    urls.set(hash, { url, bytes: size })
+    bytes += size
+    prune()
+
+    return url
+  }
 
   const fetchObjectUrl = (hash: string, mime: string) =>
     getApi()
       .experimental.media.get({ hash })
-      .then((bytes) => {
+      .then((response) => {
         if (disposed) return undefined
 
+        const data = new Uint8Array(response)
         const url =
-          urls.get(hash) ??
-          URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mime || "application/octet-stream" }))
+          urls.get(hash)?.url ??
+          URL.createObjectURL(new Blob([data], { type: mime || "application/octet-stream" }))
 
-        urls.set(hash, url)
-
-        return url
+        return store(hash, url, data.byteLength)
       })
       .finally(() => inflight.delete(hash))
 
@@ -44,8 +86,12 @@ export function createMediaCache(getApi: () => Pick<OpenCodeClient, "experimenta
       const hash = mediaHashFromUri(uri)
 
       if (disposed || !hash) return undefined
+      const cached = urls.get(hash)
 
-      return urls.get(hash)
+      if (!cached) return undefined
+      touch(hash, cached)
+
+      return cached.url
     },
     load(uri, mime = "application/octet-stream", signal) {
       const hash = mediaHashFromUri(uri)
@@ -57,7 +103,11 @@ export function createMediaCache(getApi: () => Pick<OpenCodeClient, "experimenta
       if (!hash) return Promise.resolve(/^(?:data|blob):/i.test(uri.trim()) ? uri : undefined)
       const cached = urls.get(hash)
 
-      if (cached) return Promise.resolve(cached)
+      if (cached) {
+        touch(hash, cached)
+
+        return Promise.resolve(cached.url)
+      }
       const pending = read(hash, mime)
 
       if (!signal) return pending
@@ -83,8 +133,9 @@ export function createMediaCache(getApi: () => Pick<OpenCodeClient, "experimenta
     dispose() {
       disposed = true
       inflight.clear()
-      urls.forEach((url) => URL.revokeObjectURL(url))
+      urls.forEach((entry) => URL.revokeObjectURL(entry.url))
       urls.clear()
+      bytes = 0
     },
   }
 }

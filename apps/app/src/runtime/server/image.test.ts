@@ -175,6 +175,29 @@ describe("readLocalImage", () => {
     expect(resolveObjectURL(first!)).toBeUndefined()
   })
 
+  test("createMediaCache evicts and revokes the least recently used URLs once it exceeds its bound", async () => {
+    const { api } = setup(() => new Response(new Uint8Array([1, 2])))
+    const cache = createMediaCache(() => api)
+    const hash = (index: number) => index.toString(16).padStart(64, "0")
+    const first = await cache.load(`media:${hash(0)}`, "image/png")
+
+    try {
+      for (let index = 1; index <= 512; index++) await cache.load(`media:${hash(index)}`, "image/png")
+
+      expect(cache.peek(`media:${hash(0)}`, "image/png")).toBeUndefined()
+      expect(resolveObjectURL(first!)).toBeUndefined()
+      expect(cache.peek(`media:${hash(512)}`, "image/png")).toStartWith("blob:")
+
+      // A `peek` refreshes recency, so the oldest untouched entry is the one evicted next.
+      expect(cache.peek(`media:${hash(1)}`, "image/png")).toStartWith("blob:")
+      await cache.load(`media:${hash(513)}`, "image/png")
+      expect(cache.peek(`media:${hash(1)}`, "image/png")).toStartWith("blob:")
+      expect(cache.peek(`media:${hash(2)}`, "image/png")).toBeUndefined()
+    } finally {
+      cache.dispose()
+    }
+  })
+
   test("createMediaCache passes through only inline data and blob sources, never a remote URL", async () => {
     const { api, requests } = setup()
     const cache = createMediaCache(() => api)

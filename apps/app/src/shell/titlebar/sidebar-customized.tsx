@@ -73,6 +73,7 @@ type Row = SidebarRow & {
   tab: Tab | undefined
   session: SessionInfo | undefined
   project: Project | undefined
+  closedProject?: boolean
 }
 
 type SectionFooter = { type: "group" | "row"; key: string }
@@ -90,22 +91,19 @@ function sameList<T>(a: readonly T[] | undefined, b: readonly T[] | undefined) {
   return a === b || (!!a && !!b && a.length === b.length && a.every((item, index) => item === b[index]))
 }
 
-function samePlans(a: SectionPlan[], b: SectionPlan[]) {
+function samePlan(a: SectionPlan, b: SectionPlan) {
   return (
-    a.length === b.length &&
-    a.every((plan, index) => {
-      const other = b[index]
-
-      return (
-        plan.key === other.key &&
-        plan.header === other.header &&
-        plan.hideAvatars === other.hideAvatars &&
-        plan.footer?.type === other.footer?.type &&
-        plan.footer?.key === other.footer?.key &&
-        sameList(plan.tabs, other.tabs)
-      )
-    })
+    a.key === b.key &&
+    a.header === b.header &&
+    a.hideAvatars === b.hideAvatars &&
+    a.footer?.type === b.footer?.type &&
+    a.footer?.key === b.footer?.key &&
+    sameList(a.tabs, b.tabs)
   )
+}
+
+function samePlans(a: SectionPlan[], b: SectionPlan[]) {
+  return a.length === b.length && a.every((plan, index) => samePlan(plan, b[index]!))
 }
 
 export type SidebarStripGrouping = {
@@ -196,13 +194,16 @@ export function SidebarCustomized(props: {
 
   const sessionRowKey = (server: string, sessionID: string) => `${server}\u0000${sessionID}`
 
-  const rows = createMemo<Row[]>(() => {
+  const isActive = (server: string, sessionID: string) => {
     const current = props.currentTab
 
-    const isActive = (server: string, sessionID: string) =>
-      current?.type === "session" && current.server === server && current.sessionId === sessionID
+    return current?.type === "session" && current.server === server && current.sessionId === sessionID
+  }
 
-    const openRows = tabs.visible.map((tab, order): Row => {
+  // Open tabs and listed sessions have separate memos: adding a draft tab only rebuilds the short open-tab list,
+  // while the per-session work over every recent and subagent session stays warm.
+  const openRows = createMemo<Row[]>(() =>
+    tabs.visible.map((tab, order): Row => {
       const ctx = ctxOf(tab.server)
 
       if (tab.type === "draft") {
@@ -212,7 +213,9 @@ export function SidebarCustomized(props: {
           projectID: ctx?.projects.forDirectory(tab.directory)?.id,
           project: ctx?.projects.forDirectory(tab.directory),
           open: true,
-          active: current === tab,
+          get active() {
+            return props.currentTab === tab
+          },
           parentKey: undefined,
           status: "idle",
           updated: 0,
@@ -240,7 +243,9 @@ export function SidebarCustomized(props: {
         projectID: project?.id,
         project,
         open: true,
-        active: isActive(tab.server, tab.sessionId),
+        get active() {
+          return isActive(tab.server, tab.sessionId)
+        },
         parentKey: undefined,
         status: status(ctx, session),
         updated: session?.time.updated ?? 0,
@@ -250,11 +255,11 @@ export function SidebarCustomized(props: {
         tab,
         session,
       }
-    })
+    }),
+  )
 
-    const openKeys = new Set(openRows.map((row) => row.key))
-
-    const sessionRows = connected().flatMap((conn, index) => {
+  const sessionRows = createMemo<Row[]>(() =>
+    connected().flatMap((conn, index) => {
       const server = ServerConnection.key(conn)
 
       const ctx = ctxOf(server)
@@ -274,36 +279,46 @@ export function SidebarCustomized(props: {
         ? ctx.data.session.list().filter((session) => !!session.parentID && session.time.archived === undefined)
         : []
 
-      return [...indexed, ...children].flatMap((session): Row[] => {
-        const key = sessionRowKey(server, session.id)
-
-        if (openKeys.has(key)) return []
+      return [...indexed, ...children].map((session): Row => {
         const project = ctx.projects.forSession(session)
 
-        if (project && closed.has(project.id) && !isActive(server, session.id)) return []
-
-        return [
-          {
-            key,
-            server,
-            projectID: project?.id,
-            project,
-            open: false,
-            active: isActive(server, session.id),
-            parentKey: session.parentID ? sessionRowKey(server, session.parentID) : undefined,
-            status: status(ctx, session),
-            updated: session.time.updated,
-            created: session.time.created,
-            order: 0,
-            conn,
-            tab: undefined,
-            session,
+        return {
+          key: sessionRowKey(server, session.id),
+          server,
+          projectID: project?.id,
+          project,
+          open: false,
+          get active() {
+            return isActive(server, session.id)
           },
-        ]
+          parentKey: session.parentID ? sessionRowKey(server, session.parentID) : undefined,
+          get status() {
+            return status(ctx, session)
+          },
+          updated: session.time.updated,
+          created: session.time.created,
+          order: 0,
+          conn,
+          tab: undefined,
+          session,
+          closedProject: !!project && closed.has(project.id),
+        }
       })
-    })
+    }),
+  )
 
-    return [...openRows, ...sessionRows]
+  const rows = createMemo<Row[]>(() => {
+    const open = openRows()
+    const openKeys = new Set(open.map((row) => row.key))
+    const current = props.currentTab
+    const currentKey = current?.type === "session" ? sessionRowKey(current.server, current.sessionId) : undefined
+
+    return [
+      ...open,
+      ...sessionRows().filter(
+        (row) => !openKeys.has(row.key) && (!row.closedProject || row.key === currentKey),
+      ),
+    ]
   })
 
   const result = createMemo(() => sidebarView(rows(), state()))
@@ -498,9 +513,23 @@ export function SidebarCustomized(props: {
     { equals: samePlans },
   )
 
-  const sections = createMemo(() =>
-    plans().map(
-      (plan): TabStripSection => ({
+  // Reuse unchanged section objects so the strip keeps their headers and footers mounted when another section
+  // changes (for example, the project receiving a new draft tab).
+  let sectionEntries = new Map<string, { plan: SectionPlan; section: TabStripSection }>()
+
+  const sections = createMemo(() => {
+    const next = new Map<string, { plan: SectionPlan; section: TabStripSection }>()
+
+    const list = plans().map((plan): TabStripSection => {
+      const cached = sectionEntries.get(plan.key)
+
+      if (cached && samePlan(cached.plan, plan)) {
+        next.set(plan.key, cached)
+
+        return cached.section
+      }
+
+      const section: TabStripSection = {
         key: plan.key,
         tabs: plan.tabs,
         header: plan.header ? <GroupHeader groupKey={plan.header} /> : undefined,
@@ -511,9 +540,17 @@ export function SidebarCustomized(props: {
           ) : plan.footer ? (
             <SessionRowItem rowKey={plan.footer.key} flat />
           ) : undefined,
-      }),
-    ),
-  )
+      }
+
+      next.set(plan.key, { plan, section })
+
+      return section
+    })
+
+    sectionEntries = next
+
+    return list
+  })
 
   // Row keys of the sessions that render under each open tab (its subagents).
   const tabChildren = createMemo(

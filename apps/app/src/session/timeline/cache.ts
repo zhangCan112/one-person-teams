@@ -1,4 +1,5 @@
 import {
+  batch,
   createComponent,
   createComputed,
   createMemo,
@@ -170,14 +171,18 @@ export function createTimelineCache(
     {
       maxEntries: 16,
       dispose: (entry, key) => {
-        entry.dispose()
+        // One batch: disposing a view writes timeline and plugin state, and coalescing those updates keeps eviction
+        // and leaving the screen responsive.
+        batch(() => {
+          entry.dispose()
 
-        for (const [id, value] of keys) if (value.key === key) keys.delete(id)
+          for (const [id, value] of keys) if (value.key === key) keys.delete(id)
+        })
       },
     },
   )
 
-  onCleanup(cache.clear)
+  onCleanup(() => batch(cache.clear))
 
   return () => {
     const key = session.identity.sessionKey()

@@ -7,6 +7,7 @@ import {
   getOwner,
   on,
   onCleanup,
+  runWithOwner,
   untrack,
   type Accessor,
   type Owner,
@@ -281,12 +282,15 @@ export function createSessionStore<T extends object>(input: {
 
   // Drops the stores of sessions whose tabs closed. The routed session keeps its store, and so does one no tab has
   // listed yet, up to a bound: a deep link or a new session routes and preloads before the titlebar adds its tab.
-  createRenderEffect(() => {
-    const listed = new Set(input.sessions.list().map((session) => session.key))
-    const routed = input.sessions.current()?.key
+  // Owned by the plugin root even though prepare() runs after setup's owner is gone.
+  runWithOwner(input.owner, () =>
+    createRenderEffect(() => {
+      const listed = new Set(input.sessions.list().map((session) => session.key))
+      const routed = input.sessions.current()?.key
 
-    untrack(() => dispatch({ type: "sync", listed, routed }))
-  })
+      untrack(() => dispatch({ type: "sync", listed, routed }))
+    }),
+  )
 
   const create = (session: SessionRef) => {
     // The first ref stands in until the host lists the key, and again if its tab closes before the store drops.
