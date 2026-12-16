@@ -36,6 +36,8 @@ export type TransferDraft = {
   readonly objective: string
   readonly brief: string
   readonly stages: readonly DraftStage[]
+  /** 开场阶段达成后是否要停下来等用户明确确认。 */
+  readonly confirmAfterOpening: boolean
   readonly createdAt: number
   readonly updatedAt: number
   readonly dispatched?: TransferDispatch
@@ -82,16 +84,19 @@ export type DraftInput = {
   readonly objective: string
   readonly brief: string
   readonly stages: readonly string[]
+  readonly confirmAfterOpening: boolean
 }
 
 export const DRAFT_TOOL_SHORT_DESCRIPTION =
   "Save a reviewed cross-session staged-goals draft for the user to dispatch in a new session."
 
 export const DRAFT_TOOL_DESCRIPTION =
-  "Save a cross-session staged-goals draft for the current session after the user has reviewed the proposed handoff brief and stages with the `pinpoint` tool. " +
-  "Use it when the conversation has produced an overall objective, a handoff brief, and ordered stages (starting with stage 0, understanding and verifying the context) for a fresh execution session. " +
+  "Save a cross-session staged-goals draft for the current session once the user has agreed on a plan for a fresh execution session. " +
+  "The draft carries a handoff brief (the shared background a fresh session cannot recover from this conversation) and the ordered stage goals for that session. " +
+  "Write stage objectives without stage numbers or references to other stages; the execution session sees only the brief and one current stage goal at a time. " +
   "It only stores the draft for the current session; it does not create a session or start a goal. " +
   "The user chooses the target mode and model and runs the draft from the \"Set staged goals\" sidebar tab. " +
+  "Pass confirmAfterOpening with the user's answer about whether the queue should pause after the first stage for their explicit confirmation. " +
   "Refused in subagent sessions, while a goal is active, or while a staged-goal queue exists."
 
 export const DRAFT_TOOL_INPUT = {
@@ -104,16 +109,16 @@ export const DRAFT_TOOL_INPUT = {
     brief: {
       type: "string",
       description:
-        "The handoff brief in Markdown for a fresh execution session: Background; Decisions made; Constraints and non-goals; Key files, paths and commands; Terms; Overall acceptance criteria; Known risks. At most " +
+        "The handoff brief for the fresh execution session: the shared background it needs because it cannot see this conversation. At most " +
         MAX_BRIEF +
-        " characters. Distilled from the conversation; do not list later stages.",
+        " characters.",
     },
     stages: {
       type: "array",
       minItems: 1,
       maxItems: MAX_STAGES,
       description:
-        "Ordered stages for the execution session. stages[0] is stage 0: understand and verify the context without changing code. Each stage objective must be self-contained with the brief, say what to build or change and the checkable conditions that show it is done, and leave out later stages. At most " +
+        "Ordered stage goals for the execution session; the first item is the first stage to run. Each objective is a standalone goal without stage numbers, ordinals, or references to other stages; order is carried only by this array. The execution session sees only the brief and the current stage objective at a time. At most " +
         MAX_STAGES +
         " stages; each objective at most " +
         MAX_OBJECTIVE +
@@ -127,30 +132,31 @@ export const DRAFT_TOOL_INPUT = {
         additionalProperties: false,
       },
     },
+    confirmAfterOpening: {
+      type: "boolean",
+      description:
+        "Whether the queue pauses after the first stage until the user explicitly confirms before continuing. Ask the user during planning and pass their answer.",
+    },
   },
-  required: ["objective", "brief", "stages"],
+  required: ["objective", "brief", "stages", "confirmAfterOpening"],
   additionalProperties: false,
 } as const
 
 /** 点击侧栏「起草交接计划」按钮时注入当前会话的提示词。 */
 export const DRAFT_PROMPT = [
-  "Create a cross-session staged-goals plan from this conversation for a fresh execution session that will not see this transcript.",
+  "Turn the current conversation into a cross-session staged-goals plan for a fresh execution session that will not see this transcript.",
   "",
-  "The plan has three parts:",
-  "- objective: the overall goal, in one short statement.",
-  "- brief: a handoff brief that gives the fresh session the shared context it cannot recover from the workspace. Use these Markdown sections and keep them concise: Background; Decisions made; Constraints and non-goals; Key files, paths and commands; Terms; Overall acceptance criteria; Known risks. Distil this conversation; leave out discarded ideas and later-stage details.",
-  "- stages: the ordered stages. Make stages[0] stage 0, \"Understand and verify the context\": it restates the task, constraints, acceptance criteria and assumptions, checks the key facts in the workspace, lists open questions or conflicts, and makes no code changes. Follow it with the implementation stages. Each stage objective must be usable with the brief alone: state what to change and the checkable conditions that show the stage is done, and leave out later-stage details. Write objectives in the user's language, at most " +
-    MAX_OBJECTIVE +
-    " characters each, with at most " +
-    MAX_STAGES +
-    " stages including stage 0.",
+  "Work out the plan with the user in the conversation. You know how to plan staged work; keep the discussion open and let the user shape what the stages are and how the plan is organized.",
   "",
-  "Also settle whether stage 0 must wait for the user's explicit confirmation before stage 1 begins. Ask the user during the review (a Pinpoint choice point works well). If they want confirmation, write that requirement into stage 0's objective; otherwise stage 0 completing advances to stage 1.",
+  "When you and the user have settled the plan, save it with the `draft_staged_goals` tool (namespace `stages`, in Code Mode `tools.stages.draft_staged_goals`) as a draft for this session:",
+  "- objective: the overall goal.",
+  "- brief: the handoff brief — the shared background the fresh session needs because it cannot see this conversation.",
+  "- stages: the ordered stage goals for the execution session.",
+  "- confirmAfterOpening: whether the queue should pause after the first stage for the user's explicit confirmation before continuing. Ask the user and record their answer.",
   "",
-  "Review the proposed plan with the user before saving it:",
-  "1. Call the `pinpoint` tool with the brief and every stage as review points: one point for the brief or one per brief section, and one point per stage. Use choice points for decisions only the user can make.",
-  "2. Treat annotations, answers and `Agreed` points as feedback. Unannotated `undecided` points are not approval. Revise the plan; when the revision needs another look, call `pinpoint` again with the updated plan.",
-  "3. When the user is satisfied, call the `draft_staged_goals` tool (namespace `stages`, in Code Mode `tools.stages.draft_staged_goals`) with the final objective, brief and stages. It only saves a draft for this session. Do not create a session or start a goal; the user dispatches the draft from the \"Set staged goals\" sidebar tab with \"Run in new session\".",
+  "The execution session will see the brief and only the current stage goal at a time. Write stage objectives as standalone goals without stage numbers or references to other stages; order is carried by the stages array and the sidebar.",
+  "",
+  "You may use the `pinpoint` tool during the discussion or to let the user review the proposed brief and stages before saving. The tool only saves the draft for this session: it does not create a new session or start a goal. The user dispatches the draft from the \"Set staged goals\" sidebar tab with \"Run in new session\".",
   "",
   "Done when `draft_staged_goals` reports the draft is saved. Then tell the user the draft is ready in the \"Set staged goals\" sidebar tab.",
 ].join("\n")
@@ -169,8 +175,10 @@ export function readDraftInput(input: unknown): DraftInput | { readonly problem:
   if (brief.length > MAX_BRIEF) return { problem: `the brief is longer than ${MAX_BRIEF} characters` }
 
   if (!Array.isArray(input.stages)) return { problem: "stages must be an array" }
-  if (input.stages.length === 0) return { problem: "stages must list at least stage 0" }
+  if (input.stages.length === 0) return { problem: "stages must list at least one stage" }
   if (input.stages.length > MAX_STAGES) return { problem: `the plan holds at most ${MAX_STAGES} stages` }
+
+  if (typeof input.confirmAfterOpening !== "boolean") return { problem: "pass confirmAfterOpening as true or false" }
 
   const stages: string[] = []
 
@@ -182,15 +190,15 @@ export function readDraftInput(input: unknown): DraftInput | { readonly problem:
       return {
         problem:
           typeof value === "string" && value.trim().length > MAX_OBJECTIVE
-            ? `stage ${index} is longer than ${MAX_OBJECTIVE} characters`
-            : `stage ${index} has no usable objective`,
+            ? `stage ${index + 1} is longer than ${MAX_OBJECTIVE} characters`
+            : `stage ${index + 1} has no usable objective`,
       }
     }
 
     stages.push(stage)
   }
 
-  return { objective, brief, stages }
+  return { objective, brief, stages, confirmAfterOpening: input.confirmAfterOpening }
 }
 
 export function createTransferDraft(input: {
@@ -199,6 +207,7 @@ export function createTransferDraft(input: {
   readonly objective: string
   readonly brief: string
   readonly stages: readonly string[]
+  readonly confirmAfterOpening: boolean
   readonly now: number
 }): TransferDraft {
   return {
@@ -207,6 +216,7 @@ export function createTransferDraft(input: {
     objective: input.objective,
     brief: input.brief,
     stages: input.stages.map((objective, index) => ({ id: `s${index + 1}`, objective })),
+    confirmAfterOpening: input.confirmAfterOpening,
     createdAt: input.now,
     updatedAt: input.now,
   }
@@ -218,6 +228,7 @@ export function createTransferQueue(input: {
   readonly directory: string
   readonly objective: string
   readonly stages: readonly DraftStage[]
+  readonly confirmAfterOpening: boolean
   readonly planID: string
   readonly now: number
 }): Queue {
@@ -232,12 +243,13 @@ export function createTransferQueue(input: {
         : { id: stage.id, objective: stage.objective, status: "pending" },
     ),
     planID: input.planID,
+    ...(input.confirmAfterOpening ? { confirmAfterOpening: true } : {}),
     createdAt: input.now,
     updatedAt: input.now,
   }
 }
 
-/** 新会话开场消息：把交接简报放在最前面，阶段 0 的目标随后交给 /goal。 */
+/** 新会话开场消息：把交接简报放在最前面，开场阶段的目标随后交给 /goal。 */
 export function briefMessage(brief: string): string {
   return [
     "Shared handoff brief for this cross-session staged plan. Use it as context for every stage.",

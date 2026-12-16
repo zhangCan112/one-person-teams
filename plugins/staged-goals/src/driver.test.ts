@@ -336,6 +336,7 @@ describe("cross-session plan drafts", () => {
     objective: "Build the shop",
     brief: "## Background\nKeep it small.",
     stages: ["Stage 0: understand", "Stage 1: implement"],
+    confirmAfterOpening: true,
   }
 
   test("起草按钮向会话注入提示词，保存草稿后快照与通知都带上草稿", async () => {
@@ -362,6 +363,7 @@ describe("cross-session plan drafts", () => {
           { id: "s1", objective: "Stage 0: understand" },
           { id: "s2", objective: "Stage 1: implement" },
         ],
+        confirmAfterOpening: true,
       },
     })
     expect(await h.driver.get({ sessionID: "ses_1" })).toMatchObject({
@@ -440,6 +442,7 @@ describe("cross-session plan drafts", () => {
       directory: "/repo",
       objective: "Build the shop",
       status: "running",
+      confirmAfterOpening: true,
       stages: [
         { id: "s1", objective: "Stage 0: understand", status: "active" },
         { id: "s2", objective: "Stage 1: implement", status: "pending" },
@@ -513,6 +516,52 @@ describe("cross-session plan drafts", () => {
     await h.driver.saveDraft({ sessionID: "ses_1", ...draftInput, objective: "Next try" })
     expect(await loadDraft(h.io, "ses_1")).toMatchObject({ objective: "Next try" })
     expect((await loadDraft(h.io, "ses_1"))?.dispatched).toBeUndefined()
+  })
+
+  test("阶段 0 达成后等待用户确认，确认后把阶段 1 交给 /goal", async () => {
+    const h = harness()
+    h.setCreate(async () => ({ id: "ses_new" }))
+    await h.driver.saveDraft({ sessionID: "ses_1", ...draftInput })
+    await h.driver.dispatch({ sessionID: "ses_1", agent: "build", model: { id: "m1", providerID: "p1" } })
+    h.commands.length = 0
+    const target = await load(h.io, "ses_new")
+    if (!target) throw new Error("expected a target queue")
+
+    const activated = onGoalChanged(
+      target,
+      { id: "g0", objective: target.stages[0]!.objective, status: "active", rounds: 0, maxRounds: 50 },
+      T0,
+    )
+    if (activated.type !== "save") throw new Error("expected active goal to save")
+    await save(h.io, activated.queue)
+    await h.driver.follow("ses_new", {
+      id: "g0",
+      objective: target.stages[0]!.objective,
+      status: "complete",
+      reason: "understood",
+      rounds: 1,
+      maxRounds: 50,
+    })
+
+    expect(await load(h.io, "ses_new")).toMatchObject({
+      status: "awaiting",
+      stages: [
+        { objective: "Stage 0: understand", status: "complete" },
+        { objective: "Stage 1: implement", status: "pending" },
+      ],
+    })
+    expect(h.commands).toEqual([])
+
+    expect((await h.driver.confirm({ sessionID: "ses_new" })).ok).toBe(true)
+    expect(await load(h.io, "ses_new")).toMatchObject({
+      status: "running",
+      stages: [
+        { objective: "Stage 0: understand", status: "complete" },
+        { objective: "Stage 1: implement", status: "active" },
+      ],
+    })
+    expect(h.commands).toEqual([{ sessionID: "ses_new", text: "Stage 1: implement" }])
+    expect(await h.driver.confirm({ sessionID: "ses_new" })).toEqual({ ok: false, code: "not-awaiting" })
   })
 
   test("派发拿到目录可用的模式与模型清单", async () => {

@@ -17,6 +17,7 @@ const ACTION_ERRORS: readonly ActionErrorCode[] = [
   "queue-active",
   "no-queue",
   "not-stopped",
+  "not-awaiting",
   "nothing-pending",
   "no-draft",
   "already-dispatched",

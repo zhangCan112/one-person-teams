@@ -51,6 +51,14 @@ describe("readQueue", () => {
     expect(readQueue({ ...queue, stages: [{ id: "s1", objective: "x", status: "later" }] })).toBeUndefined()
   })
 
+  test("确认标记只在为 true 时读回；等待确认的状态可以存", () => {
+    const queue = planned("ses_1")
+    const confirming = { ...queue, status: "awaiting", confirmAfterOpening: true }
+
+    expect(readQueue(confirming)).toMatchObject({ status: "awaiting", confirmAfterOpening: true })
+    expect(readQueue({ ...queue, confirmAfterOpening: false })?.confirmAfterOpening).toBeUndefined()
+  })
+
   test("可选字段缺了就是没有，进行中的状态只认 active 和 paused", () => {
     const queue = planned("ses_1")
     const value = { ...queue, directory: undefined, error: undefined, planID: undefined }
@@ -115,6 +123,7 @@ describe("跨会话交接计划草稿存储", () => {
       objective: "Build the shop",
       brief: "Background",
       stages: ["Stage 0", "Stage 1"],
+      confirmAfterOpening: true,
       now: T0,
     })
 
@@ -144,6 +153,8 @@ describe("跨会话交接计划草稿存储", () => {
     expect(readDraft(dispatched)).toEqual(dispatched)
     for (const value of [undefined, null, "x", {}, { ...draft(), stages: [{}] }]) expect(readDraft(value)).toBeUndefined()
     expect(readDraft({ ...draft(), dispatched: {} })).toEqual(draft())
+    expect(readDraft({ ...draft(), confirmAfterOpening: false })).toEqual({ ...draft(), confirmAfterOpening: false })
+    expect(readDraft({ ...draft(), confirmAfterOpening: undefined })).toEqual({ ...draft(), confirmAfterOpening: false })
   })
 
   test("失败的重派发不会改坏原草稿", async () => {

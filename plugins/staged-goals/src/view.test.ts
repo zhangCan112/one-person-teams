@@ -72,6 +72,11 @@ describe("queueActions", () => {
       { id: "discard", labelKey: "action.discard", variant: "danger", invoke: { kind: "discard", confirmFirst: true } },
     ])
 
+    expect(actionShape(queueActions(makeQueue({ status: "awaiting" }), { busy: false, activeAction: undefined }))).toEqual([
+      { id: "confirm", labelKey: "action.confirm", variant: "contrast", invoke: { kind: "run", action: { type: "confirm" } } },
+      { id: "discard", labelKey: "action.discard", variant: "danger", invoke: { kind: "discard", confirmFirst: true } },
+    ])
+
     expect(actionShape(queueActions(makeQueue({ status: "failed" }), { busy: false, activeAction: undefined }))).toEqual([
       { id: "retry", labelKey: "action.retry", variant: "contrast", invoke: { kind: "run", action: { type: "retry" } } },
       { id: "discard", labelKey: "action.discard", variant: "danger", invoke: { kind: "discard", confirmFirst: false } },
@@ -308,6 +313,14 @@ describe("queueView", () => {
     const stopped = queueView(ctx, makeQueue({ status: "stopped" }), icons)
     expect(stopped).toMatchObject({
       statusKey: "status.stopped",
+      icon: icons.stopped,
+      tone: "warning",
+      editable: true,
+    })
+
+    const awaiting = queueView(ctx, makeQueue({ status: "awaiting" }), icons)
+    expect(awaiting).toMatchObject({
+      statusKey: "status.awaiting",
       icon: icons.stopped,
       tone: "warning",
       editable: true,

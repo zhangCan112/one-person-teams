@@ -186,6 +186,7 @@ export default Plugin.define({
       skip: (input) => driver.skip(input),
       stop: (input) => driver.stop(input),
       resume: (input) => driver.resume(input),
+      confirm: (input) => driver.confirm(input),
       retry: (input) => driver.retry(input),
       discard: (input) => driver.discard(input),
       requestDraft: (input) => driver.requestDraft(input),

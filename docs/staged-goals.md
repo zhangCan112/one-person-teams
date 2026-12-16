@@ -67,7 +67,7 @@
 
 都是公开的插件 SDK，不碰官方内部模块（ADR 0003）：
 
-- 服务端：`ctx.session.generate`（瞬态生成）、`ctx.session.command({ name: "goal" })`、`ctx.rpc(opencode.goal)` 的 `get` 和 `changed` 事件、`ctx.storage`、`ctx.rpc.register`、`ctx.command.transform`；跨会话流程另用 `ctx.tool.transform`（注册 `draft_staged_goals`）、`ctx.session.synthetic`（注入起草提示词、写入交接简报）、`ctx.session.create` / `remove`、`ctx.agent.list`、`ctx.model.list`、`ctx.provider.list`、`ctx.model.default`。
+- 服务端：`ctx.session.generate`（瞬态生成）、`ctx.session.command({ name: "goal" })`、`ctx.rpc(opencode.goal)` 的 `get` 和 `changed` 事件、`ctx.storage`、`ctx.rpc.register`、`ctx.command.transform`；跨会话流程另用 `ctx.tool.transform`（注册 `draft_staged_goals`，参数含 `confirmAfterOpening`）、`ctx.session.synthetic`（注入起草提示词、写入交接简报）、`ctx.session.create` / `remove`、`ctx.agent.list`、`ctx.model.list`、`ctx.provider.list`、`ctx.model.default`。
 - 界面：`ComposerPill`、`Panel`（侧栏）、`ctx.ui.*`、`ctx.servers.get(id).client.rpc(...)`。
 
 ## 四、实测记录（2026-12-14，官方 OpenCode 2.5.1）
@@ -93,21 +93,24 @@
 
 同会话阶段目标把规划藏在侧通道里，执行时模型看不到后续阶段。当规划发生在 Plan 模式、执行要换到 `build` 等另一个模式的新会话时，执行隔离可以由新会话承担，规划可以留在当前会话里显式完成。这时交接物不只是阶段列表，而是一份**交接计划**：
 
-- **交接简报**：给干净上下文的公共背景（背景、已定决策、约束与非目标、关键文件与环境命令、术语、总验收标准、已知风险），固定小节的 Markdown，提炼对话，不列后续阶段。
-- **阶段列表**：第一个阶段是阶段 0「理解并核对上下文」，产出理解摘要、关键假设与疑点清单，不改代码；后面是实现阶段。每个阶段与简报一起自包含，不描述后续阶段。阶段 0 是否需要用户确认写在它的目标里，作为计划约定，不新增队列状态或确认按钮。
+- **交接简报**：给干净上下文的共享背景，职责是让看不到本对话的新会话拿到必要前提；怎么组织、写哪些小节由讨论决定，不强制固定格式，不含阶段编号或后续阶段列表。
+- **阶段列表**：按顺序执行的阶段目标；拆几个阶段、每个阶段做什么、第一步是什么，都留给规划会话里用户和 Agent 的讨论。**阶段目标文字不写编号或序号**（不写「阶段 0」「阶段 1」「第一步」等，也不互相引用），顺序只由列表和侧栏承载，避免执行模型推断后续步骤。是否需要用户确认在规划讨论中问用户，记为交接计划的 `confirmAfterOpening` 布尔值（在第一个阶段之后暂停等确认）；为 true 时第一个阶段达成后队列停在「等待确认」，用户点「确认并继续」才进入下一个阶段；否则自动进入下一个阶段。
 - **目标模式与模型**：派发时在侧栏选择，默认 `build` 和目标模式/全局默认模型。
 
 流程：
 
 1. 在当前会话（通常 Plan 模式）里聊清楚方案。
-2. 点击侧栏「设置阶段目标」页签里的「起草交接计划」按钮（`Stages.requestDraft` RPC）：服务端往当前会话注入一段起草提示词（`session.synthetic`），让模型按约定起草交接计划，用 `pinpoint` 工具逐点评审，根据批注、选项和逐点同意修订，最后调用模型工具 `draft_staged_goals`（命名空间 `stages`）保存草稿。按钮本身不创建新会话，也不启动 `/goal`。
+2. 点击侧栏「设置阶段目标」页签里的「起草交接计划」按钮（`Stages.requestDraft` RPC）：服务端往当前会话注入一段起草提示词（`session.synthetic`）。提示词只交代边界与落地格式：和用户在对话里讨论并决定计划，讨论/评审时可以推荐使用 `pinpoint` 工具，方案定下后调用模型工具 `draft_staged_goals`（命名空间 `stages`，带 `confirmAfterOpening: boolean`）保存草稿；不规定阶段数量、阶段内容模板、简报固定小节或写作公式。按钮本身不创建新会话，也不启动 `/goal`。
 3. 草稿存在当前会话的插件存储 `transfer/<会话 id>`，通过 `Stages` RPC 的 `get` 快照和 `changed` 事件同步到界面。侧栏页签显示只读草稿预览、目标模式/模型/变体选择与「在新会话执行」；需要修改时回会话让模型重新起草并保存（`requestDraft` 可再次触发）。已派发的草稿保留记录与「打开执行会话」入口。
-4. 点击「在新会话执行」（`Stages.dispatch` RPC）后，服务端校验目标和模型（`Stages.options` 返回当前目录可用的模式、模型和默认模型），创建新会话（带目标模式、模型、标题和目录），先把交接简报以 `session.synthetic({ resume: false })` 放进新会话，再保存新会话的队列（复制草稿阶段，第一个阶段设为当前阶段），最后发送 `/goal <阶段 0 目标>`。任一步失败会清掉新会话和队列，原草稿保持未派发可重试。成功后原会话草稿记下 `dispatched: { sessionID, at }` 并通知界面打开新会话标签。
-5. 新会话拿到交接简报与当前阶段目标，按既有的官方 `/goal` 续行、评审与队列接力逐阶段执行；后续阶段不进入新会话。阶段 0 是否等用户确认只看它的目标文字（模型可在评审时用 Pinpoint 询问用户），队列照常在阶段 0 达成后接阶段 1。
+4. 点击「在新会话执行」（`Stages.dispatch` RPC）后，服务端校验目标和模型（`Stages.options` 返回当前目录可用的模式、模型和默认模型），创建新会话（带目标模式、模型、标题和目录），先把交接简报以 `session.synthetic({ resume: false })` 放进新会话，再保存新会话的队列（复制草稿阶段，第一个阶段设为当前阶段），最后发送 `/goal <第一个阶段目标>`。任一步失败会清掉新会话和队列，原草稿保持未派发可重试。成功后原会话草稿记下 `dispatched: { sessionID, at }` 并通知界面打开新会话标签。
+5. 新会话拿到交接简报与当前阶段目标，按既有的官方 `/goal` 续行、评审与队列接力逐阶段执行；后续阶段不进入新会话。若计划 `confirmAfterOpening` 为 true，第一个阶段的官方目标达成后，队列进入 `awaiting`「等待确认」，不自动接下一个阶段；用户在阶段胶囊或「设置阶段目标」页签点「确认并继续」（`Stages.confirm` RPC）后才把下一个阶段交给 `/goal`。为 false 时第一个阶段达成后直接接下一个阶段。
 
 约束：
 
 - 起草、保存草稿和派发只接受顶层会话，且当前会话不能有未完成目标或已有阶段目标队列；已有队列先清除。一个会话至多一份草稿，重新保存会覆盖旧草稿（包括旧的派发记录）。
 - 不修改官方 OpenCode：模式与模型清单来自插件 SDK 的 `ctx.agent.list`、`ctx.model.list`、`ctx.provider.list`、`ctx.model.default`；新会话与简报来自 `ctx.session.create` 与 `ctx.session.synthetic`。
-- 交接简报和阶段存储在插件 storage 的 `queue/<会话 id>`（执行队列）和 `transfer/<会话 id>`（规划会话草稿）；服务器重启丢失的是 Pinpoint 等待中的评审，草稿与队列仍在。
+- 交接简报和阶段存储在插件 storage 的 `queue/<会话 id>`（执行队列，含 `confirmAfterOpening`）和 `transfer/<会话 id>`（规划会话草稿）；服务器重启丢失的是 Pinpoint 等待中的评审，草稿与队列仍在。
+- 为什么阶段确认要做成队列状态而不只写提示词：实测（会话 `ses_d8207b3d1ffeUadbmC0SAoBGop`）里目标写了「完成后必须等待用户明确确认」，官方 goal 评审仍把「报告完成并停下等待」判成达成，随即自动进入下一阶段。阶段级确认必须是结构化门，不能靠目标文字约束。
+- 为什么阶段目标不写编号：编号会让执行模型推断还有后续阶段，分散对当前目标的注意力；每个阶段目标是无序号的独立目标，顺序由队列承载。
+- 为什么提示词刻意留白：规划是用户和 Agent 在对话里协作、脑暴、收敛的活动；提示词只给交接计划的最小交付边界、工具入口与运行时事实（新会话每次只看到简报和当前阶段目标），不规定阶段模板、内容公式或固定简报小节，具体拆解和写法交给对话与 Pinpoint 评审。
 - 已知限制：清理已派发草稿/旧草稿的界面按钮暂未提供（重新起草会覆盖）；`/stages` 同会话流程与跨会话流程是两条独立路径，不能把跨会话草稿在原会话直接执行。

@@ -14,7 +14,8 @@ import {
 const valid = {
   objective: " 完成商店改造 ",
   brief: " ## 背景\n旧方案 ",
-  stages: [{ objective: " 阶段 0：理解上下文 " }, { objective: "阶段 1：实现" }],
+  stages: [{ objective: " 理解上下文并核对事实 " }, { objective: "实现改动并验证" }],
+  confirmAfterOpening: true,
 }
 
 describe("readDraftInput", () => {
@@ -22,13 +23,14 @@ describe("readDraftInput", () => {
     expect(readDraftInput(valid)).toEqual({
       objective: "完成商店改造",
       brief: "## 背景\n旧方案",
-      stages: ["阶段 0：理解上下文", "阶段 1：实现"],
+      stages: ["理解上下文并核对事实", "实现改动并验证"],
+      confirmAfterOpening: true,
     })
   })
 
   test("阶段也接受字符串项（防御性）", () => {
-    expect(readDraftInput({ ...valid, stages: [" 阶段 0 ", "阶段 1"] })).toMatchObject({
-      stages: ["阶段 0", "阶段 1"],
+    expect(readDraftInput({ ...valid, stages: [" 理解上下文 ", "实现改动"] })).toMatchObject({
+      stages: ["理解上下文", "实现改动"],
     })
   })
 
@@ -43,15 +45,21 @@ describe("readDraftInput", () => {
       problem: `the brief is longer than ${MAX_BRIEF} characters`,
     })
     expect(readDraftInput({ ...valid, stages: "x" })).toEqual({ problem: "stages must be an array" })
-    expect(readDraftInput({ ...valid, stages: [] })).toEqual({ problem: "stages must list at least stage 0" })
+    expect(readDraftInput({ ...valid, stages: [] })).toEqual({ problem: "stages must list at least one stage" })
     expect(readDraftInput({ ...valid, stages: Array.from({ length: MAX_STAGES + 1 }, () => valid.stages[0]) })).toEqual({
       problem: `the plan holds at most ${MAX_STAGES} stages`,
     })
     expect(readDraftInput({ ...valid, stages: [{ objective: " " }] })).toEqual({
-      problem: "stage 0 has no usable objective",
+      problem: "stage 1 has no usable objective",
     })
     expect(readDraftInput({ ...valid, stages: [{ objective: "x".repeat(MAX_OBJECTIVE + 1) }] })).toEqual({
-      problem: `stage 0 is longer than ${MAX_OBJECTIVE} characters`,
+      problem: `stage 1 is longer than ${MAX_OBJECTIVE} characters`,
+    })
+    expect(readDraftInput({ ...valid, confirmAfterOpening: undefined })).toEqual({
+      problem: "pass confirmAfterOpening as true or false",
+    })
+    expect(readDraftInput({ ...valid, confirmAfterOpening: "yes" })).toEqual({
+      problem: "pass confirmAfterOpening as true or false",
     })
   })
 })
@@ -65,6 +73,7 @@ describe("交接计划草稿与执行队列", () => {
         objective: "Build the shop",
         brief: "Brief",
         stages: ["Stage 0", "Stage 1"],
+        confirmAfterOpening: true,
         now: 100,
       }),
     ).toEqual({
@@ -76,6 +85,7 @@ describe("交接计划草稿与执行队列", () => {
         { id: "s1", objective: "Stage 0" },
         { id: "s2", objective: "Stage 1" },
       ],
+      confirmAfterOpening: true,
       createdAt: 100,
       updatedAt: 100,
     })
@@ -88,6 +98,7 @@ describe("交接计划草稿与执行队列", () => {
       objective: "Build the shop",
       brief: "Brief",
       stages: ["Stage 0", "Stage 1"],
+      confirmAfterOpening: true,
       now: 100,
     })
     const queue = createTransferQueue({
@@ -95,6 +106,7 @@ describe("交接计划草稿与执行队列", () => {
       directory: "/repo",
       objective: draft.objective,
       stages: draft.stages,
+      confirmAfterOpening: draft.confirmAfterOpening,
       planID: "p1",
       now: 200,
     })
@@ -104,6 +116,7 @@ describe("交接计划草稿与执行队列", () => {
       directory: "/repo",
       objective: "Build the shop",
       status: "running",
+      confirmAfterOpening: true,
       planID: "p1",
       createdAt: 200,
       updatedAt: 200,
@@ -112,6 +125,20 @@ describe("交接计划草稿与执行队列", () => {
         { id: "s2", objective: "Stage 1", status: "pending" },
       ],
     })
+  })
+
+  test("不需要阶段 0 确认时队列不设确认标记", () => {
+    const queue = createTransferQueue({
+      sessionID: "ses_2",
+      directory: "/repo",
+      objective: "Build the shop",
+      stages: [{ id: "s1", objective: "Stage 0" }],
+      confirmAfterOpening: false,
+      planID: "p1",
+      now: 200,
+    })
+
+    expect(queue.confirmAfterOpening).toBeUndefined()
   })
 
   test("开场消息带共享背景标题，会话标题压缩空白并截断", () => {

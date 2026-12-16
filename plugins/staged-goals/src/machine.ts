@@ -129,7 +129,10 @@ export function resume(queue: Queue, goal: GoalState | null, now: number): Resum
   if (!stage) {
     const pending = nextPending(running)
 
-    return pending ? start(running, pending, now) : { code: "nothing-pending" }
+    if (!pending) return { code: "nothing-pending" }
+    if (queue.confirmAfterOpening && queue.stages[0]?.status === "complete")
+      return { queue: revise(running, { status: "awaiting" }, now) }
+    return start(running, pending, now)
   }
 
   const mine =
@@ -144,6 +147,22 @@ export function resume(queue: Queue, goal: GoalState | null, now: number): Resum
     queue: revise(running, { stages: replace(queue.stages, stage, withoutLive(stage)) }, now),
     objective: stage.objective,
   }
+}
+
+export type ConfirmResult =
+  | { readonly queue: Queue; readonly objective?: string }
+  | { readonly code: "not-awaiting" }
+
+/** 用户在开场阶段完成后确认继续：接上下一个等待中的阶段；没有剩余阶段就结束。 */
+export function confirm(queue: Queue, now: number): ConfirmResult {
+  if (queue.status !== "awaiting") return { code: "not-awaiting" }
+
+  const running = revise(queue, { status: "running", error: undefined }, now)
+  const pending = nextPending(running)
+
+  if (!pending) return { queue: revise(running, { status: "done" }, now) }
+
+  return start(running, pending, now)
 }
 
 /** 规划成功：阶段排好，第一个阶段成为当前阶段，它的目标等着交给 `/goal`。 */
@@ -168,7 +187,7 @@ export function applyPending(
   pending: unknown,
   now: number,
 ): Queue | { readonly code: "invalid"; readonly detail: string } {
-  if (queue.status !== "running" && queue.status !== "stopped")
+  if (queue.status !== "running" && queue.status !== "stopped" && queue.status !== "awaiting")
     return { code: "invalid", detail: "the queue cannot be edited now" }
   if (!Array.isArray(pending)) return { code: "invalid", detail: "pending must be an array of stages" }
 
@@ -212,7 +231,8 @@ export function sweep(queue: Queue, now: number, interrupted: boolean): Queue | 
     return interrupted || now - queue.updatedAt > PLANNING_STALE_MS ? planFailed(queue, { code: "interrupted" }, now) : undefined
   }
 
-  return queue.status !== "running" && now - queue.updatedAt > ENDED_TTL_MS ? null : undefined
+  if (queue.status === "running" || queue.status === "awaiting") return undefined
+  return now - queue.updatedAt > ENDED_TTL_MS ? null : undefined
 }
 
 /** 把 `pending` 设为当前阶段。调用方保证队列在 `running`。 */
@@ -243,9 +263,12 @@ function reached(queue: Queue, stage: Stage, goal: GoalState, now: number): Deci
 
   const pending = nextPending(tracked)
 
-  return pending
-    ? { type: "advance", ...start(tracked, pending, now) }
-    : { type: "save", queue: revise(tracked, { status: "done" }, now) }
+  if (!pending) return { type: "save", queue: revise(tracked, { status: "done" }, now) }
+
+  if (tracked.confirmAfterOpening && tracked.stages[0]?.id === stage.id)
+    return { type: "save", queue: revise(tracked, { status: "awaiting" }, now) }
+
+  return { type: "advance", ...start(tracked, pending, now) }
 }
 
 function withoutLive(stage: Stage): Stage {

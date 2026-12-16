@@ -21,6 +21,7 @@ export type StagesAction =
   | { readonly type: "skip" }
   | { readonly type: "stop" }
   | { readonly type: "resume" }
+  | { readonly type: "confirm" }
   | { readonly type: "retry" }
   | { readonly type: "discard" }
   | { readonly type: "requestDraft" }

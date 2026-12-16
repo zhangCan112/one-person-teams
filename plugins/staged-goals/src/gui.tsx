@@ -141,6 +141,8 @@ export default Plugin.define({
           return rpc.stop({ sessionID: effect.sessionID }, options)
         case "resume":
           return rpc.resume({ sessionID: effect.sessionID }, options)
+        case "confirm":
+          return rpc.confirm({ sessionID: effect.sessionID }, options)
         case "retry":
           return rpc.retry({ sessionID: effect.sessionID }, options)
         case "discard":

@@ -47,10 +47,11 @@ export type Live = {
  * - `planning`：侧通道正在拆分总目标。
  * - `running`：有一个阶段是会话的目标，评审判定达成后自动接下一个。
  * - `stopped`：还跟着当前阶段，但不再往下走：用户停的，或者目标被清除、被替换。
+ * - `awaiting`：开场阶段已达成，按计划等用户确认后才进入下一阶段。
  * - `failed`：规划没成功，`error` 说明原因。
  * - `done`：每个阶段都已达成或跳过。
  */
-export type QueueStatus = "planning" | "running" | "stopped" | "failed" | "done"
+export type QueueStatus = "planning" | "running" | "stopped" | "awaiting" | "failed" | "done"
 
 export type QueueErrorCode =
   /** 规划器的回复读不出来，或者它没答上来。 */
@@ -76,6 +77,8 @@ export type Queue = {
   readonly error?: QueueError
   /** 每次重新规划都会变：迟到的规划器结果对不上号，就覆盖不了更新的队列。 */
   readonly planID: string
+  /** 开场阶段达成后是否要等用户确认才进入下一阶段；跨会话交接计划按评审约定设置。 */
+  readonly confirmAfterOpening?: boolean
   readonly createdAt: number
   readonly updatedAt: number
 }
@@ -90,6 +93,8 @@ export type ActionErrorCode =
   | "no-queue"
   /** 只有停下的队列能继续。 */
   | "not-stopped"
+  /** 只有等待确认的队列能确认继续。 */
+  | "not-awaiting"
   /** 没有可以接上去的阶段了。 */
   | "nothing-pending"
   /** 当前会话没有可派发的跨会话交接计划草稿。 */
@@ -155,7 +160,8 @@ export function progress(queue: Queue): { readonly current: number; readonly tot
   const total = queue.stages.length
   if (total === 0) return undefined
 
-  const index = queue.stages.findIndex((stage) => stage.status === "active")
+  const active = queue.stages.findIndex((stage) => stage.status === "active")
+  const pending = queue.stages.findIndex((stage) => stage.status === "pending")
 
-  return { current: index === -1 ? total : index + 1, total }
+  return { current: active !== -1 ? active + 1 : pending !== -1 ? pending + 1 : total, total }
 }

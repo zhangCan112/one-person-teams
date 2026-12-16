@@ -154,6 +154,8 @@ export const Stages = Rpc.define({
     stop: { input: sessionInput, output: answer },
     /** 让停下的队列继续。 */
     resume: { input: sessionInput, output: answer },
+    /** 开场阶段完成后确认继续，接上下一个阶段。 */
+    confirm: { input: sessionInput, output: answer },
     /** 规划失败后重新规划。 */
     retry: { input: sessionInput, output: answer },
     /** 清掉队列；当前阶段还是会话的目标时一并清除。 */

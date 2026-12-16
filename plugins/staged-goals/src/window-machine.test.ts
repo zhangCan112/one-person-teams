@@ -35,9 +35,10 @@ const DRAFT: TransferDraft = {
   objective: "完成整套改造",
   brief: "## 背景\n已有结论",
   stages: [
-    { id: "s1", objective: "阶段 0：理解上下文" },
-    { id: "s2", objective: "阶段 1：实现" },
+    { id: "s1", objective: "理解上下文并核对事实" },
+    { id: "s2", objective: "实现改动并验证" },
   ],
+  confirmAfterOpening: true,
   createdAt: 100,
   updatedAt: 200,
 }

@@ -174,12 +174,12 @@ export function TransferDraftView(props: {
         <h3 data-slot="section-title">{ctx.t("section.stages")}</h3>
         <div data-slot="stage-list">
           <For each={props.draft.stages}>
-            {(stage, index) => (
+            {(stage) => (
               <div data-slot="stage-card" data-stage-status="pending">
                 <div data-slot="stage-head">
                   <span data-slot="stage-badge">
                     <ctx.ui.Icon name="clock" size="small" />
-                    <span>{ctx.t("transfer.stage", { index: index() })}</span>
+                    <span>{ctx.t("transfer.stage")}</span>
                   </span>
                 </div>
                 <p dir="auto" data-slot="stage-objective">

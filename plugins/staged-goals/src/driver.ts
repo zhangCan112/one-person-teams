@@ -10,6 +10,7 @@
 import type { GoalState } from "./official"
 import {
   applyPending,
+  confirm,
   halt,
   onGoalChanged,
   planFailed,
@@ -96,6 +97,7 @@ export interface QueueDriver {
   skip(input: unknown): Promise<ActionResult>
   stop(input: unknown): Promise<ActionResult>
   resume(input: unknown): Promise<ActionResult>
+  confirm(input: unknown): Promise<ActionResult>
   retry(input: unknown): Promise<ActionResult>
   discard(input: unknown): Promise<ActionResult>
   requestDraft(input: unknown): Promise<DraftActionResult>
@@ -398,6 +400,17 @@ export function createQueueDriver(ports: QueueDriverPorts): QueueDriver {
       return { ok: true, queue: plain(next.queue) }
     })
 
+  const confirmStage = (input: unknown) =>
+    withQueue(input, async (queue, now) => {
+      const next = confirm(queue, now)
+
+      if ("code" in next) return { ok: false, code: next.code }
+
+      await commit(next.queue)
+      if (next.objective) await handOver(next.queue, next.objective)
+      return { ok: true, queue: plain(next.queue) }
+    })
+
   const retryPlan = (input: unknown) =>
     withQueue(input, async (queue) => {
       if (queue.status !== "failed")
@@ -471,6 +484,7 @@ export function createQueueDriver(ports: QueueDriverPorts): QueueDriver {
         objective: input.objective,
         brief: input.brief,
         stages: input.stages,
+        confirmAfterOpening: input.confirmAfterOpening,
         now: Date.now(),
       })
 
@@ -535,6 +549,7 @@ export function createQueueDriver(ports: QueueDriverPorts): QueueDriver {
           directory: draft.directory,
           objective: draft.objective,
           stages: draft.stages,
+          confirmAfterOpening: draft.confirmAfterOpening,
           planID: newPlanID(),
           now,
         })
@@ -603,6 +618,7 @@ export function createQueueDriver(ports: QueueDriverPorts): QueueDriver {
     skip: skipStage,
     stop: stopQueue,
     resume: resumeQueue,
+    confirm: confirmStage,
     retry: retryPlan,
     discard: discardQueue,
     requestDraft,

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { GoalState } from "./official"
 import {
   applyPending,
+  confirm,
   onGoalChanged,
   planFailed,
   planSucceeded,
@@ -91,6 +92,19 @@ describe("onGoalChanged", () => {
     expect(decision.queue.stages[1]?.startedAt).toBe(T0 + 9)
   })
 
+  test("confirmAfterOpening 的计划在阶段 0 达成后停在等待确认，不接阶段 1", () => {
+    const queue = { ...planned(), confirmAfterOpening: true }
+    const first = stage(queue, "s1")
+    const confirmed = saved(onGoalChanged(queue, goal(first), T0 + 2))
+
+    const decision = onGoalChanged(confirmed, goal(first, { status: "complete", reason: "understood" }), T0 + 9)
+
+    expect(decision.type).toBe("save")
+    expect(saved(decision).status).toBe("awaiting")
+    expect(saved(decision).stages.map((item) => item.status)).toEqual(["complete", "pending", "pending"])
+    expect(stage(saved(decision), "s1")).toMatchObject({ status: "complete", reason: "understood" })
+  })
+
   test("最后一个阶段达成：队列结束", () => {
     const queue = planned(1)
     const first = stage(queue, "s1")
@@ -156,6 +170,18 @@ describe("onGoalChanged", () => {
     expect(onGoalChanged(advanced, null, T0 + 20)).toEqual({ type: "ignore" })
   })
 
+  test("停下的队列在阶段 0 达成后继续推进时也要先等确认", () => {
+    const queue = { ...planned(), confirmAfterOpening: true }
+    const first = stage(queue, "s1")
+    const stopped = stop(saved(onGoalChanged(queue, goal(first), T0 + 2)), T0 + 3)
+    const finished = saved(onGoalChanged(stopped, goal(first, { status: "complete" }), T0 + 9))
+
+    const resumed = resume(finished, null, T0 + 10)
+
+    expect(resumed).toMatchObject({ queue: { status: "awaiting" } })
+    expect("objective" in resumed).toBe(false)
+  })
+
   test("规划中、规划失败、已结束的队列不跟目标", () => {
     const empty = createQueue({ sessionID: "ses_1", directory: "", objective: "x", planID: "p", now: T0 })
     const failed = planFailed(empty, { code: "planning-failed" }, T0 + 1)
@@ -173,6 +199,50 @@ describe("onGoalChanged", () => {
       expect(onGoalChanged(queue, null, T0 + 5)).toEqual({ type: "ignore" })
       expect(onGoalChanged(queue, goal(first), T0 + 5)).toEqual({ type: "ignore" })
     }
+  })
+})
+
+describe("confirm", () => {
+  test("等待确认的队列在确认后接上下一个阶段并交出它的目标", () => {
+    const awaited: Queue = { ...planned(), status: "awaiting", stages: [
+      { id: "s1", objective: objective(1), status: "complete", reason: "understood" },
+      { id: "s2", objective: objective(2), status: "pending" },
+      { id: "s3", objective: objective(3), status: "pending" },
+    ] }
+
+    const next = confirm(awaited, T0 + 20)
+
+    expect(next).toMatchObject({ objective: objective(2), queue: { status: "running" } })
+    if ("code" in next) return
+    expect(next.queue.stages.map((item) => item.status)).toEqual(["complete", "active", "pending"])
+  })
+
+  test("不是等待确认的队列拒绝确认；只剩阶段 0 时确认即结束", () => {
+    expect(confirm(planned(), T0 + 20)).toEqual({ code: "not-awaiting" })
+
+    const only: Queue = {
+      ...planned(1),
+      status: "awaiting",
+      stages: [{ id: "s1", objective: objective(1), status: "complete" }],
+    }
+
+    expect(confirm(only, T0 + 20)).toEqual({ queue: expect.objectContaining({ status: "done" }) })
+  })
+
+  test("等待确认时也可以改待开始阶段", () => {
+    const awaited: Queue = {
+      ...planned(),
+      status: "awaiting",
+      stages: [
+        { id: "s1", objective: objective(1), status: "complete" },
+        { id: "s2", objective: objective(2), status: "pending" },
+        { id: "s3", objective: objective(3), status: "pending" },
+      ],
+    }
+
+    const next = applyPending(awaited, ["New stage"], T0 + 21)
+
+    expect(next).toMatchObject({ status: "awaiting", stages: [{ id: "s1", status: "complete" }, { objective: "New stage", status: "pending" }] })
   })
 })
 

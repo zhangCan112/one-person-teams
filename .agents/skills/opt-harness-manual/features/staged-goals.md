@@ -29,9 +29,10 @@
 ## 数据
 
 - 插件存储：每个会话至多一条队列（`queue/<sessionID>`）与至多一份交接计划草稿（`transfer/<sessionID>`），全 location 实例共用；结束超过 30 天（`ENDED_TTL_MS`）的队列自动清理
-- 交接计划草稿：`{ sessionID, directory, objective, brief, stages: [{ id, objective }], createdAt, updatedAt, dispatched?: { sessionID, at } }`；阶段 0 是 `stages[0]`，是否需用户确认只写在目标文字里
-- RPC `staged-goals`：方法 `get`（返回 `{ queue, draft }` 快照）、`plan`、`update`、`skip`、`stop`、`resume`、`retry`、`discard`、`requestDraft`、`dispatch`、`options`，事件 `changed`（载荷 `{ sessionID, queue, draft }`）；窗口调用均携带 `{ location: { directory }, signal }` 落在会话所属实例
-- 模型工具：`stages.draft_staged_goals({ objective, brief, stages: [{ objective }] })` 只保存当前会话草稿；拒绝子会话、自动化、未完成目标或已有队列；派发由界面 RPC 触发
+- 交接计划草稿：`{ sessionID, directory, objective, brief, stages: [{ id, objective }], confirmAfterOpening, createdAt, updatedAt, dispatched?: { sessionID, at } }`；`stages[0]` 是第一个阶段，阶段具体内容由对话决定，其目标不带编号；是否需用户确认记为必填布尔 `confirmAfterOpening`
+- 执行队列在跨会话派发时携带 `confirmAfterOpening?: true`；第一个阶段达成时若为 true，队列进入 `awaiting` 等待用户确认，不接下一阶段；用户点「确认并继续」调 `Stages.confirm` 后才接下一阶段；为 false/缺省时照旧自动推进
+- RPC `staged-goals`：方法 `get`（返回 `{ queue, draft }` 快照）、`plan`、`update`、`skip`、`stop`、`resume`、`confirm`、`retry`、`discard`、`requestDraft`、`dispatch`、`options`，事件 `changed`（载荷 `{ sessionID, queue, draft }`）；窗口调用均携带 `{ location: { directory }, signal }` 落在会话所属实例
+- 模型工具：`stages.draft_staged_goals({ objective, brief, stages: [{ objective }], confirmAfterOpening })` 只保存当前会话草稿；拒绝子会话、自动化、未完成目标或已有队列；派发由界面 RPC 触发
 - 依赖官方接口：服务端用 `ctx.session.generate`、`ctx.session.command({ name: "goal" })`、`ctx.session.synthetic`、`ctx.session.create` / `remove`、`ctx.agent.list`、`ctx.model.list`、`ctx.provider.list`、`ctx.model.default`、`ctx.tool.transform`、`ctx.rpc(OfficialGoal)` 的 `get` 与 `changed` 事件、`ctx.storage`、`ctx.command.transform`；窗口用公开 GUI SDK（`ComposerPill`、`Panel`、`Command`、`Style`、`ctx.ui.*`、`ctx.dialogs`、`ctx.toast`、`ctx.tabs.open`、`createLatest`）
 - 界面代码包：由 `plugins/staged-goals/vite.config.ts` 用 `@opencode/plugin/gui/vite` 编成单文件 CJS（`./gui-experimental`），托管服务经 `GET /api/plugin/gui` 提供给窗口
 
@@ -46,9 +47,9 @@
 - 跟随官方目标必须走 `ctx.rpc(OfficialGoal).events.on("changed")`（仅送达会话所属目录的 1 个实例），不得改用公开事件流（会送到全部实例）
 - 保留官方目标胶囊，暂停/恢复/清除当前这条目标仍在官方胶囊操作；两枚胶囊并存
 - 当前阶段因会话失败等意外被官方暂停后，由 `plugins/goal-tool` 在会话重新跑起来时自动执行 `/goal resume`，本插件不另做恢复；官方目标的 `changed` 事件让阶段状态和队列照常跟进。用户主动暂停当前目标时不自动恢复
-- 跨会话交接：按钮叫「起草交接计划」，不用 `/handoff` 命令或 `handoff` 命名（handoff 是另一个 skill 且不等于规划）；模型工具名是 `draft_staged_goals`；起草提示词要求先用 `pinpoint` 逐点评审、按批注/选项/同意修订后再保存；交接简报是固定小节 Markdown，提炼对话且不含后续阶段；计划在 Pinpoint 评审通过后不自动派发，由用户选模式/模型点「在新会话执行」
-- 草稿与阶段 0 的边界：起草/保存只允许顶层会话、无未完成目标、无已有队列；一个会话至多一份草稿，重新保存覆盖旧草稿与旧派发记录；阶段 0 是否需要用户确认是目标/提示词层约定，不新增队列状态或确认按钮；派发失败回滚新会话与队列、原草稿保持可重试
-- 写交接相关提示词时遵循 `C:/Users/user/.agents/skills/writing-for-agents`（步骤 + 完成标准、正面表述、避免重复）；改 `src/transfer.ts` 的提示词与工具描述后跑插件测试并在真实会话里验证模型确实先调用 Pinpoint
+- 跨会话交接：按钮叫「起草交接计划」，不用 `/handoff` 命令或 `handoff` 命名（handoff 是另一个 skill 且不等于规划）；模型工具名是 `draft_staged_goals`；**提示词刻意留白**：只交代活动边界、交付字段、工具入口与运行时事实，Pinpoint 只作为讨论/评审时的推荐工具（不写成强制流程），不规定阶段数量、阶段模板、每阶段内容公式、简报固定小节或字数语气；具体规划交给会话里用户和 Agent 讨论决定；**阶段目标文字不写编号或序号（不写「阶段 0/1」「Stage 1」「第一步」），也不互相引用**，顺序只由列表、队列和侧栏承载；计划保存后不自动派发，由用户选模式/模型点「在新会话执行」
+- 草稿与确认门的边界：起草/保存只允许顶层会话、无未完成目标、无已有队列；一个会话至多一份草稿，重新保存覆盖旧草稿与旧派发记录；**第一个阶段后的用户确认是结构化门**：`confirmAfterOpening` 为 true 时第一个阶段达成后队列停在 `awaiting`，必须由用户点「确认并继续」才进入下一阶段（只写目标文字会被官方 goal 评审判成达成后自动接力，实测事故见 ADR 0012）；等待确认时可改待开始阶段，确认时无剩余阶段则结束；派发失败回滚新会话与队列、原草稿保持可重试；旧草稿的 `confirmStage0` 字段兼容读取
+- 写交接相关提示词时遵循 `C:/Users/user/.agents/skills/writing-for-agents`（少规定写作模板、正面表述、避免重复）；改 `src/transfer.ts` 的提示词与工具描述后跑插件测试，并在真实会话里验证模型按边界落地、阶段目标无编号
 - 改完界面代码后在 `plugins/staged-goals` 跑 `bun run build`，再跑 `bun run plugins:sync` 同步到全局插件目录（`plugins:sync` 也会自动先构建）；停用在全局配置 `plugins` 加 `-staged-goals`
 
 ## 官方对应
@@ -62,6 +63,7 @@
 - `plugins/staged-goals/src/planner.test.ts` — 规划回复解析（含围栏、杂文、空值、超长和上限截断/拒绝）
 - `plugins/staged-goals/src/store.test.ts`、`plugins/staged-goals/src/stages.test.ts` — 存储读写校验、分页与选择器
 - `plugins/staged-goals/src/view.test.ts` — 动作派生（动作顺序/文案/样式/确认策略/忙碌禁用）与视图派生（队列状态、阶段状态、跳过原因本地化）
-- `plugins/staged-goals/src/transfer.test.ts` — 交接计划输入校验、草稿与执行队列构造、开场简报与会话标题、派发目标校验
-- `plugins/staged-goals/src/driver.test.ts` — 队列与交接计划驱动：起草提示词注入、冲突拒绝、保存草稿、派发成功/校验失败/回滚、重复派发拒绝与覆盖草稿
+- `plugins/staged-goals/src/transfer.test.ts` — 交接计划输入校验（含 `confirmAfterOpening`）、草稿与执行队列构造、交接简报与会话标题、派发目标校验
+- `plugins/staged-goals/src/driver.test.ts` — 队列与交接计划驱动：起草提示词注入、冲突拒绝、保存草稿、派发成功/校验失败/回滚、重复派发拒绝与覆盖草稿、第一个阶段后等待确认与确认后接下一阶段
+- `plugins/staged-goals/src/machine.test.ts` — 队列状态机：第一个阶段后的确认门停在 `awaiting`、确认接力、停下后恢复也遵守确认门、等待确认时编辑待开始阶段
 - `plugins/staged-goals/src/window-machine.test.ts` — 窗口状态机（队列与草稿快照、事件抢先、退避重试、切会话缓存、动作互斥、派发打开新会话、清理）与 RPC 解码器

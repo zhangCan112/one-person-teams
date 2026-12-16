@@ -22,6 +22,7 @@ export type QueueMeta = {
 /** 队列状态对应的标签 key、图标和色调。 */
 export function queueStatusMeta(queue: Queue, icons: StageIcons): QueueMeta {
   if (queue.status === "planning") return { statusKey: "status.planning", icon: icons.planning }
+  if (queue.status === "awaiting") return { statusKey: "status.awaiting", icon: icons.stopped, tone: "warning" }
   if (queue.status === "stopped") return { statusKey: "status.stopped", icon: icons.stopped, tone: "warning" }
   if (queue.status === "failed") return { statusKey: "status.failed", icon: icons.failed, tone: "danger" }
   if (queue.status === "done") return { statusKey: "status.done", icon: icons.done, tone: "success" }
@@ -35,15 +36,15 @@ export function queueStatusMeta(queue: Queue, icons: StageIcons): QueueMeta {
 
 export type QueueActionVariant = "danger" | "contrast"
 
-type QueueRunAction = Extract<StagesAction, { type: "skip" | "stop" | "resume" | "retry" }>
+type QueueRunAction = Extract<StagesAction, { type: "skip" | "stop" | "resume" | "confirm" | "retry" }>
 
 /** 队列动作的一个按钮：文案、样式、忙碌/禁用和确认策略都由这里决定。 */
 export type QueueAction =
   | {
-      readonly id: "skip" | "stop" | "resume" | "retry"
+      readonly id: "skip" | "stop" | "resume" | "confirm" | "retry"
       readonly labelKey: string
       readonly variant?: QueueActionVariant
-      readonly busyKey: "skip" | "stop" | "resume" | "retry"
+      readonly busyKey: "skip" | "stop" | "resume" | "confirm" | "retry"
       readonly disabled: boolean
       readonly busy: boolean
       readonly invoke: { readonly kind: "run"; readonly action: QueueRunAction }
@@ -116,6 +117,28 @@ export function queueActions(
     )
     return actions
   }
+
+  if (queue.status === "awaiting")
+    return [
+      {
+        id: "confirm",
+        labelKey: "action.confirm",
+        variant: "contrast",
+        busyKey: "confirm",
+        ...base,
+        busy: isBusy("confirm"),
+        invoke: { kind: "run", action: { type: "confirm" } },
+      },
+      {
+        id: "discard",
+        labelKey: "action.discard",
+        variant: "danger",
+        busyKey: "discard",
+        ...base,
+        busy: isBusy("discard"),
+        invoke: { kind: "discard", confirmFirst: true },
+      },
+    ]
 
   if (queue.status === "stopped") {
     const actions: QueueAction[] = [
@@ -215,6 +238,10 @@ export function pillView(ctx: Context, queue: Queue, icons: StageIcons): Compose
       : ctx.t("status.done")
 
     return { label, icon: icons.done, tone: "success", title: ctx.t("pill.title") }
+  }
+
+  if (queue.status === "awaiting") {
+    return { label: ctx.t("pill.awaiting"), icon: icons.stopped, tone: "warning", title: ctx.t("pill.title") }
   }
 
   if (queue.status === "stopped") {
@@ -319,7 +346,7 @@ export function queueView(ctx: Context, queue: Queue, icons: StageIcons): QueueV
     icon: meta.icon,
     tone: meta.tone,
     progress: progress(queue),
-    editable: queue.status === "running" || queue.status === "stopped",
+    editable: queue.status === "running" || queue.status === "stopped" || queue.status === "awaiting",
     planning: queue.status === "planning",
     alertTone: queue.status === "failed" ? "danger" : "warning",
     stages: queue.stages.map((stage, index) => stageView(ctx, stage, index + 1, icons)),

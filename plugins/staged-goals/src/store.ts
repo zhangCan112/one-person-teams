@@ -20,7 +20,7 @@ export interface QueueIO {
   scan(query: { prefix: string; after?: string }): Promise<{ entries: readonly { key: string; value: unknown }[]; next?: string }>
 }
 
-const STATUSES: readonly QueueStatus[] = ["planning", "running", "stopped", "failed", "done"]
+const STATUSES: readonly QueueStatus[] = ["planning", "running", "stopped", "awaiting", "failed", "done"]
 const STAGE_STATUSES: readonly StageStatus[] = ["pending", "active", "complete", "skipped"]
 const ERROR_CODES: readonly QueueErrorCode[] = ["planning-failed", "interrupted", "goal-cleared", "goal-replaced", "goal-refused"]
 
@@ -51,6 +51,7 @@ export function readQueue(value: unknown): Queue | undefined {
     stages,
     error: readError(record.error),
     planID: typeof record.planID === "string" ? record.planID : "",
+    ...(record.confirmAfterOpening === true || record.confirmStage0 === true ? { confirmAfterOpening: true } : {}),
     createdAt: typeof record.createdAt === "number" ? record.createdAt : 0,
     updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : 0,
   }
@@ -96,6 +97,7 @@ export function readDraft(value: unknown): TransferDraft | undefined {
     objective: record.objective,
     brief: record.brief,
     stages,
+    confirmAfterOpening: record.confirmAfterOpening === true || record.confirmStage0 === true,
     createdAt: typeof record.createdAt === "number" ? record.createdAt : 0,
     updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : 0,
     ...(dispatched ? { dispatched } : {}),
