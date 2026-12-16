@@ -16,6 +16,7 @@ import {
 type Region = {
   session?: string
   sideOpen?: boolean
+  stored?: boolean
   regionActive?: string
   side?: PaneTabSnapshot
   split?: PaneTabSnapshot
@@ -26,10 +27,12 @@ const none: PaneTabSnapshot = { active: undefined, keys: [] }
 
 function snapshot(region: Region): RegionTabSnapshot {
   const panes = { side: region.side ?? none, split: region.split ?? none, bottom: region.bottom ?? none }
+  const hasKeys = Object.values(panes).some((pane) => pane.keys.length > 0)
 
   return {
     session: region.session ?? "s1",
-    empty: Object.values(panes).every((pane) => pane.keys.length === 0),
+    empty: !hasKeys,
+    stored: region.stored ?? hasKeys,
     regionActive: region.regionActive,
     sideOpen: region.sideOpen ?? false,
     panes,
@@ -182,6 +185,25 @@ describe("new tab machine", () => {
     const reopened = run([sync(empty)], closed.state)
 
     expect(reopened.state.panes.side).toEqual({ ids: ["new:1"], chosen: "new:1" })
+  })
+
+  test("losing the last stored tab closes the region even when a pinned tab keeps the strip non-empty", () => {
+    const before: Region = {
+      sideOpen: true,
+      stored: true,
+      regionActive: "pinpoint:frm_1",
+      side: { active: "pinpoint:frm_1", keys: ["stages", "pinpoint:frm_1"] },
+    }
+    const after: Region = {
+      sideOpen: true,
+      stored: false,
+      regionActive: "stages",
+      side: { active: "stages", keys: ["stages"] },
+    }
+    const result = run([sync(before), sync(after)])
+
+    expect(result.emptied).toBe(1)
+    expect(selectHasNewTabs(result.state)).toBe(false)
   })
 
   test("a New tab keeps the side region open when its last actual tab leaves", () => {

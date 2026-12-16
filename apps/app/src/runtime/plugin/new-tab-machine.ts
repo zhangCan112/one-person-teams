@@ -12,6 +12,8 @@ export type RegionTabSnapshot = {
   readonly session: string
   /** The strip holds no tab, hidden ones included. */
   readonly empty: boolean
+  /** The strip stores at least one tab. Pinned tabs are listed without being stored. */
+  readonly stored: boolean
   /** The tab the region selects, in any pane. */
   readonly regionActive: string | undefined
   /** The side region is open on screen, after the layout loaded. */
@@ -193,13 +195,13 @@ function sync(
     snapshot: previous && sameSnapshot(previous, snapshot) ? previous : snapshot,
   }
 
-  // A strip that empties while the side region stays open closes the region, as closing its last tab does, instead of
-  // leaving it open on a New tab. New tabs in the pane still keep it open.
+  // A strip that loses its last tabs or stored tab while the side region stays open closes the region, as closing its
+  // last tab does, instead of leaving it open on a New tab. Pinned tabs are not stored, so a pinned tab keeping the
+  // strip non-empty still lets the region close; New tabs in the pane still keep it open.
   if (
     previous &&
     previous.session === snapshot.session &&
-    !previous.empty &&
-    snapshot.empty &&
+    ((previous.stored && !snapshot.stored) || (!previous.empty && snapshot.empty)) &&
     snapshot.sideOpen &&
     synced.panes.side.ids.length === 0
   )
@@ -285,6 +287,7 @@ function sameSnapshot(a: RegionTabSnapshot, b: RegionTabSnapshot) {
   return (
     a.session === b.session &&
     a.empty === b.empty &&
+    a.stored === b.stored &&
     a.regionActive === b.regionActive &&
     a.sideOpen === b.sideOpen &&
     SESSION_PANES.every(

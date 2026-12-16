@@ -393,6 +393,7 @@ export function createRegion(input: {
       snapshot: {
         session: input.view().key,
         empty: empty(),
+        stored: stored().length > 0,
         regionActive: active(),
         sideOpen: sideOpen(),
         panes: {

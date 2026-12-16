@@ -49,7 +49,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - **未批注 ≠ 同意**：默认 `unannotated: "undecided"`，用户可在底部显式改为 `agreed`；纯文本要点的逐点同意是独立显式状态（草稿 `agreed[pointID]`、反馈 `agreed[]`），与批注互不影响；`recommended` 只是推荐选项，界面不自动预选，仍提交普通 `answers`；取消和中断返回 `cancelled`，摘要明确不能当作批准
 - 不设自动超时；只在用户点取消或 `context.signal` 中断时取消表单；取消调用前不传已中断的 signal
 - `transient` 面板在表单加载完成前保留隐藏的已存页签，避免刷新后表单还没同步就被清理；自动打开用 `opened` 集合记录，用户手动关掉页签后不反复弹开
-- 提交反馈或取消表单后页签从 `list` 消失；若它是侧栏最后一个页签，`apps/app/src/runtime/plugin/new-tab-machine.ts` 在侧栏仍打开且页签清空时发出 `emptied` 让侧栏一并收起（不弹出 New tab）；侧栏里还有其他页签或 New tab 时保持打开
+- 提交反馈或取消表单后页签从 `list` 消失；若它是侧栏最后一个已存页签，`apps/app/src/runtime/plugin/new-tab-machine.ts` 在侧栏仍打开且最后一个已存页签消失（或 strip 清空）时发出 `emptied` 让侧栏一并收起（不弹出 New tab）；固定页签（如阶段目标）不算已存页签，仍会收起；侧栏里还有其他已存页签或 New tab 时保持打开
 - 不要依赖数据层把服务端插件创建的 `form.created` 写进 store（事件无 `location`）；删掉 `renderer.tsx` 的原始事件监听会让工具调用后界面一直等不到评审面板
 - 评审快照不可变，批注按要点 id 对应；修订由 Agent 再次调用 `pinpoint`，不要引入原 pinpoint 的 master 标记协议
 - 选中文字批注从 `.pp-point-content[data-point-id]` 内的浏览器选区捕获（只认完全落在同一要点内的选区），保存规范化后的纯文本引用，不保存字符偏移；浮动按钮 `批注所选` 由选区矩形相对面板定位，选区折叠、滚动或点击别处收起；多条引用批注 + 一条整点批注同属该要点
