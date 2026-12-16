@@ -23,6 +23,25 @@
 
 UI 托管进程和开发服务器都通过 `opencode service status` 找官方托管服务；想指定地址时设环境变量 `OPENCODE_SERVER_URL`。
 
+### 发布版（双击启动的 Node 服务）
+
+开发流程不变（`bun dev`、`bun start`、`bun run host` 仍然是 Bun 脚本）。只有需要分发时才构建发布形态：
+
+```bash
+bun run release
+```
+
+输出在 `release/one-person-teams/`：`server.mjs`（单文件 Node 服务，依赖已内联）、`web/`（静态页面，不含 source map）、`plugins/`（预构建的自带服务端插件）、Windows 的 `start.cmd` 和 macOS 的 `start.command`。
+
+使用这台机器只需要 Node 20+ 和已经安装好的官方 OpenCode（`opencode` 命令在 PATH 中），不需要安装项目依赖，也不需要 Bun：
+
+- 双击 `start.cmd`（Windows）或 `start.command`（macOS；如果外面拿到的副本丢了可执行位，先执行一次 `chmod +x start.command`）。
+- 启动器先用 `opencode service status` 查官方托管服务地址；没在运行就执行 `opencode service start` 并等它就绪，再启动本地 Web 服务并打开 <http://127.0.0.1:5173>。
+- 只启动官方托管服务，不停止或重启已经在运行的服务；找不到 `opencode` 命令时提示先安装官方 OpenCode。
+- 自带的服务端插件在发布时已经预构建好，启动时只拷贝到全局插件目录，不再运行 `bun install`。
+- 支持环境变量 `OPENCODE_SERVER_URL`（直接指定官方托管服务地址）、`UI_PORT`（默认 5173）、`UI_HOST`（默认 127.0.0.1）、`UI_OPEN=0`（不自动打开浏览器）。
+- 同一份 `server.mjs`、`web/` 和 `plugins/` 在 Windows 和 macOS 上通用，不需要 Mac 构建机；macOS 上实际试跑一次确认路径即可。
+
 ### 配置 npm/Bun 镜像源
 
 安装依赖时如果需要使用自定义的 npm 镜像源，可以运行：
