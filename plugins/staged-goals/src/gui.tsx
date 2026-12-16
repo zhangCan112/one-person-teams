@@ -13,7 +13,14 @@ import {
 } from "@opencode/plugin/gui"
 import { Stages } from "./rpc"
 import { progress } from "./stages"
-import { decodeActionResult, decodeQueue } from "./codec"
+import {
+  decodeActionResult,
+  decodeDraft,
+  decodeDraftActionResult,
+  decodeDraftOptions,
+  decodeQueue,
+  decodeSnapshot,
+} from "./codec"
 import en from "./i18n/en"
 import zh from "./i18n/zh"
 import arrowDown from "./icons/arrow-down.svg?raw"
@@ -27,6 +34,7 @@ import {
   createStagesState,
   selectAction,
   selectBusy,
+  selectDraft,
   selectQueue,
   selectView,
   SNAPSHOT_TIMEOUT_MS,
@@ -137,6 +145,22 @@ export default Plugin.define({
           return rpc.retry({ sessionID: effect.sessionID }, options)
         case "discard":
           return rpc.discard({ sessionID: effect.sessionID }, options)
+        case "requestDraft":
+          return rpc.requestDraft({ sessionID: effect.sessionID }, options)
+        case "dispatch":
+          return rpc.dispatch(
+            {
+              sessionID: effect.sessionID,
+              directory: effect.directory,
+              agent: action.agent,
+              model: {
+                id: action.model.id,
+                providerID: action.model.providerID,
+                ...(action.model.variant ? { variant: action.model.variant } : {}),
+              },
+            },
+            options,
+          )
       }
     }
 
@@ -150,6 +174,11 @@ export default Plugin.define({
           title: ctx.t("error.title"),
           description: actionFailureText(ctx, effect.failure),
         })
+        return
+      }
+
+      if (effect.type === "open-session") {
+        ctx.tabs.open({ server: effect.serverID, id: effect.sessionID }, { focus: true })
         return
       }
 
@@ -176,10 +205,11 @@ export default Plugin.define({
           client.rpc(Stages).events.on("changed", (event) => {
             const sessionID = event.data.sessionID
             const queue = decodeQueue(event.data.queue)
+            const draft = decodeDraft(event.data.draft)
 
-            if (typeof sessionID !== "string" || queue === undefined) return
+            if (typeof sessionID !== "string" || queue === undefined || draft === undefined) return
 
-            dispatch({ type: "changed", subscription, key: `${serverID}\n${sessionID}`, queue })
+            dispatch({ type: "changed", subscription, key: `${serverID}\n${sessionID}`, queue, draft })
           }),
         )
         return
@@ -199,11 +229,11 @@ export default Plugin.define({
               .get({ sessionID: effect.sessionID }, { location: { directory: effect.directory }, signal })
           },
           (raw) => {
-            const queue = decodeQueue(raw)
+            const snapshot = decodeSnapshot(raw)
 
-            return queue === undefined
+            return snapshot === undefined
               ? { type: "snapshot.failed", attempt }
-              : { type: "snapshot.loaded", attempt, queue }
+              : { type: "snapshot.loaded", attempt, queue: snapshot.queue, draft: snapshot.draft }
           },
           () => ({ type: "snapshot.failed", attempt }),
         )
@@ -212,12 +242,27 @@ export default Plugin.define({
 
       const attempt = effect.attempt
       const key = effect.key
+      const draftAction = effect.type === "action" && (effect.action.type === "requestDraft" || effect.action.type === "dispatch")
 
       guard(
         attempt,
         ACTION_TIMEOUT_MS,
         (signal) => invokeAction(effect, signal),
-        (raw) => {
+        (raw): StagesEvent => {
+          if (draftAction) {
+            const result = decodeDraftActionResult(raw)
+
+            return result.ok
+              ? {
+                  type: "action.succeeded",
+                  key,
+                  attempt,
+                  draft: result.draft,
+                  ...(result.targetSessionID ? { targetSessionID: result.targetSessionID } : {}),
+                }
+              : { type: "action.failed", key, attempt, failure: { code: result.code, detail: result.detail } }
+          }
+
           const result = decodeActionResult(raw)
 
           return result.ok
@@ -305,11 +350,26 @@ export default Plugin.define({
     const controller: StagesController = {
       icons: ctx.icons,
       queue: (session) => selectQueue(state(), session.key),
+      draft: (session) => selectDraft(state(), session.key),
       view: (session) => selectView(state(), session.key),
       busy: (session) => selectBusy(state(), session.key),
       activeAction: (session) => selectAction(state(), session.key),
       run: runAction,
       discard,
+      options: async (session, signal) => {
+        const client = ctx.servers.get(session.server.id)?.client
+
+        if (!client) throw new Error("server unavailable")
+
+        const raw = await client
+          .rpc(Stages)
+          .options({ sessionID: session.id }, { location: { directory: session.directory }, signal })
+        const options = decodeDraftOptions(raw)
+
+        if (!options) throw new Error("the options answer had an unexpected shape")
+        return options
+      },
+      openSession: (session, sessionID) => ctx.tabs.open({ server: session.server.id, id: sessionID }, { focus: true }),
       refresh: (session) => void dispatch({ type: "refresh.requested", key: session.key }),
       openPanel: (session) => ctx.layout.open(`${ctx.id}:${TAB_ID}`, session),
     }

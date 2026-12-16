@@ -1,6 +1,6 @@
-# 阶段目标：侧通道拆分，逐阶段交给官方 `/goal`
+# 阶段目标：侧通道拆分与跨会话交接计划
 
-本文记录需求、设计、实测结论和已知限制。实现是自定义插件 `plugins/staged-goals`：服务端一半跑在托管服务里，界面一半是输入框上方的胶囊和侧栏的「设置阶段目标」页签。单目标的来龙去脉见 [goal](goal.md)。
+本文记录需求、设计、实测结论和已知限制。实现是自定义插件 `plugins/staged-goals`：服务端一半跑在托管服务里，界面一半是输入框上方的胶囊和侧栏的「设置阶段目标」页签。单目标的来龙去脉见 [goal](goal.md)；跨会话交接计划的决定见 [ADR 0011](adr/0011-cross-session-handoff-plan.md)。
 
 ## 一、要解决的事
 
@@ -67,7 +67,7 @@
 
 都是公开的插件 SDK，不碰官方内部模块（ADR 0003）：
 
-- 服务端：`ctx.session.generate`（瞬态生成）、`ctx.session.command({ name: "goal" })`、`ctx.rpc(opencode.goal)` 的 `get` 和 `changed` 事件、`ctx.storage`、`ctx.rpc.register`、`ctx.command.transform`。
+- 服务端：`ctx.session.generate`（瞬态生成）、`ctx.session.command({ name: "goal" })`、`ctx.rpc(opencode.goal)` 的 `get` 和 `changed` 事件、`ctx.storage`、`ctx.rpc.register`、`ctx.command.transform`；跨会话流程另用 `ctx.tool.transform`（注册 `draft_staged_goals`）、`ctx.session.synthetic`（注入起草提示词、写入交接简报）、`ctx.session.create` / `remove`、`ctx.agent.list`、`ctx.model.list`、`ctx.provider.list`、`ctx.model.default`。
 - 界面：`ComposerPill`、`Panel`（侧栏）、`ctx.ui.*`、`ctx.servers.get(id).client.rpc(...)`。
 
 ## 四、实测记录（2026-12-14，官方 OpenCode 2.5.1）
@@ -88,3 +88,26 @@
 - 实例重载会打断正在进行的规划：队列停在规划中，实例启动时按规划中断处理，界面上可以重试。
 - 界面调 RPC 时带上会话的目录，让调用落在会话所属的实例上。落在别的实例上会怎样没有单独验证。
 - 和 goal-tool 一样依赖几处不在类型里的官方行为（`/goal` 的命令名和参数、`opencode.goal` 的 `get` 和 `changed`），升级官方 OpenCode 后要复核。
+
+## 六、跨会话交接计划
+
+同会话阶段目标把规划藏在侧通道里，执行时模型看不到后续阶段。当规划发生在 Plan 模式、执行要换到 `build` 等另一个模式的新会话时，执行隔离可以由新会话承担，规划可以留在当前会话里显式完成。这时交接物不只是阶段列表，而是一份**交接计划**：
+
+- **交接简报**：给干净上下文的公共背景（背景、已定决策、约束与非目标、关键文件与环境命令、术语、总验收标准、已知风险），固定小节的 Markdown，提炼对话，不列后续阶段。
+- **阶段列表**：第一个阶段是阶段 0「理解并核对上下文」，产出理解摘要、关键假设与疑点清单，不改代码；后面是实现阶段。每个阶段与简报一起自包含，不描述后续阶段。阶段 0 是否需要用户确认写在它的目标里，作为计划约定，不新增队列状态或确认按钮。
+- **目标模式与模型**：派发时在侧栏选择，默认 `build` 和目标模式/全局默认模型。
+
+流程：
+
+1. 在当前会话（通常 Plan 模式）里聊清楚方案。
+2. 点击侧栏「设置阶段目标」页签里的「起草交接计划」按钮（`Stages.requestDraft` RPC）：服务端往当前会话注入一段起草提示词（`session.synthetic`），让模型按约定起草交接计划，用 `pinpoint` 工具逐点评审，根据批注、选项和逐点同意修订，最后调用模型工具 `draft_staged_goals`（命名空间 `stages`）保存草稿。按钮本身不创建新会话，也不启动 `/goal`。
+3. 草稿存在当前会话的插件存储 `transfer/<会话 id>`，通过 `Stages` RPC 的 `get` 快照和 `changed` 事件同步到界面。侧栏页签显示只读草稿预览、目标模式/模型/变体选择与「在新会话执行」；需要修改时回会话让模型重新起草并保存（`requestDraft` 可再次触发）。已派发的草稿保留记录与「打开执行会话」入口。
+4. 点击「在新会话执行」（`Stages.dispatch` RPC）后，服务端校验目标和模型（`Stages.options` 返回当前目录可用的模式、模型和默认模型），创建新会话（带目标模式、模型、标题和目录），先把交接简报以 `session.synthetic({ resume: false })` 放进新会话，再保存新会话的队列（复制草稿阶段，第一个阶段设为当前阶段），最后发送 `/goal <阶段 0 目标>`。任一步失败会清掉新会话和队列，原草稿保持未派发可重试。成功后原会话草稿记下 `dispatched: { sessionID, at }` 并通知界面打开新会话标签。
+5. 新会话拿到交接简报与当前阶段目标，按既有的官方 `/goal` 续行、评审与队列接力逐阶段执行；后续阶段不进入新会话。阶段 0 是否等用户确认只看它的目标文字（模型可在评审时用 Pinpoint 询问用户），队列照常在阶段 0 达成后接阶段 1。
+
+约束：
+
+- 起草、保存草稿和派发只接受顶层会话，且当前会话不能有未完成目标或已有阶段目标队列；已有队列先清除。一个会话至多一份草稿，重新保存会覆盖旧草稿（包括旧的派发记录）。
+- 不修改官方 OpenCode：模式与模型清单来自插件 SDK 的 `ctx.agent.list`、`ctx.model.list`、`ctx.provider.list`、`ctx.model.default`；新会话与简报来自 `ctx.session.create` 与 `ctx.session.synthetic`。
+- 交接简报和阶段存储在插件 storage 的 `queue/<会话 id>`（执行队列）和 `transfer/<会话 id>`（规划会话草稿）；服务器重启丢失的是 Pinpoint 等待中的评审，草稿与队列仍在。
+- 已知限制：清理已派发草稿/旧草稿的界面按钮暂未提供（重新起草会覆盖）；`/stages` 同会话流程与跨会话流程是两条独立路径，不能把跨会话草稿在原会话直接执行。

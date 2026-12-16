@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test"
 import { createQueueDriver, type Changed } from "./driver"
 import { onGoalChanged, planSucceeded, stop } from "./machine"
 import type { GoalState } from "./official"
-import { createQueue, type Queue } from "./stages"
-import { load, save, type QueueIO } from "./store"
+import type { Queue } from "./stages"
+import { createQueue } from "./stages"
+import { load, loadDraft, save, type QueueIO } from "./store"
+import { DRAFT_PROMPT, briefMessage, type DraftOptions } from "./transfer"
 
 const T0 = 1_000
 
@@ -47,11 +49,22 @@ function harness(options?: { directory?: string }) {
   const notifications: Changed[] = []
   const commands: Array<{ sessionID: string; text: string }> = []
   const generates: Array<{ sessionID: string; prompt: string }> = []
+  const synth: Array<{ sessionID: string; text: string; metadata?: Readonly<Record<string, string>>; resume?: boolean }> = []
+  const created: Array<{ title: string; agent: string; model: { id: string; providerID: string; variant?: string }; directory: string }> = []
+  const removed: string[] = []
   const logs: Array<{ where: string; detail: string }> = []
   const parents = new Map<string, string>()
   let goal: GoalState | null | "unknown" = null
   let generateImpl: (sessionID: string, prompt: string, call: number) => Promise<string> = async () => "[]"
   let commandImpl: (sessionID: string, text: string) => Promise<unknown> = async () => undefined
+  let syntheticImpl: (input: (typeof synth)[number]) => Promise<unknown> = async () => undefined
+  let createImpl: (input: (typeof created)[number]) => Promise<{ readonly id: string }> = async () => ({
+    id: `ses_new_${created.length}`,
+  })
+  let optionsImpl: () => Promise<DraftOptions> = async () => ({
+    agents: [{ id: "build", name: "build" }],
+    models: [{ id: "m1", providerID: "p1", name: "Model 1", variants: ["fast"] }],
+  })
   let onNotify: ((event: Changed) => void) | undefined
 
   const driver = createQueueDriver({
@@ -67,7 +80,19 @@ function harness(options?: { directory?: string }) {
         commands.push({ sessionID, text })
         return commandImpl(sessionID, text)
       },
+      synthetic: async (input) => {
+        synth.push(input)
+        return syntheticImpl(input)
+      },
+      create: async (input) => {
+        created.push(input)
+        return createImpl(input)
+      },
+      remove: async (sessionID) => {
+        removed.push(sessionID)
+      },
     },
+    options: () => optionsImpl(),
     goal: async () => goal,
     notify: (event) => {
       notifications.push(event)
@@ -85,6 +110,9 @@ function harness(options?: { directory?: string }) {
     notifications,
     commands,
     generates,
+    synth,
+    created,
+    removed,
     logs,
     parents,
     setGoal(next: GoalState | null | "unknown") {
@@ -95,6 +123,15 @@ function harness(options?: { directory?: string }) {
     },
     setCommand(impl: typeof commandImpl) {
       commandImpl = impl
+    },
+    setSynthetic(impl: typeof syntheticImpl) {
+      syntheticImpl = impl
+    },
+    setCreate(impl: typeof createImpl) {
+      createImpl = impl
+    },
+    setOptions(impl: typeof optionsImpl) {
+      optionsImpl = impl
     },
     setOnNotify(fn: ((event: Changed) => void) | undefined) {
       onNotify = fn
@@ -290,6 +327,202 @@ describe("queue driver", () => {
     expect(result).toEqual({ ok: true, queue: null })
     expect(h.commands).toEqual([{ sessionID: "ses_1", text: "clear" }])
     expect(await load(h.io, "ses_1")).toBeUndefined()
-    expect(h.notifications).toEqual([{ sessionID: "ses_1", queue: null }])
+    expect(h.notifications).toEqual([{ sessionID: "ses_1", queue: null, draft: null }])
+  })
+})
+
+describe("cross-session plan drafts", () => {
+  const draftInput = {
+    objective: "Build the shop",
+    brief: "## Background\nKeep it small.",
+    stages: ["Stage 0: understand", "Stage 1: implement"],
+  }
+
+  test("起草按钮向会话注入提示词，保存草稿后快照与通知都带上草稿", async () => {
+    const h = harness()
+
+    expect(await h.driver.requestDraft({ sessionID: "ses_1" })).toEqual({ ok: true, draft: null })
+    expect(h.synth).toEqual([
+      {
+        sessionID: "ses_1",
+        text: DRAFT_PROMPT,
+        metadata: { source: "staged-goals", kind: "draft-request" },
+      },
+    ])
+
+    const saved = await h.driver.saveDraft({ sessionID: "ses_1", ...draftInput })
+    expect(saved).toMatchObject({
+      ok: true,
+      draft: {
+        sessionID: "ses_1",
+        directory: "/repo",
+        objective: "Build the shop",
+        brief: "## Background\nKeep it small.",
+        stages: [
+          { id: "s1", objective: "Stage 0: understand" },
+          { id: "s2", objective: "Stage 1: implement" },
+        ],
+      },
+    })
+    expect(await h.driver.get({ sessionID: "ses_1" })).toMatchObject({
+      queue: null,
+      draft: { objective: "Build the shop" },
+    })
+    expect(h.notifications.at(-1)).toMatchObject({
+      sessionID: "ses_1",
+      queue: null,
+      draft: { objective: "Build the shop" },
+    })
+    expect(h.commands).toEqual([])
+    expect(h.created).toEqual([])
+  })
+
+  test("子会话、未完成目标和已有队列都会拒绝起草或保存草稿", async () => {
+    const h = harness()
+    h.parents.set("ses_child", "ses_parent")
+    expect(await h.driver.requestDraft({ sessionID: "ses_child" })).toEqual({ ok: false, code: "subagent" })
+    expect(await h.driver.saveDraft({ sessionID: "ses_child", ...draftInput })).toEqual({
+      ok: false,
+      code: "subagent",
+    })
+    expect(h.synth).toEqual([])
+
+    h.setGoal({ id: "g1", objective: "Keep going", status: "active", rounds: 1, maxRounds: 50 })
+    expect(await h.driver.requestDraft({ sessionID: "ses_1" })).toEqual({
+      ok: false,
+      code: "goal-active",
+      detail: "Keep going",
+    })
+    expect(await h.driver.saveDraft({ sessionID: "ses_1", ...draftInput })).toEqual({
+      ok: false,
+      code: "goal-active",
+      detail: "Keep going",
+    })
+    h.setGoal(null)
+
+    await save(h.io, stoppedQueue())
+    expect(await h.driver.requestDraft({ sessionID: "ses_1" })).toMatchObject({ ok: false, code: "queue-active" })
+    expect(await h.driver.saveDraft({ sessionID: "ses_1", ...draftInput })).toMatchObject({
+      ok: false,
+      code: "queue-active",
+    })
+    expect(await loadDraft(h.io, "ses_1")).toBeUndefined()
+  })
+
+  test("派发：创建目标会话，先写简报与队列，再交 /goal 阶段 0，原草稿留下派发记录", async () => {
+    const h = harness()
+    h.setCreate(async () => ({ id: "ses_new" }))
+    await h.driver.saveDraft({ sessionID: "ses_1", ...draftInput })
+    h.synth.length = 0
+    h.commands.length = 0
+
+    const result = await h.driver.dispatch({
+      sessionID: "ses_1",
+      agent: "build",
+      model: { id: "m1", providerID: "p1", variant: "fast" },
+    })
+
+    expect(result).toMatchObject({
+      ok: true,
+      targetSessionID: "ses_new",
+      draft: { sessionID: "ses_1", dispatched: { sessionID: "ses_new" } },
+    })
+    expect(h.created).toEqual([
+      {
+        title: "Build the shop",
+        agent: "build",
+        model: { id: "m1", providerID: "p1", variant: "fast" },
+        directory: "/repo",
+      },
+    ])
+    expect(await load(h.io, "ses_new")).toMatchObject({
+      sessionID: "ses_new",
+      directory: "/repo",
+      objective: "Build the shop",
+      status: "running",
+      stages: [
+        { id: "s1", objective: "Stage 0: understand", status: "active" },
+        { id: "s2", objective: "Stage 1: implement", status: "pending" },
+      ],
+    })
+    expect(h.synth).toEqual([
+      {
+        sessionID: "ses_new",
+        text: briefMessage("## Background\nKeep it small."),
+        metadata: { source: "staged-goals", kind: "brief" },
+        resume: false,
+      },
+    ])
+    expect(h.commands).toEqual([{ sessionID: "ses_new", text: "Stage 0: understand" }])
+    expect(await loadDraft(h.io, "ses_1")).toMatchObject({ dispatched: { sessionID: "ses_new" } })
+
+    const again = await h.driver.dispatch({ sessionID: "ses_1", agent: "build", model: { id: "m1", providerID: "p1" } })
+    expect(again).toEqual({ ok: false, code: "already-dispatched", detail: "ses_new" })
+    expect(h.created).toHaveLength(1)
+  })
+
+  test("派发前校验目标模式、模型和变体，不对时不创建会话", async () => {
+    const h = harness()
+    await h.driver.saveDraft({ sessionID: "ses_1", ...draftInput })
+
+    expect(await h.driver.dispatch({ sessionID: "ses_1", agent: "nope", model: { id: "m1", providerID: "p1" } })).toMatchObject({
+      ok: false,
+      code: "invalid",
+    })
+    expect(await h.driver.dispatch({ sessionID: "ses_1", agent: "build", model: { id: "m1", providerID: "p1", variant: "slow" } })).toMatchObject({
+      ok: false,
+      code: "invalid",
+    })
+    expect(h.created).toEqual([])
+    expect(await loadDraft(h.io, "ses_1")).toMatchObject({ sessionID: "ses_1" })
+    expect((await loadDraft(h.io, "ses_1"))?.dispatched).toBeUndefined()
+  })
+
+  test("派发失败回滚新会话与队列，原草稿保持可重试", async () => {
+    const h = harness()
+    h.setCreate(async () => ({ id: "ses_new" }))
+    h.setCommand(async () => {
+      throw new Error("/goal refused")
+    })
+    await h.driver.saveDraft({ sessionID: "ses_1", ...draftInput })
+
+    const result = await h.driver.dispatch({
+      sessionID: "ses_1",
+      agent: "build",
+      model: { id: "m1", providerID: "p1" },
+    })
+
+    expect(result).toEqual({ ok: false, code: "internal", detail: "/goal refused" })
+    expect(h.removed).toEqual(["ses_new"])
+    expect(await load(h.io, "ses_new")).toBeUndefined()
+    expect((await loadDraft(h.io, "ses_1"))?.dispatched).toBeUndefined()
+  })
+
+  test("没有草稿时派发回答 no-draft；重新保存草稿会覆盖旧的派发记录", async () => {
+    const h = harness()
+    expect(await h.driver.dispatch({ sessionID: "ses_1", agent: "build", model: { id: "m1", providerID: "p1" } })).toEqual({
+      ok: false,
+      code: "no-draft",
+    })
+
+    h.setCreate(async () => ({ id: "ses_new" }))
+    await h.driver.saveDraft({ sessionID: "ses_1", ...draftInput })
+    await h.driver.dispatch({ sessionID: "ses_1", agent: "build", model: { id: "m1", providerID: "p1" } })
+    expect((await loadDraft(h.io, "ses_1"))?.dispatched).toBeDefined()
+
+    await h.driver.saveDraft({ sessionID: "ses_1", ...draftInput, objective: "Next try" })
+    expect(await loadDraft(h.io, "ses_1")).toMatchObject({ objective: "Next try" })
+    expect((await loadDraft(h.io, "ses_1"))?.dispatched).toBeUndefined()
+  })
+
+  test("派发拿到目录可用的模式与模型清单", async () => {
+    const h = harness()
+    const reply = {
+      agents: [{ id: "build", name: "build" }],
+      models: [{ id: "m1", providerID: "p1", name: "Model 1", variants: ["fast"] }],
+    }
+    h.setOptions(async () => reply)
+
+    expect(await h.driver.draftOptions()).toEqual(reply)
   })
 })

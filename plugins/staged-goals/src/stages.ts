@@ -92,6 +92,10 @@ export type ActionErrorCode =
   | "not-stopped"
   /** 没有可以接上去的阶段了。 */
   | "nothing-pending"
+  /** 当前会话没有可派发的跨会话交接计划草稿。 */
+  | "no-draft"
+  /** 这份草稿已经派发到新会话了。 */
+  | "already-dispatched"
   | "invalid"
   | "internal"
 

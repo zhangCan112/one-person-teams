@@ -2,6 +2,7 @@
 // 参照内置 goal 插件的 machine.ts 写法：纯函数 transitionStages(state, event) -> { state, effects }，
 // 不做 I/O、不设定时器、不碰 Solid 信号，所有副作用都在 gui.tsx 的薄驱动器里执行。
 import type { ActionErrorCode, Queue } from "./stages"
+import type { ModelRef, Snapshot, TransferDraft } from "./transfer"
 
 /** `get` 快照超过这么久没回就当失败。 */
 export const SNAPSHOT_TIMEOUT_MS = 15_000
@@ -22,27 +23,29 @@ export type StagesAction =
   | { readonly type: "resume" }
   | { readonly type: "retry" }
   | { readonly type: "discard" }
+  | { readonly type: "requestDraft" }
+  | { readonly type: "dispatch"; readonly agent: string; readonly model: ModelRef }
 
 export type ActionFailure = {
   readonly code: ActionErrorCode | "timeout" | "transport"
   readonly detail?: string
 }
 
-/** 窗口里记下的单个会话队列状态，按 `session.key` 索引。 */
+/** 窗口里记下的单个会话队列与草稿状态，按 `session.key` 索引。 */
 export type QueueEntry =
-  /** 正在拉取快照；`cached` 是切走前看到的队列（含 null），重拉期间继续展示避免闪烁。 */
+  /** 正在拉取快照；`cached` 是切走前看到的快照（含 queue/draft 为 null），重拉期间继续展示避免闪烁。 */
   | {
       readonly status: "loading"
       readonly attempt: number
       readonly retries: number
-      readonly cached: Queue | null | undefined
+      readonly cached: Snapshot | undefined
     }
   /** 上一次拉取失败，等定时器到期重试。 */
   | { readonly status: "retrying"; readonly attempt: number; readonly retries: number }
   /** 已拿到快照或更新事件，订阅中以此为准。 */
-  | { readonly status: "live"; readonly queue: Queue | null }
-  /** 不在当前路由，或服务暂时断开：保留上次展示的队列，切回时作为 `cached` 重验。 */
-  | { readonly status: "stale"; readonly queue: Queue | null }
+  | { readonly status: "live"; readonly queue: Queue | null; readonly draft: TransferDraft | null }
+  /** 不在当前路由，或服务暂时断开：保留上次展示的快照，切回时作为 `cached` 重验。 */
+  | { readonly status: "stale"; readonly queue: Queue | null; readonly draft: TransferDraft | null }
   /** 多次拉取都失败（例如服务端插件未加载）。订阅仍在，收到 `changed` 依然会变 `live`。 */
   | { readonly status: "failed" }
 
@@ -80,8 +83,14 @@ export type StagesEvent =
       readonly directory: string
     }
   | { readonly type: "target.detached" }
-  | { readonly type: "changed"; readonly subscription: number; readonly key: string; readonly queue: Queue | null }
-  | { readonly type: "snapshot.loaded"; readonly attempt: number; readonly queue: Queue | null }
+  | {
+      readonly type: "changed"
+      readonly subscription: number
+      readonly key: string
+      readonly queue: Queue | null
+      readonly draft?: TransferDraft | null
+    }
+  | { readonly type: "snapshot.loaded"; readonly attempt: number; readonly queue: Queue | null; readonly draft?: TransferDraft | null }
   | { readonly type: "snapshot.failed"; readonly attempt: number }
   | { readonly type: "retry.due"; readonly attempt: number }
   | { readonly type: "refresh.requested"; readonly key: string }
@@ -93,7 +102,14 @@ export type StagesEvent =
       readonly directory: string
       readonly action: StagesAction
     }
-  | { readonly type: "action.succeeded"; readonly key: string; readonly attempt: number; readonly queue: Queue | null }
+  | {
+      readonly type: "action.succeeded"
+      readonly key: string
+      readonly attempt: number
+      readonly queue?: Queue | null
+      readonly draft?: TransferDraft | null
+      readonly targetSessionID?: string
+    }
   | { readonly type: "action.failed"; readonly key: string; readonly attempt: number; readonly failure: ActionFailure }
   | { readonly type: "sessions.pruned"; readonly keep: ReadonlySet<string> }
   | { readonly type: "disposed" }
@@ -120,6 +136,7 @@ export type StagesEffect =
     }
   | { readonly type: "cancel"; readonly attempt: number }
   | { readonly type: "toast-error"; readonly failure: ActionFailure }
+  | { readonly type: "open-session"; readonly serverID: string; readonly sessionID: string }
 
 export type StagesTransition = { readonly state: StagesState; readonly effects: readonly StagesEffect[] }
 
@@ -158,14 +175,17 @@ export function transitionStages(state: StagesState, event: StagesEvent): Stages
     return leave(state)
   }
 
-  if (event.type === "changed") return changed(state, event.subscription, event.key, event.queue)
+  if (event.type === "changed") return changed(state, event.subscription, event.key, event.queue, event.draft ?? null)
 
   if (event.type === "snapshot.loaded") {
     const entry = loading(state, event.attempt)
 
     if (!entry) return { state, effects: [] }
 
-    return { state: put(state, entry.key, { status: "live", queue: event.queue }), effects: [] }
+    return {
+      state: put(state, entry.key, { status: "live", queue: event.queue, draft: event.draft ?? null }),
+      effects: [],
+    }
   }
 
   if (event.type === "snapshot.failed") return snapshotFailed(state, event.attempt)
@@ -214,7 +234,7 @@ export function transitionStages(state: StagesState, event: StagesEvent): Stages
     }
   }
 
-  if (event.type === "action.succeeded") return actionSucceeded(state, event.key, event.attempt, event.queue)
+  if (event.type === "action.succeeded") return actionSucceeded(state, event)
 
   if (event.type === "action.failed") {
     if (state.actions.get(event.key)?.attempt !== event.attempt) return { state, effects: [] }
@@ -236,9 +256,18 @@ export function selectQueue(state: StagesState, key: string): Queue | undefined 
   if (state.status !== "active") return undefined
 
   const entry = state.sessions.get(key)
-  const value = entry ? shownValue(entry) : undefined
+  const value = entry ? shownSnapshot(entry)?.queue : undefined
 
   return value ?? undefined
+}
+
+/** 侧栏读的跨会话交接计划草稿；没有草稿或未就绪时返回 undefined。 */
+export function selectDraft(state: StagesState, key: string): TransferDraft | undefined {
+  if (state.status !== "active") return undefined
+
+  const entry = state.sessions.get(key)
+
+  return entry ? (shownSnapshot(entry)?.draft ?? undefined) : undefined
 }
 
 /** 侧栏页签读的完整视图状态。 */
@@ -252,7 +281,7 @@ export function selectView(state: StagesState, key: string): SessionView {
   if (entry.status === "stale") return { status: "ready", queue: entry.queue, revalidating: true }
   if (entry.status === "loading") {
     return entry.cached !== undefined
-      ? { status: "ready", queue: entry.cached, revalidating: true }
+      ? { status: "ready", queue: entry.cached.queue, revalidating: true }
       : { status: "loading" }
   }
   if (entry.status === "retrying") return { status: "loading" }
@@ -290,7 +319,7 @@ function attach(state: Active, event: Extract<StagesEvent, { type: "target.attac
     status: "loading",
     attempt,
     retries: 0,
-    cached: previous?.status === "stale" ? previous.queue : undefined,
+    cached: previous?.status === "stale" ? { queue: previous.queue, draft: previous.draft } : undefined,
   }
 
   return {
@@ -306,9 +335,9 @@ function leave(state: Active): ActiveTransition {
 
   const entry = state.sessions.get(target.key)
   const sessions = new Map(state.sessions)
-  const value = entry ? shownValue(entry) : undefined
+  const value = entry ? shownSnapshot(entry) : undefined
 
-  if (value !== undefined) sessions.set(target.key, { status: "stale", queue: value })
+  if (value !== undefined) sessions.set(target.key, { status: "stale", queue: value.queue, draft: value.draft })
   else sessions.delete(target.key)
 
   return {
@@ -322,14 +351,20 @@ function leave(state: Active): ActiveTransition {
   }
 }
 
-function changed(state: Active, subscription: number, key: string, queue: Queue | null): StagesTransition {
+function changed(
+  state: Active,
+  subscription: number,
+  key: string,
+  queue: Queue | null,
+  draft: TransferDraft | null,
+): StagesTransition {
   if (state.target?.subscription !== subscription) return { state, effects: [] }
 
   const entry = state.sessions.get(key)
 
   if (key === state.target.key) {
     return {
-      state: put(state, key, { status: "live", queue }),
+      state: put(state, key, { status: "live", queue, draft }),
       effects:
         entry?.status === "loading" || entry?.status === "retrying" ? [{ type: "cancel", attempt: entry.attempt }] : [],
     }
@@ -337,7 +372,7 @@ function changed(state: Active, subscription: number, key: string, queue: Queue 
 
   if (!entry) return { state, effects: [] }
 
-  return { state: put(state, key, { status: "stale", queue }), effects: [] }
+  return { state: put(state, key, { status: "stale", queue, draft }), effects: [] }
 }
 
 function snapshotFailed(state: Active, attempt: number): StagesTransition {
@@ -371,7 +406,7 @@ function refresh(state: Active, key: string): StagesTransition {
 
   const attempt = state.issued + 1
   const cancel: StagesEffect[] = current?.status === "retrying" ? [{ type: "cancel", attempt: current.attempt }] : []
-  const cached = current ? shownValue(current) : undefined
+  const cached = current ? shownSnapshot(current) : undefined
 
   return {
     state: {
@@ -382,7 +417,12 @@ function refresh(state: Active, key: string): StagesTransition {
   }
 }
 
-function actionSucceeded(state: Active, key: string, attempt: number, queue: Queue | null): StagesTransition {
+function actionSucceeded(
+  state: Active,
+  event: Extract<StagesEvent, { type: "action.succeeded" }>,
+): StagesTransition {
+  const { key, attempt } = event
+
   if (state.actions.get(key)?.attempt !== attempt) return { state, effects: [] }
 
   const actions = new Map(state.actions)
@@ -391,13 +431,23 @@ function actionSucceeded(state: Active, key: string, attempt: number, queue: Que
   const current = state.sessions.get(key)
   const cancel: StagesEffect[] =
     current?.status === "loading" || current?.status === "retrying" ? [{ type: "cancel", attempt: current.attempt }] : []
-
+  const previous = current ? shownSnapshot(current) : undefined
+  const snapshot: Snapshot = {
+    queue: event.queue !== undefined ? event.queue : (previous?.queue ?? null),
+    draft: event.draft !== undefined ? event.draft : (previous?.draft ?? null),
+  }
   const nextEntry: QueueEntry =
-    state.target?.key === key ? { status: "live", queue } : { status: "stale", queue }
+    state.target?.key === key
+      ? { status: "live", queue: snapshot.queue, draft: snapshot.draft }
+      : { status: "stale", queue: snapshot.queue, draft: snapshot.draft }
+  const open: StagesEffect[] =
+    event.targetSessionID && state.target
+      ? [{ type: "open-session", serverID: state.target.serverID, sessionID: event.targetSessionID }]
+      : []
 
   return {
     state: { ...put(state, key, nextEntry), actions },
-    effects: cancel,
+    effects: [...cancel, ...open],
   }
 }
 
@@ -436,10 +486,9 @@ function fetchEffect(attempt: number, target: StagesTarget): StagesEffect {
   }
 }
 
-function shownValue(entry: QueueEntry): Queue | null | undefined {
-  if (entry.status === "live") return entry.queue
+function shownSnapshot(entry: QueueEntry): Snapshot | undefined {
+  if (entry.status === "live" || entry.status === "stale") return { queue: entry.queue, draft: entry.draft }
   if (entry.status === "loading") return entry.cached
-  if (entry.status === "stale") return entry.queue
 
   return undefined
 }

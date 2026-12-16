@@ -23,7 +23,31 @@ const queue = {
   required: ["sessionID", "objective", "status", "stages"],
 } as const
 
-/** 每个动作的回答：`ok` 为 true 时带上最新的队列（清除之后是 null），否则 `code` 说明为什么没做。 */
+const draft = {
+  type: "object",
+  properties: {
+    sessionID: text,
+    directory: text,
+    objective: text,
+    brief: text,
+    stages: { type: "array", items: { type: "object" } },
+    dispatched: { type: "object" },
+    createdAt: { type: "number" },
+    updatedAt: { type: "number" },
+  },
+  required: ["sessionID", "objective", "brief", "stages"],
+} as const
+
+const snapshot = {
+  type: "object",
+  properties: {
+    queue: { anyOf: [queue, { type: "null" }] },
+    draft: { anyOf: [draft, { type: "null" }] },
+  },
+  required: ["queue", "draft"],
+} as const
+
+/** 每个队列动作的回答：`ok` 为 true 时带上最新的队列（清除之后是 null），否则 `code` 说明为什么没做。 */
 const answer = {
   type: "object",
   properties: {
@@ -33,6 +57,29 @@ const answer = {
     queue: { anyOf: [queue, { type: "null" }] },
   },
   required: ["ok"],
+} as const
+
+/** 交接计划动作的回答：`ok` 为 true 时带上最新的草稿，派发成功时另带新会话 id。 */
+const draftAnswer = {
+  type: "object",
+  properties: {
+    ok: { type: "boolean" },
+    code: text,
+    detail: text,
+    draft: { anyOf: [draft, { type: "null" }] },
+    targetSessionID: text,
+  },
+  required: ["ok"],
+} as const
+
+const draftOptions = {
+  type: "object",
+  properties: {
+    agents: { type: "array", items: { type: "object" } },
+    models: { type: "array", items: { type: "object" } },
+    defaultModel: { anyOf: [{ type: "object" }, { type: "null" }] },
+  },
+  required: ["agents", "models"],
 } as const
 
 /** 官方 goal 插件的 RPC，只调用：`get` 读会话的当前目标，`changed` 跟着它变。 */
@@ -59,8 +106,30 @@ export const OfficialGoal = Rpc.define({
 export const Stages = Rpc.define({
   id: "staged-goals",
   methods: {
-    /** 这个会话的队列，没有就是 null。 */
-    get: { input: sessionInput, output: { anyOf: [queue, { type: "null" }] } },
+    /** 这个会话的阶段队列与跨会话交接计划草稿快照。 */
+    get: { input: sessionInput, output: snapshot },
+    /** 让当前会话开始起草跨会话交接计划：向会话注入起草提示词。 */
+    requestDraft: { input: sessionInput, output: draftAnswer },
+    /** 把当前会话里确认过的交接计划草稿派发到新会话。 */
+    dispatch: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: text,
+          directory: text,
+          agent: text,
+          model: {
+            type: "object",
+            properties: { id: text, providerID: text, variant: text },
+            required: ["id", "providerID"],
+          },
+        },
+        required: ["sessionID", "agent", "model"],
+      },
+      output: draftAnswer,
+    },
+    /** 派发界面可选的模式和模型。 */
+    options: { input: sessionInput, output: draftOptions },
     /** 把总目标交给侧通道拆分，然后从第一个阶段开始。 */
     plan: {
       input: {
@@ -94,8 +163,12 @@ export const Stages = Rpc.define({
     changed: {
       schema: {
         type: "object",
-        properties: { sessionID: text, queue: { anyOf: [queue, { type: "null" }] } },
-        required: ["sessionID", "queue"],
+        properties: {
+          sessionID: text,
+          queue: { anyOf: [queue, { type: "null" }] },
+          draft: { anyOf: [draft, { type: "null" }] },
+        },
+        required: ["sessionID", "queue", "draft"],
       },
     },
   },

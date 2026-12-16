@@ -77,6 +77,28 @@ export default {
   "editor.tooLong": "超出 {{max}} 字上限（当前 {{used}} 字）。",
   "editor.empty": "阶段目标不能为空。",
 
+  // 跨会话交接计划
+  "transfer.heading": "交接给新会话",
+  "transfer.body":
+    "基于当前对话起草跨会话阶段计划：交接简报、阶段 0，以及在新会话里逐阶段执行的目标。保存前先用 Pinpoint 评审。",
+  "transfer.hint": "以当前对话为上下文；派发前不会创建会话或开始执行。",
+  "transfer.draft": "起草交接计划",
+  "transfer.draftTitle": "交接计划草稿",
+  "transfer.dispatched": "已在新会话执行",
+  "transfer.openSession": "打开执行会话",
+  "transfer.draftAgain": "重新起草",
+  "transfer.brief": "交接简报",
+  "transfer.stage": "阶段 {{index}}",
+  "transfer.dispatch": "在新会话执行",
+  "transfer.mode": "模式",
+  "transfer.model": "模型",
+  "transfer.variant": "变体",
+  "transfer.variantDefault": "默认",
+  "transfer.dispatchHint": "新会话只拿到交接简报与当前阶段目标，看不到后续阶段。",
+  "transfer.runNewSession": "在新会话执行",
+  "transfer.optionsFailed": "无法加载模式与模型清单。",
+  "transfer.optionsLoading": "正在加载模式与模型…",
+
   // 连接异常
   "unavailable.title": "无法连接阶段目标服务",
   "unavailable.body": "未能连上当前会话的 staged-goals 服务端插件，请确认托管服务已加载该插件。",
@@ -96,6 +118,8 @@ export default {
   "error.no-queue": "当前会话没有阶段目标队列。",
   "error.not-stopped": "只有已停止的队列才能继续推进。",
   "error.nothing-pending": "没有剩余的待开始阶段可继续。",
+  "error.no-draft": "当前会话没有交接计划草稿。",
+  "error.already-dispatched": "这份交接计划已经派发到新会话。",
   "error.invalid": "提交的内容无效。",
   "error.internal": "服务端处理时发生内部错误。",
   "error.timeout": "请求超时，请稍后再试。",

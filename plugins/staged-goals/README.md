@@ -6,6 +6,7 @@ One Person Teams 自带的「阶段目标」：把一个总目标拆成几个阶
 - 每个阶段评审确认达成后，自动把下一个阶段设成目标。暂停、继续、清除当前这条目标，仍然在官方的目标胶囊上。
 - 输入框上方的「阶段 2/3」胶囊和官方目标胶囊并排：点开是阶段清单、当前阶段的续行轮数和评审意见。
 - 模型每次只拿到当前这一个阶段的目标，看不到后面的阶段，也看不到拆分过程。
+- **跨会话交接计划**：在「设置阶段目标」页签点「起草交接计划」，向当前会话注入提示词让模型起草交接简报、阶段 0 和后续阶段，调用 Pinpoint 逐点评审并修订，再用模型工具 `draft_staged_goals` 保存为只读草稿。用户选目标模式和模型后点「在新会话执行」，插件创建新会话、写入简报并交 `/goal` 阶段 0，在新会话里按原队列机制推进。
 
 ## 行为
 
@@ -21,17 +22,18 @@ One Person Teams 自带的「阶段目标」：把一个总目标拆成几个阶
 
 | 文件 | 作用 |
 | --- | --- |
-| `index.ts` | 服务端入口：只把插件 SDK 接到队列驱动，注册 `/stages` 命令、官方目标订阅和给界面的 RPC |
-| `src/driver.ts` | 服务端队列驱动：按会话串行、队列读写与转换、交给 `/goal`、规划、启动清理、通知界面 |
+| `index.ts` | 服务端入口：只把插件 SDK 接到队列驱动，注册 `/stages` 命令、官方目标订阅、模型工具 `draft_staged_goals` 和给界面的 RPC |
+| `src/driver.ts` | 服务端队列驱动：按会话串行、队列读写与转换、交给 `/goal`、规划、跨会话草稿的注入/保存/派发、启动清理、通知界面 |
 | `src/planner.ts` | 规划提示词与回复解析 |
+| `src/transfer.ts` | 跨会话交接计划的形状、校验、模型工具定义、起草提示词与派发队列构造 |
 | `src/machine.ts` | 服务端纯状态机：目标变化、跳过、停止、继续、改待开始阶段、清理 |
-| `src/store.ts` | 队列的存储读写与校验 |
+| `src/store.ts` | 队列与交接计划草稿（`transfer/<会话 id>`）的存储读写与校验 |
 | `src/official.ts` | 官方 goal 插件应答的解析 |
 | `src/rpc.ts` | 两半共用的 RPC 契约（`Stages`）和官方 goal 的调用契约 |
 | `src/stages.ts` | 队列和阶段的形状、上限、选择器 |
 | `src/gui.tsx` | 界面入口：胶囊、侧栏页签、命令、RPC 驱动器 |
 | `src/window-machine.ts` | 窗口侧纯状态机：快照、订阅、重试、动作互斥 |
-| `src/pill.tsx`、`src/panel.tsx` | 胶囊弹出层和侧栏页签 |
+| `src/pill.tsx`、`src/panel.tsx`、`src/transfer-panel.tsx` | 胶囊弹出层、侧栏页签和跨会话交接计划草稿/派发视图 |
 | `src/view.ts`、`src/codec.ts` | 动作与视图模型（队列动作、忙碌/确认策略、状态文案、阶段展示）与应答解码 |
 
 ## 开发
@@ -59,4 +61,4 @@ bun run --cwd plugins/staged-goals build
 - 实例重载会打断正在进行的规划；界面上可以重试。
 - 依赖几处不在类型里的官方行为（`/goal` 的命令名和参数、`opencode.goal` 的 `get` 和 `changed`），升级官方 OpenCode 后要复核。
 
-设计、实测记录和决定见 `docs/staged-goals.md` 与 `docs/adr/0008-staged-goals-through-side-channel.md`。
+设计、实测记录和决定见 `docs/staged-goals.md`、`docs/adr/0008-staged-goals-through-side-channel.md` 与 `docs/adr/0011-cross-session-handoff-plan.md`。

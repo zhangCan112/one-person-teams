@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { decodeActionResult, decodeQueue } from "./codec"
+import { decodeActionResult, decodeDraftActionResult, decodeDraftOptions, decodeQueue, decodeSnapshot } from "./codec"
 import {
   createStagesState,
   selectAction,
   selectBusy,
+  selectDraft,
   selectQueue,
   selectView,
   transitionStages,
@@ -12,6 +13,7 @@ import {
   type StagesState,
 } from "./window-machine"
 import type { Queue } from "./stages"
+import type { TransferDraft } from "./transfer"
 
 const SAMPLE: Queue = {
   sessionID: "ses-1",
@@ -25,6 +27,19 @@ const SAMPLE: Queue = {
     { id: "s1", objective: "先打基础", status: "active", live: { status: "active", rounds: 1, maxRounds: 50 } },
     { id: "s2", objective: "再补测试", status: "pending" },
   ],
+}
+
+const DRAFT: TransferDraft = {
+  sessionID: "ses-1",
+  directory: "/repo",
+  objective: "完成整套改造",
+  brief: "## 背景\n已有结论",
+  stages: [
+    { id: "s1", objective: "阶段 0：理解上下文" },
+    { id: "s2", objective: "阶段 1：实现" },
+  ],
+  createdAt: 100,
+  updatedAt: 200,
 }
 
 const KEY_A = "sidecar\nses-1"
@@ -250,6 +265,56 @@ describe("窗口状态机", () => {
     expect(fail.effects).toEqual([{ type: "toast-error", failure: { code: "goal-active", detail: "旧目标" } }])
   })
 
+  test("快照与 changed 同时承载队列和草稿；派发成功产生打开新会话的效果", () => {
+    const attached = step(createStagesState(), {
+      type: "target.attached",
+      key: KEY_A,
+      serverID: "sidecar",
+      sessionID: "ses-1",
+      directory: "/repo",
+    })
+    const fetch = findEffect(attached.effects, "fetch")
+    const loaded = step(attached.state, {
+      type: "snapshot.loaded",
+      attempt: fetch.attempt,
+      queue: null,
+      draft: DRAFT,
+    })
+
+    expect(selectQueue(loaded.state, KEY_A)).toBeUndefined()
+    expect(selectDraft(loaded.state, KEY_A)).toEqual(DRAFT)
+
+    const pushed = step(loaded.state, {
+      type: "changed",
+      subscription: findEffect(attached.effects, "subscribe").subscription,
+      key: KEY_A,
+      queue: null,
+      draft: { ...DRAFT, dispatched: { sessionID: "ses-new", at: 300 } },
+    })
+
+    expect(selectDraft(pushed.state, KEY_A)?.dispatched?.sessionID).toBe("ses-new")
+
+    const requested = step(loaded.state, {
+      type: "action.requested",
+      key: KEY_A,
+      serverID: "sidecar",
+      sessionID: "ses-1",
+      directory: "/repo",
+      action: { type: "dispatch", agent: "build", model: { id: "m1", providerID: "p1" } },
+    })
+    const action = findEffect(requested.effects, "action")
+    const dispatched = step(requested.state, {
+      type: "action.succeeded",
+      key: KEY_A,
+      attempt: action.attempt,
+      draft: { ...DRAFT, dispatched: { sessionID: "ses-new", at: 300 } },
+      targetSessionID: "ses-new",
+    })
+
+    expect(selectBusy(dispatched.state, KEY_A)).toBe(false)
+    expect(dispatched.effects).toEqual([{ type: "open-session", serverID: "sidecar", sessionID: "ses-new" }])
+  })
+
   test("disposed 时取消订阅、在途快照和全部动作，后续事件一律忽略", () => {
     const attached = step(createStagesState(), {
       type: "target.attached",
@@ -297,5 +362,37 @@ describe("RPC 解码器", () => {
     })
     expect(decodeActionResult({ ok: false, code: "weird" })).toEqual({ ok: false, code: "internal", detail: undefined })
     expect(decodeActionResult({ ok: true, queue: { bad: true } })).toEqual({ ok: false, code: "internal" })
+  })
+
+  test("decodeDraft / decodeSnapshot / decodeDraftActionResult / decodeDraftOptions 收窄交接计划数据", () => {
+    expect(decodeSnapshot({ queue: null, draft: DRAFT })).toEqual({ queue: null, draft: DRAFT })
+    expect(decodeSnapshot({ queue: SAMPLE, draft: null })).toEqual({ queue: SAMPLE, draft: null })
+    expect(decodeSnapshot({ queue: null })).toBeUndefined()
+
+    expect(decodeDraftActionResult({ ok: true, draft: DRAFT, targetSessionID: "ses-new" })).toEqual({
+      ok: true,
+      draft: DRAFT,
+      targetSessionID: "ses-new",
+    })
+    expect(decodeDraftActionResult({ ok: true, draft: null })).toEqual({ ok: true, draft: null })
+    expect(decodeDraftActionResult({ ok: true, draft: { bad: true } })).toEqual({ ok: false, code: "internal" })
+    expect(decodeDraftActionResult({ ok: false, code: "already-dispatched", detail: "ses-new" })).toEqual({
+      ok: false,
+      code: "already-dispatched",
+      detail: "ses-new",
+    })
+
+    expect(
+      decodeDraftOptions({
+        agents: [{ id: "build", name: "build" }, { id: "plan", name: "plan", model: { id: "m1", providerID: "p1" } }],
+        models: [{ id: "m1", providerID: "p1", name: "Model 1", providerName: "Provider 1", variants: ["fast"] }],
+        defaultModel: { id: "m1", providerID: "p1" },
+      }),
+    ).toEqual({
+      agents: [{ id: "build", name: "build" }, { id: "plan", name: "plan", model: { id: "m1", providerID: "p1" } }],
+      models: [{ id: "m1", providerID: "p1", name: "Model 1", providerName: "Provider 1", variants: ["fast"] }],
+      defaultModel: { id: "m1", providerID: "p1" },
+    })
+    expect(decodeDraftOptions({ agents: "bad", models: [] })).toBeUndefined()
   })
 })

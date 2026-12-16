@@ -77,6 +77,29 @@ export default {
   "editor.tooLong": "Exceeds {{max}} characters ({{used}}).",
   "editor.empty": "Stage goal cannot be empty.",
 
+  // Cross-session handoff plan
+  "transfer.heading": "Hand off to a fresh session",
+  "transfer.body":
+    "Draft a cross-session staged-goals plan from this conversation: a handoff brief, stage 0, and the stages to run in a new session. Review the proposal with Pinpoint before it is saved.",
+  "transfer.hint": "Uses the current conversation as context; nothing runs until you dispatch the draft.",
+  "transfer.draft": "Draft a handoff plan",
+  "transfer.draftTitle": "Handoff plan draft",
+  "transfer.dispatched": "Sent to a new session",
+  "transfer.openSession": "Open execution session",
+  "transfer.draftAgain": "Draft again",
+  "transfer.brief": "Handoff brief",
+  "transfer.stage": "Stage {{index}}",
+  "transfer.dispatch": "Run in a new session",
+  "transfer.mode": "Mode",
+  "transfer.model": "Model",
+  "transfer.variant": "Variant",
+  "transfer.variantDefault": "Default",
+  "transfer.dispatchHint":
+    "The new session gets only the brief and the current stage objective; later stages stay hidden.",
+  "transfer.runNewSession": "Run in new session",
+  "transfer.optionsFailed": "Could not load modes and models.",
+  "transfer.optionsLoading": "Loading modes and models…",
+
   // Connection / unavailable states
   "unavailable.title": "Staged goals service unavailable",
   "unavailable.body": "Could not reach the staged-goals server plugin for this session. Check that the plugin is loaded on the managed service.",
@@ -96,6 +119,8 @@ export default {
   "error.no-queue": "This session has no staged goal queue.",
   "error.not-stopped": "Only a stopped queue can be resumed.",
   "error.nothing-pending": "There are no remaining stages to continue.",
+  "error.no-draft": "This session has no cross-session handoff plan draft.",
+  "error.already-dispatched": "This draft has already been sent to a new session.",
   "error.invalid": "The request was invalid.",
   "error.internal": "The server encountered an internal error.",
   "error.timeout": "The request timed out.",

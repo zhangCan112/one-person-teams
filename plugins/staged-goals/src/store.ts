@@ -4,10 +4,13 @@
 //
 // 存进去的值先过一遍 JSON，去掉值为 undefined 的可选字段，读回来的形状就是写进去的形状。
 import type { Live, Queue, QueueErrorCode, QueueStatus, Stage, StageStatus } from "./stages"
+import type { DraftStage, TransferDraft, TransferDispatch } from "./transfer"
 
 export const PREFIX = "queue/"
+export const DRAFT_PREFIX = "transfer/"
 
 export const keyOf = (sessionID: string) => `${PREFIX}${sessionID}`
+export const draftKeyOf = (sessionID: string) => `${DRAFT_PREFIX}${sessionID}`
 
 /** 宿主 storage 面按这个插件的用法收窄：get/set/remove 按键读写，scan 按前缀枚举（`next` 有值就还有一页）。 */
 export interface QueueIO {
@@ -63,6 +66,52 @@ export async function save(io: QueueIO, queue: Queue): Promise<void> {
 
 export async function remove(io: QueueIO, sessionID: string): Promise<void> {
   await io.remove(keyOf(sessionID))
+}
+
+/** 存储里的一个值 → 跨会话交接计划草稿。形状对不上的当没有。 */
+export function readDraft(value: unknown): TransferDraft | undefined {
+  if (typeof value !== "object" || value === null) return undefined
+
+  const record = value as Record<string, unknown>
+
+  if (typeof record.sessionID !== "string" || typeof record.objective !== "string") return undefined
+  if (typeof record.brief !== "string" || !Array.isArray(record.stages)) return undefined
+
+  const stages: DraftStage[] = []
+
+  for (const item of record.stages) {
+    if (typeof item !== "object" || item === null) return undefined
+
+    const stage = item as Record<string, unknown>
+    if (typeof stage.id !== "string" || typeof stage.objective !== "string") return undefined
+
+    stages.push({ id: stage.id, objective: stage.objective })
+  }
+
+  const dispatched = readDispatch(record.dispatched)
+
+  return {
+    sessionID: record.sessionID,
+    directory: typeof record.directory === "string" ? record.directory : "",
+    objective: record.objective,
+    brief: record.brief,
+    stages,
+    createdAt: typeof record.createdAt === "number" ? record.createdAt : 0,
+    updatedAt: typeof record.updatedAt === "number" ? record.updatedAt : 0,
+    ...(dispatched ? { dispatched } : {}),
+  }
+}
+
+export async function loadDraft(io: QueueIO, sessionID: string): Promise<TransferDraft | undefined> {
+  return readDraft(await io.get(draftKeyOf(sessionID)))
+}
+
+export async function saveDraft(io: QueueIO, draft: TransferDraft): Promise<void> {
+  await io.set(draftKeyOf(draft.sessionID), JSON.parse(JSON.stringify(draft)))
+}
+
+export async function removeDraft(io: QueueIO, sessionID: string): Promise<void> {
+  await io.remove(draftKeyOf(sessionID))
 }
 
 /** 全部队列，翻完所有页。 */
@@ -122,6 +171,16 @@ function readError(value: unknown): Queue["error"] {
   const record = value as Record<string, unknown>
 
   return oneOf(record.code, ERROR_CODES) ? { code: record.code, detail: text(record.detail) } : undefined
+}
+
+function readDispatch(value: unknown): TransferDispatch | undefined {
+  if (typeof value !== "object" || value === null) return undefined
+
+  const record = value as Record<string, unknown>
+
+  if (typeof record.sessionID !== "string" || typeof record.at !== "number") return undefined
+
+  return { sessionID: record.sessionID, at: record.at }
 }
 
 /** 字符串原样，别的（包括 undefined）都算没有。 */

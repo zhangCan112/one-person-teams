@@ -72,7 +72,7 @@
 | 标签页、tab、侧栏、sidebar、命令面板、Command palette、快捷键提示、通知、toast、移动端抽屉、深链 | [shell](features/shell.md) |
 | 插件、plugin、GUI 插件、内置插件、插件开关、插件桥接、terminal、文件面板、会话详情、/btw、sources、debug、Office、updater | [plugins](features/plugins.md) |
 | 目标、goal、/goal、续行、goal round、自动继续、评审、轮数、create_goal、goal-tool、自动恢复、目标恢复 | [goal](features/goal.md) |
-| 阶段目标、staged-goals、/stages、阶段胶囊、总目标、阶段清单、多阶段目标 | [staged-goals](features/staged-goals.md) |
+| 阶段目标、staged-goals、/stages、阶段胶囊、总目标、阶段清单、跨会话交接计划、交接简报、派发、draft_staged_goals | [staged-goals](features/staged-goals.md) |
 | 轨迹、trajectory、请求、请求圆点、系统提示词、工具定义、step、筛选、过滤、搜索、分面、facet、kind:、skill:、tool:、候选、快捷芯片 | [trajectory](features/trajectory.md) |
 | Agent 团队、Agent team、agent-team、子代理、subagent、调用拓扑、工作区配色、Token 占比、全局占比、逐层分摊、套餐内 | [agent-team](features/agent-team.md) |
 | 模式、极简模式、创造模式、内置模式、Agent preset、对照基线、harness-modes | [modes](features/modes.md) |

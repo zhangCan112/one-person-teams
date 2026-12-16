@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { planSucceeded } from "./machine"
 import { createQueue, type Queue } from "./stages"
-import { keyOf, list, load, readQueue, remove, save, type QueueIO } from "./store"
+import { draftKeyOf, keyOf, list, load, loadDraft, readDraft, readQueue, remove, removeDraft, save, saveDraft, type QueueIO } from "./store"
+import { createTransferDraft } from "./transfer"
 
 const T0 = 1_000
 
@@ -103,5 +104,57 @@ describe("the plugin's storage", () => {
     await remove(io, "ses_1")
 
     expect(await load(io, "ses_1")).toBeUndefined()
+  })
+})
+
+describe("跨会话交接计划草稿存储", () => {
+  const draft = () =>
+    createTransferDraft({
+      sessionID: "ses_1",
+      directory: "/repo",
+      objective: "Build the shop",
+      brief: "Background",
+      stages: ["Stage 0", "Stage 1"],
+      now: T0,
+    })
+
+  test("一个会话一个键，队列与草稿互不覆盖", async () => {
+    const { io } = memory()
+
+    expect(draftKeyOf("ses_1")).toBe("transfer/ses_1")
+
+    await save(io, planned("ses_1"))
+    await saveDraft(io, draft())
+
+    expect(await load(io, "ses_1")).toBeDefined()
+    expect(await loadDraft(io, "ses_1")).toEqual(draft())
+    expect((await list(io)).map((queue) => queue.sessionID)).toEqual(["ses_1"])
+
+    await removeDraft(io, "ses_1")
+    expect(await loadDraft(io, "ses_1")).toBeUndefined()
+    expect(await load(io, "ses_1")).toBeDefined()
+  })
+
+  test("读回时保留派发记录，形状不对时当没有", () => {
+    const dispatched = {
+      ...draft(),
+      dispatched: { sessionID: "ses_2", at: T0 + 5 },
+    }
+
+    expect(readDraft(dispatched)).toEqual(dispatched)
+    for (const value of [undefined, null, "x", {}, { ...draft(), stages: [{}] }]) expect(readDraft(value)).toBeUndefined()
+    expect(readDraft({ ...draft(), dispatched: {} })).toEqual(draft())
+  })
+
+  test("失败的重派发不会改坏原草稿", async () => {
+    const { io, values } = memory()
+    const original = draft()
+    await saveDraft(io, original)
+
+    const updated = { ...original, dispatched: { sessionID: "ses_2", at: T0 + 5 }, updatedAt: T0 + 5 }
+    await saveDraft(io, updated)
+
+    expect(await loadDraft(io, "ses_1")).toEqual(updated)
+    expect(values.has("transfer/ses_1")).toBe(true)
   })
 })

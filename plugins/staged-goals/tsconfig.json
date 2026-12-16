@@ -19,6 +19,8 @@
     "src/driver.ts",
     "src/driver.test.ts",
     "src/store.ts",
-    "src/store.test.ts"
+    "src/store.test.ts",
+    "src/transfer.ts",
+    "src/transfer.test.ts"
   ]
 }

@@ -4,6 +4,7 @@ import { usePlugin, type MountedSession } from "@opencode/plugin/gui"
 import { MAX_OBJECTIVE, MAX_OVERALL, MAX_STAGES, type Queue } from "./stages"
 import { createDraftEditor } from "./draft"
 import { guardActivation } from "./keyboard"
+import { TransferDraftView } from "./transfer-panel"
 import type { StagesController } from "./types"
 import { executeQueueAction, queueActions, queueErrorText, queueView, type StageView } from "./view"
 
@@ -50,10 +51,20 @@ function SessionBody(props: { readonly session: MountedSession; readonly control
         <Match when={readyView()}>
           {(ready) => (
             <Show
-              when={ready().queue}
-              fallback={<CreateForm session={props.session} controller={props.controller} />}
+              when={props.controller.draft(props.session)}
+              keyed
+              fallback={
+                <Show
+                  when={ready().queue}
+                  fallback={<CreateForm session={props.session} controller={props.controller} />}
+                >
+                  {(current) => <QueueView session={props.session} queue={current()} controller={props.controller} />}
+                </Show>
+              }
             >
-              {(current) => <QueueView session={props.session} queue={current()} controller={props.controller} />}
+              {(draft) => (
+                <TransferDraftView session={props.session} draft={draft} controller={props.controller} />
+              )}
             </Show>
           )}
         </Match>
@@ -134,6 +145,26 @@ function CreateForm(props: { readonly session: MountedSession; readonly controll
           </ctx.ui.Button>
         </div>
       </form>
+
+      <div data-slot="transfer-entry">
+        <div data-slot="intro">
+          <h2 data-slot="heading">{ctx.t("transfer.heading")}</h2>
+          <p data-slot="body">{ctx.t("transfer.body")}</p>
+        </div>
+
+        <div data-slot="form-footer">
+          <p data-slot="hint">{ctx.t("transfer.hint")}</p>
+          <ctx.ui.Button
+            variant="neutral"
+            size="small"
+            disabled={busy()}
+            busy={props.controller.activeAction(props.session) === "requestDraft"}
+            onClick={() => void props.controller.run(props.session, { type: "requestDraft" })}
+          >
+            {ctx.t("transfer.draft")}
+          </ctx.ui.Button>
+        </div>
+      </div>
     </>
   )
 }

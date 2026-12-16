@@ -14,6 +14,8 @@
     "src/gui.tsx",
     "src/pill.tsx",
     "src/panel.tsx",
+    "src/transfer-panel.tsx",
+    "src/transfer.ts",
     "src/view.ts",
     "src/view.test.ts",
     "src/types.ts",
