@@ -325,6 +325,11 @@ its tab after the conversation, always (list it in `Panel.list` whether or not t
 is selected the panel covers the whole session area. Give the tab `closable: false`; the host stores only which page
 is selected, and the render sees `usePanel().placement() === "main"`. `Panel.wide` and `Panel.width` do not apply.
 
+A `transient` panel's stored keys leave the strip once the panel stops listing them. Set `closeSideOnLastTab` on such
+a panel when its last stored tab leaving should also close the session's open side region, even if other stored tabs
+remain; if the panel still lists another tab, the host keeps the side region open and selects that tab instead. The
+other stored tabs stay in the session layout.
+
 `session.location.menu` contributes items after the project menu's location details. It receives the owning `screen`,
 the live `session`, and `shown`; keep data subscriptions active only while `shown` is true. Loading headers without an
 owning screen show the host's location details without this slot. Render its rows with `ctx.ui.MenuItem`,

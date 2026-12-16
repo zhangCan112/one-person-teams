@@ -90,7 +90,7 @@ Agent 调用 pinpoint({ title, summary?, points })
 
 ### 界面设计
 
-- **入口**：Agent 调用后，当前会话自动打开一个宽 560px、可拖拽调整的侧栏页签（`pinpoint:<formID>`，`transient`，表单结束后自动离开；若它是侧栏最后一个已存页签，侧栏也一并收起，不计固定页签如「设置阶段目标」）；输入框上方出现 warning 色调的胶囊（按草稿显示批注、已答题或已同意数），点击重新打开；窗口失焦时按应用通知设置发一次系统通知。表单恢复加载前，已保存的页签保持隐藏，避免被 transient 清理提前丢掉。
+- **入口**：Agent 调用后，当前会话自动打开一个宽 560px、可拖拽调整的侧栏页签（`pinpoint:<formID>`，`transient`，表单结束后自动离开；若已没有其他待处理 Pinpoint 表单页签，且该会话侧栏打开，侧栏一并收起——无论是否还有其他非固定已存页签、也无论当前选中哪个页签，其他已存页签仍保留在会话布局中，重新打开侧栏后仍可见可选，固定页签如「设置阶段目标」不算已存页签；若仍有其他待处理 Pinpoint 表单页签，侧栏保持打开并显示下一个 Pinpoint 页签）；输入框上方出现 warning 色调的胶囊（按草稿显示批注、已答题或已同意数），点击重新打开；窗口失焦时按应用通知设置发一次系统通知。表单恢复加载前，已保存的页签保持隐藏，避免被 transient 清理提前丢掉。
 - **面板结构**：
   - 顶部粘性头部：自定义准星图标 + `PINPOINT REVIEW` 小标、标题、可选摘要、要点/批注/已答题/已同意数量与一条 2px 进度条。
   - 中间滚动文档区：编号要点纵向排布，不做厚重卡片盒；要点编号在左侧窄栏（有批注、作答或逐点同意后变成 accent 色），右侧是标题、Markdown 正文、选择题区（如有）和就地批注区。纯文本要点底部有「同意 / 已同意」切换按钮（再点取消，不清空批注）；旁边是低对比度的 “添加批注” 入口，点击后就地展开带浅 accent 底的整点批注编辑器并聚焦；已有草稿时直接展开显示；可移除。选择题要点不显示逐点同意按钮，只保留下方的批注入口。
@@ -103,7 +103,7 @@ Agent 调用 pinpoint({ title, summary?, points })
   - 所有要点都批注完、作答完或逐点同意完后，分段选择隐藏，显示 “All points addressed”。头部计数同步；进度条按“有批注、有作答或有逐点同意的要点数 / 总要点数”计算。
 - **交互与可达性**：`Mod+Enter` 在面板任意位置提交；`Cancel` 是普通按钮；所有图标按钮/输入框有 `aria-label`；使用应用字体、颜色令牌与明暗主题；窄于 520px 时收紧边距并隐藏分段选择的小标签；动效只用 100–220ms 的 ease-out 自定义曲线与按压缩放，尊重 `prefers-reduced-motion`。
 - **草稿**：按会话存 `Store.session` 的 `drafts`（`reviews[formID] = { overall, points, selections?, answers?, agreed?, unannotated }`；`selections[pointID]` 是 `{ id, quote, comment, diagram? }[]`，`diagram` 为 `{ block, line?, id?, label?, kind? }`；`answers[pointID]` 是 `{ selected: string[], custom: string, customSelected: boolean }`；`agreed[pointID]` 是布尔值，记录纯文本要点逐点同意，缺省兼容旧草稿），关页签或刷新不丢；提交成功、取消或在别处解决后自动清理；会话关闭时不保留视图状态。
-- **不改宿主**：不使用官方问题卡片/请求浮层，因此 `apps/app` 与 `apps/plugin` 均不需要改动；评审期间输入框仍可用。官方 `message-timeline` 因存在待处理 form 仍会显示等待状态，这是通用行为。
+- **宿主机制**：不使用官方问题卡片/请求浮层，评审期间输入框仍可用；官方 `message-timeline` 因存在待处理 form 仍会显示等待状态，这是通用行为。Pinpoint 只在 `BuiltinPanel` 上声明通用的 `closeSideOnLastTab` opt-in，宿主不识别 Pinpoint id 或 DOM 选择器；`apps/app` 用通用 transient 生命周期状态机处理面板停止列出页签后的侧栏收起与下一个同面板页签选中，其他未 opt-in 的 transient 面板合同不变；`apps/plugin` 只增加带 TSDoc 的通用 `Panel` 字段及指南说明。
 
 ## 四、用到的官方接口
 
@@ -171,6 +171,12 @@ Agent 调用 pinpoint({ title, summary?, points })
 ### 修复：提交反馈后空侧栏不关闭
 
 2026-12-16：Pinpoint 提交反馈或取消后，待处理表单从 `session.form.list` 消失，`transient` 页签随之离开；侧栏仍保持打开。除了没有固定页签时会弹出的 New tab 空面板外，有固定页签（如阶段目标「设置阶段目标」）时固定页签不属于已存页签，strip 非空，侧栏同样不会收起，只剩固定页签的空状态占满侧栏。现在 `new-tab-machine.ts` 的快照区分 `empty`（strip 无任何页签）与 `stored`（至少有一个已存页签，固定页签不算）：侧栏保持打开且最后一个已存页签消失（或有页签的 strip 清空）时发出 `emptied` 效果，与关闭最后一个页签一样收起侧栏（还有已存页签或 New tab 时保持打开）；`new-tab-machine.test.ts` 新增固定页签保留时仍收起的回归用例。`bun run lint`、`bun run typecheck`、`bun run test`、`bun run build` 与功能手册校验均通过，并在真实运行中的 Web UI（含固定页签「设置阶段目标」）用临时 Pinpoint 表单验证：填写「真实浏览器验证批注」后点「发送反馈」，Pinpoint 页签消失且侧栏 `aria-hidden="true"`、宽度收为 0；临时会话已删除。
+
+### 修复：其他已存页签存在时 Pinpoint 结束后不收起侧栏
+
+2026-12-16：若用户此前打开并保留其他非固定已存页签（文件、终端、Review 等，即使侧栏已关闭），Pinpoint 表单结束、transient 页签离开后 `stored` 仍为 `true`，`new-tab-machine` 不发出 `emptied`，侧栏继续打开并回退到其他页签。现在 `Panel` 增加通用 `closeSideOnLastTab` opt-in，Pinpoint 面板声明该字段；宿主 `panels.tsx` 在 transient 清理时把各 opt-in 面板的剩余/被移除页签交给纯状态机 `apps/app/src/runtime/plugin/transient-panel-machine.ts`。该面板最后一个已存页签因不再列出而自动离开、且该会话侧栏打开时，状态机发出收起侧栏效果（不管当前选中哪个页签，也不管是否还有其他非固定已存页签；原本关闭或 New tab 保持打开，其他已存页签保留不删；手动关闭和另一会话不触发）；若仍有其他待处理 Pinpoint 页签，则保持打开并选中下一个 Pinpoint 页签。无其他已存页签、仅固定页签与 New tab 的既有行为仍由 `new-tab-machine` 覆盖，其他未 opt-in 的 transient 面板（终端、btw、sources）合同不变。`transient-panel-machine.test.ts` 覆盖上述边界；`bun run lint`、`bun run typecheck`、`bun run test`、`bun run build` 与功能手册校验均通过。
+
+真实浏览器端到端验证（2026-12-16，本地 Web UI `http://127.0.0.1:5173` 与托管服务，临时会话已删除）：通过公开 HTTP API 创建临时会话，在界面打开并保留 `README.md` 文件页签（侧栏宽 782px、`aria-hidden="false"`），再通过 `POST /api/session/:id/form` 创建 Pinpoint 表单；界面自动选中 Pinpoint 页签后填写「真实浏览器验证批注：保留文件页签并收起侧栏」并点「发送反馈」，`session.form.list` 为空，Pinpoint 页签从界面消失，`#review-panel` 的 `aria-hidden="true"` 且宽度为 0；点「切换审查」重新打开侧栏后 `README.md` 页签仍可见、`aria-selected="true"` 且可选。随后关闭 `README.md` 页签，再创建第二张 Pinpoint 表单并填写「无其他页签场景回归验证」提交，侧栏同样收起（宽度 0、无页签），确认无其他页签场景不回归；仅固定页签场景由 `new-tab-machine.test.ts` 的既有回归用例覆盖。临时会话与临时文件已清理，浏览器中保存的认证信息已清除。
 
 ## 六、已知限制
 

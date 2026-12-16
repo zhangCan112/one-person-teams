@@ -300,6 +300,13 @@ export interface Panel {
   /** Tabs are not restored: stored keys this panel stops listing leave the strip. See also `PanelTab.transient`. */
   readonly transient?: boolean
   /**
+   * With `transient`, closes the session's open side region when the panel's last stored tab leaves because the panel
+   * stopped listing it, even when other stored tabs remain in the session. Those other tabs stay stored and visible
+   * when the side region opens again. When the panel still lists another tab after a drop, the host keeps the side
+   * region open and selects that tab instead. Defaults to false: the side region stays open for the other tabs.
+   */
+  readonly closeSideOnLastTab?: boolean
+  /**
    * The canonical form of one of this panel's stored tab ids, when one tab can be stored more than one way (e.g.
    * the same file as an absolute and a relative path). The host rewrites stored ids and drops duplicates. Reactive.
    *

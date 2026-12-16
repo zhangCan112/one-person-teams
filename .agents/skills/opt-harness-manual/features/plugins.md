@@ -78,7 +78,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 ## 状态机
 
 - `apps/app/src/runtime/plugin/machine.ts`、`instance-machine.ts`、`plugin-gui-machine.ts` — 插件实例与界面代码包
-- `apps/app/src/runtime/plugin/ipc-machine.ts`、`store-machine.ts`、`panels.tsx` 内的布局状态与 `new-tab-machine.ts` 的侧栏 New tab／清空收起
+- `apps/app/src/runtime/plugin/ipc-machine.ts`、`store-machine.ts`、`panels.tsx` 内的布局状态，`new-tab-machine.ts` 的侧栏 New tab／清空收起，以及 `transient-panel-machine.ts` 的 opt-in transient 面板清理（其他已存页签存在时收起侧栏／选中下一个同面板页签）
 - `apps/gui-plugins/src/terminal/machine.ts`、`trajectory/machine.ts`、`context/machine.ts` 等各插件自己的机器
 - `apps/plugin/src/gui/` 的 `Live` 状态由宿主维护：`pending`、`inactive`、可用
 

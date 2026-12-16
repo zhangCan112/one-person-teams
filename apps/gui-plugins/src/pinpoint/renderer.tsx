@@ -164,6 +164,7 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
     region: "side",
     width: 560,
     transient: true,
+    closeSideOnLastTab: true,
     mobile: { title: ctx.t("panel.mobile.title"), order: 35, kind: "menu", icon: ctx.icons.pinpoint },
     list: (input) => {
       const forms = input.session.server.data.session.form.list(input.session.id)

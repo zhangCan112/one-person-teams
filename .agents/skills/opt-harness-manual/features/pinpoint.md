@@ -5,7 +5,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 ## 入口
 
 - 工具：`pinpoint`，由服务端插件 `plugins/pinpoint-tool` 注册（Code Mode，命名空间 `pinpoint`，权限动作仍是 `pinpoint`，目录短描述见 `plugins/pinpoint-tool/review.ts` 的 `PINPOINT_SHORT_DESCRIPTION`）；只在顶层会话可用，子会话与自动化调用被拒绝；插件加载时移除官方 `question`，只保留 `pinpoint`，禁用插件即恢复
-- 侧栏页签：会话侧栏 `pinpoint:review` 面板，每个待处理表单一个 `pinpoint:<formID>` 页签（`width: 560`、`transient`）；收到新表单自动打开
+- 侧栏页签：会话侧栏 `pinpoint:review` 面板，每个待处理表单一个 `pinpoint:<formID>` 页签（`width: 560`、`transient`、`closeSideOnLastTab: true`）；收到新表单自动打开
 - 输入框上方胶囊：`pinpoint` 的 `ComposerPill`，有待处理表单时显示，按草稿显示批注/作答/同意计数；多个待处理表单时列出
 - 命令面板：`pinpoint.open`（打开待评审 → 最新一份）
 - 自动同步：`scripts/bundled-plugins.ts` 的 `BUNDLED_PLUGINS` 含 `pinpoint-tool`
@@ -20,7 +20,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - `apps/gui-plugins/src/pinpoint/codec.ts` — 从表单 `metadata` 收窄评审快照、批注计数、构造 `answer.feedback` JSON
 - `apps/gui-plugins/src/pinpoint/drafts.ts` — 草稿读取、空草稿、清理已结束评审的草稿
 - `apps/gui-plugins/src/pinpoint/review-machine.ts` — 提交/取消生命周期状态机（attempt 防迟到结果）
-- `apps/gui-plugins/src/pinpoint/renderer.tsx` — 面板注册、表单同步/自动打开/通知、草稿清理、胶囊、命令
+- `apps/gui-plugins/src/pinpoint/renderer.tsx` — 面板注册（`transient`、`closeSideOnLastTab`）、表单同步/自动打开/通知、草稿清理、胶囊、命令
 - `apps/gui-plugins/src/pinpoint/panel.tsx` — 评审面板：要点卡片与就地批注编辑器、纯文本要点「同意」、选择题选项/推荐答案/自定义输入、总体意见、固定操作栏；用 `MarkdownProvider codeBlocks` 把 mermaid 围栏交给 `PinpointMermaid`，批注卡支持元素/行 meta
 - `apps/gui-plugins/src/pinpoint/mermaid-block.tsx` — Pinpoint Mermaid 卡片：Pele 渲染、图表/源码切换、最大化、点击元素/源码行/空白处批注、高亮与响应式宽度
 - `apps/gui-plugins/src/pinpoint/mermaid-source.ts` — 纯函数：Mermaid 围栏扫描、元素描述→源码行映射（flowchart/sequence/state/class/er + 通用回退）
@@ -28,6 +28,13 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - `apps/gui-plugins/src/pinpoint/diagrams.ts` — `diagramWidth`：按正文栏宽计算显示宽度（窄图原尺寸、略宽缩到栏宽、超宽保持 ≥85% 比例）
 - `apps/gui-plugins/src/pinpoint/styles.css` — 面板样式（用 `--v2-*` 令牌，随主题切换；含 Mermaid 卡片、源码视图、自动调色板与 `--pele-*` 变量映射）
 - `apps/gui-plugins/src/pinpoint/i18n/en.ts`、`apps/gui-plugins/src/pinpoint/icons/pinpoint.svg` — 英文源文案与自定义图标
+- `apps/app/src/runtime/plugin/transient-panel-machine.ts` — 通用 opt-in 面板 transient 清理状态机（最后页签离开收起侧栏、同面板剩余页签选中、会话隔离）
+- `apps/app/src/runtime/plugin/new-tab-machine.ts` — New tab 生命周期与无其他已存页签时收起侧栏
+- `apps/app/src/runtime/plugin/panels.tsx` — 会话侧栏页签 region：将列表变化与 transient 清理接入两个状态机
+- `apps/app/src/runtime/plugin/host-layout-machine.ts` — `open-for-panel`/`open-user` 侧栏归属与面板状态选择
+- `apps/app/src/runtime/plugin/host-apis.tsx` — `Layout` 宿主 API 与页签打开/关闭/归属接线
+- `apps/plugin/src/gui/registries.ts` — `Panel` 与 `PanelTab` 公共类型和 `closeSideOnLastTab` TSDoc
+- `apps/gui-plugins/README.md` — `Panel.closeSideOnLastTab` 指南说明
 
 ## 数据
 
@@ -49,7 +56,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - **未批注 ≠ 同意**：默认 `unannotated: "undecided"`，用户可在底部显式改为 `agreed`；纯文本要点的逐点同意是独立显式状态（草稿 `agreed[pointID]`、反馈 `agreed[]`），与批注互不影响；`recommended` 只是推荐选项，界面不自动预选，仍提交普通 `answers`；取消和中断返回 `cancelled`，摘要明确不能当作批准
 - 不设自动超时；只在用户点取消或 `context.signal` 中断时取消表单；取消调用前不传已中断的 signal
 - `transient` 面板在表单加载完成前保留隐藏的已存页签，避免刷新后表单还没同步就被清理；自动打开用 `opened` 集合记录，用户手动关掉页签后不反复弹开
-- 提交反馈或取消表单后页签从 `list` 消失；若它是侧栏最后一个已存页签，`apps/app/src/runtime/plugin/new-tab-machine.ts` 在侧栏仍打开且最后一个已存页签消失（或 strip 清空）时发出 `emptied` 让侧栏一并收起（不弹出 New tab）；固定页签（如阶段目标）不算已存页签，仍会收起；侧栏里还有其他已存页签或 New tab 时保持打开
+- 提交反馈或取消表单后页签从 `list` 消失，宿主 transient 清理将其从已存页签移除；若它是该面板最后一个已存页签且该会话侧栏打开，`apps/app/src/runtime/plugin/transient-panel-machine.ts` 的通用状态机发出收起侧栏效果（无论是否还有其他非固定已存页签、无论当前选中哪个页签；其他已存页签保留，固定页签如阶段目标不算已存页签；New tab 和原本关闭的侧栏不强行收起）；若仍有其他待处理 Pinpoint 页签，保持侧栏打开并选中下一个 Pinpoint 页签；`183b6c8` 的无其他已存页签/仅固定页签/New tab 既有行为由 `new-tab-machine.ts` 继续覆盖；手动关闭普通页签不走 transient 自动清理路径
 - 不要依赖数据层把服务端插件创建的 `form.created` 写进 store（事件无 `location`）；删掉 `renderer.tsx` 的原始事件监听会让工具调用后界面一直等不到评审面板
 - 评审快照不可变，批注按要点 id 对应；修订由 Agent 再次调用 `pinpoint`，不要引入原 pinpoint 的 master 标记协议
 - 选中文字批注从 `.pp-point-content[data-point-id]` 内的浏览器选区捕获（只认完全落在同一要点内的选区），保存规范化后的纯文本引用，不保存字符偏移；浮动按钮 `批注所选` 由选区矩形相对面板定位，选区折叠、滚动或点击别处收起；多条引用批注 + 一条整点批注同属该要点
@@ -72,3 +79,6 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - `apps/gui-plugins/src/pinpoint/mermaid-source.test.ts` — Mermaid 块解析、flowchart（子图/链式/重复边/`&` 分组/下划线 id）、sequence（帧/激活/注释）、state/class/ER 与通用回退的元素→源码行映射，且不修改原源码
 - `apps/gui-plugins/src/pinpoint/diagrams.test.ts` — 图表宽度排版：窄图原尺寸、适宽图缩到栏宽、超宽图保持最小可读比例与异常测量
 - `apps/gui-plugins/src/pinpoint/review-machine.test.ts` — 提交/取消生命周期、失败重试、迟到结果忽略、终态
+- `apps/app/src/runtime/plugin/transient-panel-machine.test.ts` — 通用 opt-in transient 侧栏收起与其他已存页签保留、同面板下一 tab 选中、当前选中其他页签/原关闭侧栏/New tab/手动关闭/跨会话/遗留 key 边界（表驱动）；2026-12-16 已在真实 Web UI 用临时 Pinpoint 表单验证保留文件页签时提交反馈收起侧栏并可重新打开选中文件页签、无其他页签场景同样收起（临时会话与认证信息已清理）
+- `apps/app/src/runtime/plugin/new-tab-machine.test.ts` — 无其他已存页签、仅固定页签与 New tab 既有行为
+- `apps/app/src/runtime/plugin/host-layout-machine.test.ts` — 侧栏归属与面板状态

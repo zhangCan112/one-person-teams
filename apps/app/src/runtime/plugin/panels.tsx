@@ -40,6 +40,12 @@ import {
   transitionNewTabs,
   type NewTabsEvent,
 } from "./new-tab-machine"
+import {
+  createTransientSideState,
+  planTransientCleanup,
+  transitionTransientSide,
+  type TransientSideEvent,
+} from "./transient-panel-machine"
 
 type Tabs = Accessor<{
   tabs(): SessionTabs
@@ -197,18 +203,6 @@ export function createRegion(input: {
 
     // remap reads the stored tabs and writes nothing once every key is canonical, so this settles in one rerun.
     input.tabs().remap(rewrite)
-  })
-
-  // Transient panels are not restored: their stored keys leave once the panel stops listing them.
-  createEffect(() => {
-    const listed = new Set(entries().map((entry) => entry.key))
-    const transient = providers().flatMap((item) => (item.value.transient ? [`${item.plugin}:`] : []))
-
-    if (transient.length === 0) return
-    const all = stored()
-    const next = all.filter((key) => listed.has(key) || !transient.some((prefix) => key.startsWith(prefix)))
-
-    if (next.length !== all.length) input.tabs().setAll(next)
   })
 
   // A panel that moved to the session's top-level pages leaves its stored side keys behind once: its tabs are pages
@@ -384,6 +378,62 @@ export function createRegion(input: {
 
     if (next.effects.length > 0) emptied()
   }
+
+  const [transientState, setTransientState] = createSignal(createTransientSideState())
+
+  const dispatchTransient = (event: TransientSideEvent) => {
+    const next = transitionTransientSide(untrack(transientState), event)
+
+    setTransientState(next.state)
+
+    next.effects.forEach((effect) => {
+      if (effect.type === "select") {
+        batch(() => {
+          dispatchNewTabs({ type: "select.tab", pane: paneOfKey(effect.key) })
+          input.tabs().setActive(effect.key)
+        })
+
+        return
+      }
+
+      emptied()
+    })
+  }
+
+  // Transient panels are not restored: their stored keys leave once the panel stops listing them. A panel that opts
+  // into closing with its last tab closes an open side region even when other stored tabs remain.
+  createEffect(() => {
+    const listed = new Set(entries().map((entry) => entry.key))
+    const panels = providers()
+
+    if (!panels.some((item) => item.value.transient)) return
+    const all = stored()
+    const cleanup = planTransientCleanup({
+      stored: all,
+      listed,
+      panels: panels.map((item) => ({
+        panel: item.plugin,
+        transient: !!item.value.transient,
+        closeSideOnLastTab: item.value.closeSideOnLastTab,
+      })),
+    })
+
+    batch(() => {
+      if (cleanup.stored.length !== all.length) input.tabs().setAll([...cleanup.stored])
+      dispatchTransient({
+        type: "sync",
+        snapshot: {
+          session: input.view().key,
+          panels: cleanup.side,
+          order: all,
+          selected: input.tabs().active(),
+          sideOpen: sideOpen(),
+          sidePaneHasNewTab: selectPaneNewTabs(untrack(newTabsState), "side").length > 0,
+          otherStored: cleanup.stored.length > 0,
+        },
+      })
+    })
+  })
 
   // Feeds the machine the region's tabs each time they change: a tab that selects itself replaces the New tab its pane
   // shows, a split or bottom pane takes its New tabs when it closes, and an open, empty side region opens one.
