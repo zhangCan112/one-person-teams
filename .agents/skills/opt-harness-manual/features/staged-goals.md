@@ -40,7 +40,7 @@
 - 改界面代码前读 `apps/gui-plugins/AGENTS.md` 与 `plugins/harness-modes/references/gui-rules.md`：只引公开 `@opencode/plugin/gui` 和白名单外部模块，不引 `@opt-harness/*` 或 `gui/builtin`；不用 `createEffect` / `crypto.randomUUID()`
 - 跟随官方目标必须走 `ctx.rpc(OfficialGoal).events.on("changed")`（仅送达会话所属目录的 1 个实例），不得改用公开事件流（会送到全部实例）
 - 保留官方目标胶囊，暂停/恢复/清除当前这条目标仍在官方胶囊操作；两枚胶囊并存
-- 当前阶段因会话失败等意外被官方暂停后，由 `plugins/goal-tool` 在会话重新运行成功时自动执行 `/goal resume`，本插件不另做恢复；官方目标的 `changed` 事件让阶段状态和队列照常跟进。用户主动暂停当前目标时不自动恢复
+- 当前阶段因会话失败等意外被官方暂停后，由 `plugins/goal-tool` 在会话重新跑起来时自动执行 `/goal resume`，本插件不另做恢复；官方目标的 `changed` 事件让阶段状态和队列照常跟进。用户主动暂停当前目标时不自动恢复
 - 改完界面代码后在 `plugins/staged-goals` 跑 `bun run build`，再跑 `bun run plugins:sync` 同步到全局插件目录（`plugins:sync` 也会自动先构建）；停用在全局配置 `plugins` 加 `-staged-goals`
 
 ## 官方对应
