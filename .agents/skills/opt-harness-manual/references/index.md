@@ -35,7 +35,7 @@
 | 词元去向（token-meter 插件） | [token-meter](features/token-meter.md) | 洞察页「词元去向」卡 | `plugins/token-meter` |
 | 主动压缩（proactive-compaction） | [proactive-compaction](features/proactive-compaction.md) | 设置 › 主动压缩（`/settings?tab=proactive-compaction`）、工具 `compact_context` | `plugins/proactive-compaction`、`apps/app/src/settings/proactive-compaction` |
 | 目标：`/goal`、目标胶囊、模型自设目标、自动恢复 | [goal](features/goal.md) | 输入框上方胶囊、命令 `/goal`、工具 `create_goal`、自动恢复 `plugins/goal-tool/resume.ts` | `apps/gui-plugins/src/goal`、`plugins/goal-tool` |
-| 阶段目标：`/stages`、阶段胶囊、侧栏页签 | [staged-goals](features/staged-goals.md) | 输入框上方阶段胶囊、侧栏「阶段目标」页签、命令 `/stages` | `plugins/staged-goals`、`scripts/bundled-plugins.ts` |
+| 阶段目标：`/stages`、阶段胶囊、侧栏页签 | [staged-goals](features/staged-goals.md) | 输入框上方阶段胶囊、侧栏「设置阶段目标」页签、命令 `/stages` | `plugins/staged-goals`、`scripts/bundled-plugins.ts` |
 | 上下文页签与上下文占用 | [context-panel](features/context-panel.md) | 会话侧栏 › Context | `apps/gui-plugins/src/context` |
 | Pinpoint 逐点评审 | [pinpoint](features/pinpoint.md) | 工具 `pinpoint`、会话侧栏 Pinpoint 页签、输入框上方胶囊、命令 `pinpoint.open` | `apps/gui-plugins/src/pinpoint`、`plugins/pinpoint-tool` |
 

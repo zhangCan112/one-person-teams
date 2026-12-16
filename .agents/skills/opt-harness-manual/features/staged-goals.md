@@ -6,7 +6,7 @@
 
 - 命令：`/stages <总目标>`（服务端注册，命令文字不进会话记录）；命令面板 `staged-goals.open`（「打开阶段目标」）
 - 阶段胶囊：输入框上方的活动胶囊行，排在官方目标胶囊旁边（`order: 10`），有队列时显示；点开看阶段列表、当前阶段续行轮数、评审意见与快捷操作
-- 侧栏页签：会话侧栏固定页签「阶段目标」（`staged-goals:stages`，`pinned: true`），无队列时录入总目标，有队列时看全文、编辑待开始阶段；移动端提供菜单视图
+- 侧栏页签：会话侧栏固定页签「设置阶段目标」（`staged-goals:stages`，`pinned: true`，`fallback: true`），无队列时录入总目标，有队列时看全文、编辑待开始阶段；移动端提供菜单视图
 - 自动同步：`scripts/bundled-plugins.ts`（`BUNDLED_PLUGINS` 含 `staged-goals`，同步前构建 `./gui-experimental`）
 
 ## 代码地图

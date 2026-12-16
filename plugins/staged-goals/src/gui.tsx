@@ -1,5 +1,5 @@
 // staged-goals 插件 · 界面代码包入口。
-// 注册输入框上方的「阶段目标」胶囊（与官方目标胶囊并排）、侧栏「阶段目标」页签、命令面板入口和样式。
+// 注册输入框上方的「阶段目标」胶囊（与官方目标胶囊并排）、侧栏「设置阶段目标」页签、命令面板入口和样式。
 import { createSignal, onCleanup, Show, untrack } from "solid-js"
 import {
   Command,
@@ -356,6 +356,8 @@ export default Plugin.define({
         )
       },
       pinned: true,
+      // 没有其他可回退页签时默认选中它，避免打开侧栏后内容区空白、要先点一下页签才出现内容。
+      fallback: true,
       closable: false,
     }
 

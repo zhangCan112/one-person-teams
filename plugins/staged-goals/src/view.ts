@@ -202,11 +202,11 @@ export function pillView(ctx: Context, queue: Queue, icons: StageIcons): Compose
   const step = progress(queue)
 
   if (queue.status === "planning") {
-    return { label: ctx.t("pill.planning"), icon: icons.planning, title: ctx.t("tab.title") }
+    return { label: ctx.t("pill.planning"), icon: icons.planning, title: ctx.t("pill.title") }
   }
 
   if (queue.status === "failed") {
-    return { label: ctx.t("pill.failed"), icon: icons.failed, tone: "danger", title: ctx.t("tab.title") }
+    return { label: ctx.t("pill.failed"), icon: icons.failed, tone: "danger", title: ctx.t("pill.title") }
   }
 
   if (queue.status === "done") {
@@ -214,7 +214,7 @@ export function pillView(ctx: Context, queue: Queue, icons: StageIcons): Compose
       ? ctx.t("pill.done", { total: step.total })
       : ctx.t("status.done")
 
-    return { label, icon: icons.done, tone: "success", title: ctx.t("tab.title") }
+    return { label, icon: icons.done, tone: "success", title: ctx.t("pill.title") }
   }
 
   if (queue.status === "stopped") {
@@ -222,7 +222,7 @@ export function pillView(ctx: Context, queue: Queue, icons: StageIcons): Compose
       ? ctx.t("pill.stageStopped", { current: step.current, total: step.total })
       : ctx.t("pill.stopped")
 
-    return { label, icon: icons.stopped, tone: "warning", title: ctx.t("tab.title") }
+    return { label, icon: icons.stopped, tone: "warning", title: ctx.t("pill.title") }
   }
 
   const active = currentStage(queue)
@@ -233,11 +233,11 @@ export function pillView(ctx: Context, queue: Queue, icons: StageIcons): Compose
       label: ctx.t(paused ? "pill.stagePaused" : "pill.stage", { current: step.current, total: step.total }),
       icon: paused ? icons.stopped : icons.running,
       tone: paused ? "warning" : undefined,
-      title: ctx.t("tab.title"),
+      title: ctx.t("pill.title"),
     }
   }
 
-  return { label: ctx.t("status.running"), icon: icons.running, title: ctx.t("tab.title") }
+  return { label: ctx.t("status.running"), icon: icons.running, title: ctx.t("pill.title") }
 }
 
 /** 单个阶段行的状态图标。 */

@@ -1,4 +1,4 @@
-// 侧栏「阶段目标」页签：无队列时录入总目标发起侧通道规划；有队列时展示全文与评审理由，并支持编辑待开始阶段。
+// 侧栏「设置阶段目标」页签：无队列时录入总目标发起侧通道规划；有队列时展示全文与评审理由，并支持编辑待开始阶段。
 import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
 import { usePlugin, type MountedSession } from "@opencode/plugin/gui"
 import { MAX_OBJECTIVE, MAX_OVERALL, MAX_STAGES, type Queue } from "./stages"

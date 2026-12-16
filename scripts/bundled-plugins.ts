@@ -46,8 +46,8 @@ const CONSEQUENCE: Record<(typeof BUNDLED_PLUGINS)[number], { zh: string; en: st
     en: "Proactive compaction settings cannot sync or inject reminders",
   },
   "staged-goals": {
-    zh: "阶段目标用不了：/stages 命令、输入框上方的阶段胶囊和侧栏的「阶段目标」页签都不会出现",
-    en: "Staged goals are unavailable: no /stages command, stage pill above the composer or Staged goals side tab",
+    zh: "阶段目标用不了：/stages 命令、输入框上方的阶段胶囊和侧栏的「设置阶段目标」页签都不会出现",
+    en: "Staged goals are unavailable: no /stages command, stage pill above the composer or Set staged goals side tab",
   },
   "pinpoint-tool": {
     zh: "模型用不了 Pinpoint 评审工具，Agent 不能把方案交给用户逐点批注",

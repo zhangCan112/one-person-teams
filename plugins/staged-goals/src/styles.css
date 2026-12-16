@@ -242,7 +242,7 @@
   flex-shrink: 0;
 }
 
-/* ───────── 侧栏「阶段目标」面板 ───────── */
+/* ───────── 侧栏「设置阶段目标」面板 ───────── */
 
 [data-component="staged-goals-panel"] {
   display: flex;

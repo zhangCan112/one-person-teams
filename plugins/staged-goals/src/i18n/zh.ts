@@ -1,10 +1,11 @@
 export default {
   // 页签、命令与通用标签
-  "tab.title": "阶段目标",
+  "tab.title": "设置阶段目标",
   "command.open": "打开阶段目标",
   "command.description": "为当前会话规划并管理阶段目标",
 
   // 输入框上方胶囊
+  "pill.title": "阶段目标",
   "pill.planning": "正在规划阶段…",
   "pill.stage": "阶段 {{current}}/{{total}}",
   "pill.stagePaused": "阶段 {{current}}/{{total}} · 已暂停",

@@ -1,10 +1,11 @@
 export default {
   // Tab, command & common labels
-  "tab.title": "Staged goals",
-  "command.open": "Open Staged goals",
+  "tab.title": "Set staged goals",
+  "command.open": "Open staged goals",
   "command.description": "Plan and manage multi-stage goals for the current session",
 
   // Composer pill labels
+  "pill.title": "Staged goals",
   "pill.planning": "Planning stages…",
   "pill.stage": "Stage {{current}}/{{total}}",
   "pill.stagePaused": "Stage {{current}}/{{total}} · Paused",
