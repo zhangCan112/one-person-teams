@@ -46,7 +46,7 @@ description: One Person Teams 功能手册 (feature manual) — map a user-visib
 - 中文正文，术语按 `GLOSSARY.md`：官方 OpenCode、自有 Web UI、托管服务、公开 HTTP API、初始快照、自定义插件、界面代码包。代码标识符保留原文。
 - 仓库路径写成行内代码，如 `apps/app/src/session/screen.tsx`；不写行号，行号会腐烂。官方 OpenCode 的路径写成 `官方 packages/app/src/...`，不以仓库路径的形式出现，校验脚本会跳过它。
 - 只写能减少下一次查找时间的事实：入口、所有权、数据契约、状态机、坑。不贴代码；不复述 `AGENTS.md` 已有规则，改为指向章节。
-- 一个含义只写一处：跨区事实放 `references/`，功能条目链接它。已有分析文档（如 `docs/trajectory-view-analysis.md`）只链接，不复制。
+- 一个含义只写一处：跨区事实放 `references/`，功能条目链接它。已有调研或评审文档（如 `docs/proactive-compaction-research.md`）只链接，不复制。
 - 条目控制在六十行左右；更深的细节移到 `docs/`，条目留链接。
 - 官方对应只在有价值时写：来源文件、改了什么、为什么不同。不合并官方代码，理由见 ADR 0001。
 

@@ -36,7 +36,7 @@
 - 系统提示词是服务端按当前配置现生成的，不是历史记录；什么时候变过由官方的 `type: "system"` 通知消息交代，轨迹页把它们画成环境行。检查器的概述里写明了这一点。
 - 官方没有、所以这一页不再有的三样：每一步请求发出的消息条数和哈希、不起助手消息的旁路请求（比如生成标题）、请求的原始选项（比如 `maxTokens`）。
 - 官方消息的 `tokens.output` 和 `tokens.reasoning` 是两个分开的数（DSH 的输出含推理）：合计要相加，内容就是 `output`。OpenCode 在协议层拿提供商的包含推理总生成数减去 `reasoning_tokens` 后存入 `output`（可见输出），`reasoning` 单独存；两者互斥，相加等于这一步生成总量。工具调用是模型生成的可见输出，工具名和参数算在 `output` 里；**工具执行结果不产生 token**，它进入下一步请求的输入（与系统提示词、工具定义、历史一起，缓存读写只是同一批输入的计费／缓存拆分）。节奏带的紫色只用 `reasoning`，橙色只用带工具调用步骤的 `output`，青绿只用纯回复步骤的 `output`，不算输入和缓存；某一步的 `output` 无法再拆成“正文”和“工具参数”，同一步既回复又调工具时整步可见输出归橙色。提供商不上报推理 token 时 `reasoning` 为 0，思考会被并进 `output`；当前 Alibaba／OpenAI 兼容协议会上报。每步费用经 `ctx.pricing` 与 `resolveCost` 按该助手消息自身的 `model` 与 `tokens` 精确计算（官方成本 > 0 用实际，否则有生效参考价时按单价折算，推理按输出价），并在请求的「用量」与每步用量表中展示；见 [model-pricing](model-pricing.md)。
-- 数据形状的旧审计在 `docs/trajectory-data-shapes.md`，其中关于自定义插件记录的部分已经过时；现行数据契约以本条目和 `apps/gui-plugins/src/trajectory/rows.ts` 为准。
+- 现行数据契约以本条目和 `apps/gui-plugins/src/trajectory/rows.ts` 为准；请求与系统提示词的解码在 `apps/gui-plugins/src/trajectory/prompt.ts`。
 - 筛选只看已加载的消息：最新一页，加上滚到顶后读进来的更早的页；子调用行的文字和技能调用取自子会话已同步的那一页。官方公开接口没有服务端搜索（`session.message.list` 只有 `limit`、`cursor`、`type`），搜不到还没加载的历史。
 - 文字搜的是会话消息而不是行（行上只有 120 字的预览），范围分五种：用户正文、助手正文和思考、工具名和参数、工具结果和错误、上下文行和事件行。不带字段的词在任何范围里找，`user:`、`assistant:`、`args:`、`result:`、`context:` 限定范围。`part:thinking|reply|action` 是内容类型：步骤行带思考和／或回复，工具行和子调用行是行动。
 - 分面八个：`kind`（照旧的种类分面，压缩自成一类）、`part`（内容类型）、`tool`（工具名，含子调用）、`skill`、`source`（上下文来源）、`event`（事件的消息类型）、`trigger`（压缩触发方式）、`status`。值不分大小写整项相等；不带值表示这个分面有任何一个值。

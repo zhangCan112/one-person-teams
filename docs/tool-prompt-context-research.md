@@ -245,7 +245,7 @@
   - `compact_context` 902/258、`edit` 1,505/430、`glob` 618/177、`grep` 1,077/308、`pinpoint` 1,844/527、`question` 1,414/404、`read` 880/251、`shell` 1,559/445、`skill` 462/132、`subagent` 1,888/539、`webfetch` 762/218、`websearch` 410/117、`write` 518/148、`execute` 1,189/340。
 - 因此该会话实测里：工具定义占 measured prompt 约 6.1%；系统提示词占约 6.0%；两者合计约 12.0%。如果看官方 `contextUsage` 的 `cm_catalog` bucket（工具定义 + `core/codemode`），为 5,124 token，占 70,870 的约 7.2%。长会话里历史/工具结果会进一步稀释这个占比（另一 build 长会话工具定义约占 1.4%），但**每次请求的固定开销绝对值不变**（除非工具集/权限变化）。
 
-**与仓库已有记录的对照**：`docs/trajectory-view-analysis.md:274-283` 记录的 2026-12-08（v2.4.5 时代）请求快照是系统提示词 37.5 KiB（4.4%）、工具定义 11.3 KiB（1.3%）、消息约 800 KiB（94%）；当时是 11 个直接工具定义（`docs/trajectory-data-shapes.md:27`），统计单位是请求字节/占比，不是 token，且未装后来新增的 `pinpoint-tool` / `proactive-compaction`。方向一致：消息是绝对大头，但工具定义是每请求固定前缀成本，当前 v2.5.1 在默认 build 下约 4.3k 估算 token/请求（缓存命中时以 cache read 计入）。
+**与仓库已有记录的对照**：2026-12-08（v2.4.5 时代）的请求快照记录显示系统提示词 37.5 KiB（4.4%）、工具定义 11.3 KiB（1.3%）、消息约 800 KiB（94%）；当时是 11 个直接工具定义，统计单位是请求字节/占比，不是 token，且未装后来新增的 `pinpoint-tool` / `proactive-compaction`。方向一致：消息是绝对大头，但工具定义是每请求固定前缀成本，当前 v2.5.1 在默认 build 下约 4.3k 估算 token/请求（缓存命中时以 cache read 计入）。
 
 ---
 
@@ -294,7 +294,7 @@
 - `contextUsage` 不执行 `session.context` 插件钩子，因此其 `prompt.tools` 是钩子前快照（如子会话隐藏 `compact_context`、子代理工具描述追加列表、worktree 提示等不会反映在数字里）；系统提示词里由 `OptimizePlugin` 做模型家族替换/追加的静态结果会反映，但任意自定义钩子的修改不会。
 - 未逐个协议验证所有 provider（核对了 OpenAI Chat/Responses、Anthropic Messages、Gemini 和 AI SDK 适配器；Claude Agent provider 也透传 tools，但未在运行中切换验证）。不同 provider 的 tokenizer 对同一工具 JSON 的计数可能不同。
 - 未在运行中的会话上动态切换极简模式扩展配置/自定义权限来实测“全部放开”的 token 数；第 7.2 节关于 47 个 MCP 变直接工具和技能列表的结论来自源码路径与当前目录/技能数字推断。
-- 旧版 `docs/trajectory-view-analysis.md` 的 11.3 KiB 是请求快照体积占比（v2.4.5 时期，11 个工具），与本文 token 估算不可直接换算。
+- 前述 11.3 KiB 是请求快照体积占比（v2.4.5 时期，11 个工具），与本文 token 估算不可直接换算。
 - 本次只新增了本调研文档，没有改动任何代码、配置、插件或已有文档；没有运行 typecheck/test（纯文档调研）。
 
 ---
@@ -343,7 +343,7 @@
 - `plugins/proactive-compaction/index.ts:47-95`、`plugins/proactive-compaction/lifecycle.ts:164-166,307-352`、`plugins/proactive-compaction/compaction.ts:9-27`、`plugins/proactive-compaction/reminder.ts:135-160`
 - `plugins/harness-modes/index.ts:25-83`、`plugins/harness-modes/modes.ts:21-71,93-101`、`plugins/harness-modes/minimal-config.ts:99-111`、`plugins/harness-modes/tools.ts:81-118`、`plugins/harness-modes/README.md`
 - `apps/gui-plugins/src/context/i18n/zh.ts:95`、`apps/gui-plugins/src/context/usage.ts`、`apps/gui-plugins/src/context/usage-view.tsx:112-122`
-- `.agents/skills/opt-harness-manual/features/modes.md`、`docs/trajectory-view-analysis.md:247-291`、`docs/trajectory-data-shapes.md:15-43`、`docs/upstream-2.5.1-review.md:9-15,156-164`
+- `.agents/skills/opt-harness-manual/features/modes.md`、`docs/upstream-2.5.1-review.md:9-15,156-164`
 
 **只读 HTTP 查询（2026-12-15，运行中托管服务 v2.5.1）**
 
