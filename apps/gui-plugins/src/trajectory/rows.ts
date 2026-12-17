@@ -67,7 +67,10 @@ export type Row =
       readonly id: string
       readonly index: number
       readonly created: number
+      /** 单行预览（搜索、摘要和旧调用方用）。 */
       readonly text: string
+      /** 完整的用户消息正文，账本的用户卡片显示它。 */
+      readonly body: string
       readonly messageID: string
       /** 这条消息附带的技能，正文很长，只记名字和字数。 */
       readonly skills: readonly { readonly name: string; readonly chars: number }[]
@@ -111,9 +114,20 @@ export type Row =
       readonly cost: number | undefined
       /** 失败时的错误文字。 */
       readonly error: string | undefined
+      /** 助手正文的单行预览（标签、摘要和旧调用方用）。 */
       readonly text: string
-      /** 思考（reasoning 片段）的文字预览。 */
+      /** 完整的助手回复正文（text 片段），账本的「回复」卡片显示它。 */
+      readonly reply: string
+      /** 思考（reasoning 片段）的单行预览。 */
       readonly thinking: string
+      /** 完整的思考文字（reasoning 片段），账本的「思考」卡片显示它。 */
+      readonly reasoning: string
+      /** 这一步的推理 token（思考）；官方没有报告时是 undefined。 */
+      readonly reasoningTokens: number | undefined
+      /** 这一步的可见输出 token（正文 + 工具调用参数）；官方没有报告时是 undefined。 */
+      readonly outputTokens: number | undefined
+      /** 这一步所有思考片段从开始到结束的毫秒数之和；没有计时就是 undefined。 */
+      readonly reasoningDuration: number | undefined
       readonly toolCount: number
       /** 这一步是会话里按时间排的第几次模型请求，从 1 起；每一步就是一次请求。 */
       readonly requestNumber: number
@@ -187,8 +201,8 @@ export type Row =
       /** 摘要行：一轮或一步的调用折起来后留在原地的占位。 */
       readonly kind: "summary"
       readonly id: string
-      /** 折起来的是一轮、一步的调用，还是一次调用的子调用。 */
-      readonly of: "turn" | "calls" | "subcalls"
+      /** 折起来的是一轮、一步的调用、完整过程里多出来的行动，还是一次调用的子调用。 */
+      readonly of: "turn" | "calls" | "more" | "subcalls"
       /** 被折叠的那一轮、那一步或那次调用的行 id。 */
       readonly target: string
       /** 折掉的步骤数（`of: "turn"` 时有，否则为 0）。 */
@@ -286,6 +300,26 @@ function stepText(content: readonly { type: string; text?: string }[]): string {
   return partText(content, "text")
 }
 
+/**
+ * 这一步的思考耗时：每个 reasoning 片段带 `time.created` / `time.completed`，
+ * 把所有有时刻的片段时长相加。老消息或中断的片段没有完成时刻，就不计；一个都没有就是 undefined。
+ */
+function reasoningMillis(content: readonly unknown[]): number | undefined {
+  let total = 0
+  let seen = false
+  for (const part of content) {
+    if (typeof part !== "object" || part === null) continue
+    const record = part as { type?: unknown; time?: { created?: unknown; completed?: unknown } }
+    if (record.type !== "reasoning" || !record.time) continue
+    const created = record.time.created
+    const completed = record.time.completed
+    if (typeof created !== "number" || typeof completed !== "number") continue
+    total += Math.max(0, completed - created)
+    seen = true
+  }
+  return seen ? total : undefined
+}
+
 /** 一条发出去的消息里的文字。形状不确定（字符串、`content` 字符串、`content` 片段数组），都认。 */
 export function messageText(message: unknown): string {
   if (typeof message === "string") return message
@@ -380,6 +414,7 @@ export function buildRows(
         index: turn,
         created,
         text: preview(message.text),
+        body: message.text,
         messageID: message.id,
         skills: (message.skills ?? []).map((skill) => ({ name: skill.name, chars: (skill.text ?? "").length })),
         files: message.files?.length ?? 0,
@@ -401,6 +436,8 @@ export function buildRows(
       const stepCost = resolved.kind === "actual" || resolved.kind === "reference" ? resolved.amount : message.cost
 
       stepInTurn++
+      const reply = stepText(message.content)
+      const reasoning = partText(message.content, "reasoning")
       rows.push({
         kind: "step",
         id: `step/${message.id}`,
@@ -414,9 +451,13 @@ export function buildRows(
         tokens: message.tokens ? totalTokens(message.tokens) : undefined,
         cost: stepCost,
         error: errorText(message.error),
-        /** 没写文字只调了工具时为空，界面拿思考的文字当标题。 */
-        text: preview(stepText(message.content)),
-        thinking: preview(partText(message.content, "reasoning")),
+        text: preview(reply),
+        reply,
+        thinking: preview(reasoning),
+        reasoning,
+        reasoningTokens: message.tokens?.reasoning,
+        outputTokens: message.tokens?.output,
+        reasoningDuration: reasoningMillis(message.content),
         toolCount: tools.length,
         requestNumber: requests,
         attempt: message.retry?.attempt,

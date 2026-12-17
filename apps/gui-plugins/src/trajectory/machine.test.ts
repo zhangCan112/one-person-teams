@@ -4,6 +4,8 @@ import {
   createFold,
   FOLLOW_THRESHOLD,
   leadingTurnNeedsParent,
+  PREVIEW_CALLS,
+  setCallsMode,
   toggleFold,
   toggleSelection,
   turnRows,
@@ -92,16 +94,31 @@ describe("fold", () => {
   ] as unknown as Row[]
   const ids = (shown: readonly { id: string }[]) => shown.map((row) => row.id)
 
-  test("默认：轮次正文打开，工具调用收起", () => {
+  test("默认：轮次正文打开，完整过程先露每步的行动，子调用展开", () => {
     expect(createFold()).toEqual({
       turns: "open",
-      calls: "folded",
+      calls: "open",
       subcalls: "open",
       turnExceptions: [],
       callExceptions: [],
+      callExpanded: [],
       subcallExceptions: [],
     })
     expect(ids(visibleRows(rows, createFold()))).toEqual([
+      "turn/a",
+      "step/a1",
+      "tool/a1/x",
+      "turn/b",
+      "step/b1",
+      "tool/b1/x",
+    ])
+  })
+
+  test("只看思考：每一步的行动收成一条摘要行，toolNames 是这一步的全部工具名", () => {
+    const quiet = toggleFold(createFold(), { kind: "calls" })
+    expect(quiet).toMatchObject({ calls: "folded", callExceptions: [], callExpanded: [] })
+    const shown = visibleRows(rows, quiet)
+    expect(ids(shown)).toEqual([
       "turn/a",
       "step/a1",
       "summary/calls/step/a1",
@@ -109,13 +126,73 @@ describe("fold", () => {
       "step/b1",
       "summary/calls/step/b1",
     ])
-  })
-
-  test("折叠一步的调用后，步骤行后面跟一条摘要行，toolNames 是收起的工具名", () => {
-    const shown = visibleRows(rows, createFold())
     const summary = (id: string) => shown.find((row) => row.id === id)
     expect(summary("summary/calls/step/a1")).toMatchObject({ of: "calls", target: "step/a1", steps: 0, toolNames: ["read"] })
     expect(summary("summary/calls/step/b1")).toMatchObject({ of: "calls", target: "step/b1", steps: 0, toolNames: ["bash"] })
+  })
+
+  test("完整过程：一步超过三条行动时先露前三条，其余收成「还有 N 次行动」摘要，点开列出全部", () => {
+    const names = ["read", "grep", "shell", "edit", "write"]
+    const many: Row[] = [
+      { kind: "turn", id: "turn/a" },
+      { kind: "step", id: "step/a1" },
+      ...names.map((name, index) => ({ kind: "tool", id: `tool/a1/${index}`, messageID: "a1", name })),
+      // SAFETY: `visibleRows` reads only `kind`, `id`, the tool `messageID` and `name`.
+    ] as unknown as Row[]
+    const shown = visibleRows(many, createFold())
+    expect(ids(shown)).toEqual([
+      "turn/a",
+      "step/a1",
+      "tool/a1/0",
+      "tool/a1/1",
+      "tool/a1/2",
+      "summary/more/step/a1",
+    ])
+    expect(shown.find((row) => row.id === "summary/more/step/a1")).toMatchObject({
+      kind: "summary",
+      of: "more",
+      target: "step/a1",
+      steps: names.length - PREVIEW_CALLS,
+      toolNames: ["edit", "write"],
+    })
+    const expanded = visibleRows(many, toggleFold(createFold(), { kind: "more", id: "step/a1" }))
+    expect(ids(expanded)).toEqual(["turn/a", "step/a1", ...names.map((_, index) => `tool/a1/${index}`)])
+  })
+
+  test("完整过程里双击一步可以收起它的全部行动，再双击回到先露前几条", () => {
+    const folded = toggleFold(createFold(), { kind: "step", id: "step/a1" })
+    expect(ids(visibleRows(rows, folded))).toEqual([
+      "turn/a",
+      "step/a1",
+      "summary/calls/step/a1",
+      "turn/b",
+      "step/b1",
+      "tool/b1/x",
+    ])
+    const reopened = toggleFold(folded, { kind: "step", id: "step/a1" })
+    expect(ids(visibleRows(rows, reopened))).toEqual([
+      "turn/a",
+      "step/a1",
+      "tool/a1/x",
+      "turn/b",
+      "step/b1",
+      "tool/b1/x",
+    ])
+  })
+
+  test("只看思考里单独展开一步，切回完整过程会清掉单步的展开", () => {
+    const quiet = toggleFold(createFold(), { kind: "calls" })
+    const oneOpen = toggleFold(quiet, { kind: "step", id: "step/a1" })
+    expect(ids(visibleRows(rows, oneOpen))).toEqual([
+      "turn/a",
+      "step/a1",
+      "tool/a1/x",
+      "turn/b",
+      "step/b1",
+      "summary/calls/step/b1",
+    ])
+    expect(setCallsMode(oneOpen, "open")).toMatchObject({ calls: "open", callExceptions: [], callExpanded: [] })
+    expect(setCallsMode(createFold(), "open")).toEqual(createFold())
   })
 
   test("折叠一轮后，轮次行后面跟一条摘要行，steps 是被折掉的步骤行数", () => {
@@ -145,17 +222,18 @@ describe("fold", () => {
     expect(first).not.toBe(second)
     expect(first.turnExceptions).not.toBe(second.turnExceptions)
     expect(first.callExceptions).not.toBe(second.callExceptions)
+    expect(first.callExpanded).not.toBe(second.callExpanded)
     expect(first.subcallExceptions).not.toBe(second.subcallExceptions)
   })
 
-  test("子调用默认展开，缩进挂在对应的那次调用下面；那次调用被「调用」开关藏掉时跟着一起藏", () => {
+  test("子调用默认展开，缩进挂在对应的那次调用下面；那次调用被收起时跟着一起藏", () => {
     const calls: readonly Row[] = [
       { kind: "subtool", id: "subtool/s/m/t1", call: "tool/a1/x", name: "read" },
       { kind: "subtool", id: "subtool/s/m/t2", call: "tool/a1/x", name: "grep" },
       // SAFETY: `visibleRows` reads only `kind`, `id`, `call` and the tool `name` of a subcall row.
     ] as unknown as Row[]
     const nested = (base: readonly Row[], extra: readonly Row[]) => [...base, ...extra]
-    const open = toggleFold(createFold(), { kind: "calls" })
+    const open = createFold()
     expect(ids(visibleRows(nested(rows, calls), open))).toEqual([
       "turn/a",
       "step/a1",
@@ -185,7 +263,7 @@ describe("fold", () => {
       // SAFETY: `visibleRows` reads only `kind`, `id`, `call` and the tool `name` of a subcall row.
     ] as unknown as Row[]
     const nested = (base: readonly Row[], extra: readonly Row[]) => [...base, ...extra]
-    const open = toggleFold(createFold(), { kind: "calls" })
+    const open = createFold()
     const folded = toggleFold(open, { kind: "subcalls" })
     expect(folded).toMatchObject({ subcalls: "folded", subcallExceptions: [] })
     const shown = visibleRows(nested(rows, calls), folded)
@@ -231,10 +309,11 @@ describe("fold", () => {
     const folded = toggleFold(createFold(), { kind: "all", turns: everyTurn })
     expect(folded).toEqual({
       turns: "open",
-      calls: "folded",
+      calls: "open",
       subcalls: "open",
       turnExceptions: everyTurn,
       callExceptions: [],
+      callExpanded: [],
       subcallExceptions: [],
     })
     expect(allTurnsFolded(folded, everyTurn)).toBe(true)
@@ -250,10 +329,11 @@ describe("fold", () => {
     const expanded = toggleFold(folded, { kind: "all", turns: everyTurn })
     expect(expanded).toEqual({
       turns: "open",
-      calls: "folded",
+      calls: "open",
       subcalls: "open",
       turnExceptions: [],
       callExceptions: [],
+      callExpanded: [],
       subcallExceptions: [],
     })
     expect(allTurnsFolded(expanded, everyTurn)).toBe(false)
@@ -287,10 +367,11 @@ describe("fold", () => {
     expect(allTurnsFolded(globally, everyTurn)).toBe(true)
     expect(toggleFold(globally, { kind: "all", turns: everyTurn })).toEqual({
       turns: "open",
-      calls: "folded",
+      calls: "open",
       subcalls: "open",
       turnExceptions: [],
       callExceptions: [],
+      callExpanded: [],
       subcallExceptions: [],
     })
 
@@ -298,10 +379,11 @@ describe("fold", () => {
     expect(allTurnsFolded(oneOpen, everyTurn)).toBe(false)
     expect(toggleFold(oneOpen, { kind: "all", turns: everyTurn })).toEqual({
       turns: "open",
-      calls: "folded",
+      calls: "open",
       subcalls: "open",
       turnExceptions: everyTurn,
       callExceptions: [],
+      callExpanded: [],
       subcallExceptions: [],
     })
   })
@@ -311,18 +393,25 @@ describe("fold", () => {
     expect(ids(visibleRows(rows, one))).toEqual([
       "turn/a",
       "step/a1",
-      "tool/a1/x",
+      "summary/calls/step/a1",
+      "turn/b",
+      "step/b1",
+      "tool/b1/x",
+    ])
+    const all = toggleFold(one, { kind: "calls" })
+    expect(all).toMatchObject({ calls: "folded", callExceptions: [] })
+    expect(ids(visibleRows(rows, all))).toEqual([
+      "turn/a",
+      "step/a1",
+      "summary/calls/step/a1",
       "turn/b",
       "step/b1",
       "summary/calls/step/b1",
     ])
-    const all = toggleFold(one, { kind: "calls" })
-    expect(all).toMatchObject({ calls: "open", callExceptions: [] })
-    expect(visibleRows(rows, all)).toHaveLength(rows.length)
-    const folded = toggleFold(all, { kind: "step", id: "step/b1" })
-    expect(ids(visibleRows(rows, folded))).not.toContain("tool/b1/x")
-    expect(ids(visibleRows(rows, folded))).toContain("tool/a1/x")
-    expect(ids(visibleRows(rows, folded))).toContain("summary/calls/step/b1")
+    const reopened = toggleFold(all, { kind: "step", id: "step/b1" })
+    expect(ids(visibleRows(rows, reopened))).toContain("tool/b1/x")
+    expect(ids(visibleRows(rows, reopened))).not.toContain("tool/a1/x")
+    expect(ids(visibleRows(rows, reopened))).toContain("summary/calls/step/a1")
   })
 
   test("收起的轮次只剩轮次行和摘要行；单独翻一个轮次和整体相反", () => {
@@ -334,7 +423,7 @@ describe("fold", () => {
       "summary/turn/turn/a",
       "turn/b",
       "step/b1",
-      "summary/calls/step/b1",
+      "tool/b1/x",
     ])
   })
 

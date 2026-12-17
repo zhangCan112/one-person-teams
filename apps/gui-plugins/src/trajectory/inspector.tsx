@@ -97,6 +97,10 @@ const KIND_SUBCALL = {
   color: "color-mix(in srgb, var(--icon-warning-active) 62%, var(--text-weak))",
   background: "color-mix(in srgb, var(--icon-warning-active) 9%, transparent)",
 } as const
+const KIND_REPLY = {
+  color: "var(--trj-reply)",
+  background: "color-mix(in srgb, var(--trj-reply) 12%, transparent)",
+} as const
 const KIND_NEUTRAL = { color: "var(--text-base)", background: "var(--background-weak)" } as const
 
 /** 行的种类标签：文案和颜色都按行的种类来，和账本里的完全一样。 */
@@ -105,8 +109,9 @@ function kindOf(row: Row): { labelKey: string; color: string; background: string
     case "turn":
       return { labelKey: "kind.user", ...KIND_USER }
     case "step":
-      // 和账本里的标签同一条规则：写了字、思考过的是「助手」，只调了工具的是「工具」。
-      return stepKind(row) === "tool" ? { labelKey: "kind.tool", ...KIND_TOOL } : { labelKey: "kind.assistant", ...KIND_ASSISTANT }
+      // 和账本里的写法对齐：只调了工具的是「工具」，有思考的是「思考」，只有正文的是「回复」。
+      if (stepKind(row) === "tool") return { labelKey: "kind.tool", ...KIND_TOOL }
+      return row.reasoning ? { labelKey: "kind.thinking", ...KIND_ASSISTANT } : { labelKey: "kind.reply", ...KIND_REPLY }
     case "tool":
       return { labelKey: "kind.tool", ...KIND_TOOL }
     case "subtool":
@@ -569,8 +574,8 @@ function MarkdownText(props: { text: string }) {
   )
 }
 
-/** 步骤的预览：先思考（有才列），再正文。 */
-function StepPreview(props: { message: SessionMessageAssistant | undefined }) {
+/** 步骤的预览：先思考（有才列，右边标思考耗时），再正文。 */
+function StepPreview(props: { message: SessionMessageAssistant | undefined; thinkingDuration?: number | undefined }) {
   const ctx = usePlugin<typeof definition>()
   const thinking = () => contentText(props.message?.content, "reasoning")
   const body = () => contentText(props.message?.content, "text")
@@ -579,12 +584,32 @@ function StepPreview(props: { message: SessionMessageAssistant | undefined }) {
       <Show when={thinking()} keyed>
         {(text) => (
           <div class="flex flex-col">
-            <div class="px-3.5 pt-2 text-[13px] font-bold text-[var(--text-strong)]">{ctx.t("record.thinking")}</div>
+            <div class="flex items-center gap-2 px-3.5 pt-2">
+              <span class="text-[13px] font-bold text-[var(--text-strong)]">{ctx.t("record.thinking")}</span>
+              <Show when={props.thinkingDuration} keyed>
+                {(ms) => (
+                  <span class="ml-auto shrink-0 rounded-[4px] bg-[var(--background-weak)] px-1.5 py-0.5 text-[10.5px] leading-[14px] font-medium text-[var(--text-weak)] tabular-nums">
+                    {ctx.t("record.thinkingTime", {
+                      duration: ctx.t("unit.seconds", { value: (ms / 1_000).toFixed(1) }),
+                    })}
+                  </span>
+                )}
+              </Show>
+            </div>
             <MarkdownText text={text} />
           </div>
         )}
       </Show>
-      <MarkdownText text={body()} />
+      <Show when={body()} keyed>
+        {(text) => (
+          <div class="flex flex-col">
+            <Show when={thinking()}>
+              <div class="px-3.5 pt-2 text-[13px] font-bold text-[var(--text-strong)]">{ctx.t("record.reply")}</div>
+            </Show>
+            <MarkdownText text={text} />
+          </div>
+        )}
+      </Show>
     </div>
   )
 }
@@ -594,7 +619,10 @@ function PreviewContent(props: { row: MessageRow; message: SessionMessageInfo | 
   return (
     <Switch>
       <Match when={props.row?.kind === "step"}>
-        <StepPreview message={assistantOf(props.message)} />
+        <StepPreview
+          message={assistantOf(props.message)}
+          thinkingDuration={props.row.kind === "step" ? props.row.reasoningDuration : undefined}
+        />
       </Match>
       <Match when={props.row.kind === "turn" || props.row.kind === "context"}>
         <MarkdownText text={messageTextOf(props.message)} />

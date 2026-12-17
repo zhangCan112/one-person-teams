@@ -11,12 +11,15 @@ import { rowKind, type CompactionTrigger, type ContextSource, type Row, type Row
 // --- 字段 ---
 
 /** 分面：按值筛。值不分大小写、整项相等；不带值（`skill:`）表示这个分面有任何一个值。 */
-export type FacetField = "kind" | "tool" | "skill" | "source" | "event" | "trigger" | "status"
+export type FacetField = "kind" | "part" | "tool" | "skill" | "source" | "event" | "trigger" | "status"
 /** 文字范围：用户正文、助手正文和思考、工具名和参数、工具结果和错误、上下文行和事件行的文字。 */
 export type TextField = "user" | "assistant" | "args" | "result" | "context"
 export type Field = FacetField | TextField
 
-const FACET_FIELDS: readonly FacetField[] = ["kind", "tool", "skill", "source", "event", "trigger", "status"]
+/** 账本里的内容类型：步骤里的思考、回复，以及行动（工具调用）。 */
+export type ContentPart = "thinking" | "reply" | "action"
+
+const FACET_FIELDS: readonly FacetField[] = ["kind", "part", "tool", "skill", "source", "event", "trigger", "status"]
 const TEXT_FIELDS: readonly TextField[] = ["user", "assistant", "args", "result", "context"]
 
 /** 全部字段，也是候选列表里的先后。 */
@@ -116,6 +119,8 @@ export type Status = "completed" | "error" | "running"
 /** 一行在各分面上的值。 */
 export type Facets = {
   readonly kind?: RowKind
+  /** 内容类型：步骤行可以有思考和回复（可同时有），工具行和子调用行是行动。 */
+  readonly parts?: readonly ContentPart[]
   /** 工具行和子调用行的工具名。 */
   readonly tool?: string
   /** 记着技能调用的行：带 @ 的轮次行、skill 工具调用行、「技能」事件行。 */
@@ -136,9 +141,13 @@ export function rowFacets(row: Row, skills: readonly SkillUse[] = NO_SKILLS): Fa
   switch (row.kind) {
     case "turn":
       return { kind: "user", ...uses }
-    case "step":
+    case "step": {
+      const parts: ContentPart[] = []
+      if (row.reasoning || row.thinking) parts.push("thinking")
+      if (row.reply || row.text) parts.push("reply")
       return {
         kind: rowKind(row),
+        ...(parts.length > 0 ? { parts } : {}),
         ...(row.error !== undefined
           ? { status: "error" as const }
           : row.duration !== undefined
@@ -146,9 +155,16 @@ export function rowFacets(row: Row, skills: readonly SkillUse[] = NO_SKILLS): Fa
             : {}),
         ...uses,
       }
+    }
     case "tool":
     case "subtool":
-      return { kind: row.kind, tool: row.name, status: row.status === "streaming" ? "running" : row.status, ...uses }
+      return {
+        kind: row.kind,
+        parts: ["action"],
+        tool: row.name,
+        status: row.status === "streaming" ? "running" : row.status,
+        ...uses,
+      }
     case "context":
       return { kind: "context", source: row.source, ...uses }
     case "system":
@@ -170,6 +186,8 @@ function facetValues(facets: Facets, field: FacetField): readonly string[] {
   switch (field) {
     case "kind":
       return facets.kind ? [facets.kind] : []
+    case "part":
+      return facets.parts ?? []
     case "tool":
       return facets.tool ? [facets.tool] : []
     case "skill":
@@ -473,10 +491,11 @@ export function facetCounts(index: FilterIndex, terms: readonly Term[], field: F
   return [...counts.values()].sort((left, right) => right.count - left.count || left.value.localeCompare(right.value))
 }
 
-/** 快捷芯片上的数：种类和技能之外的条件照算，种类和技能自己的条件不算。 */
+/** 快捷芯片上的数：种类、内容类型和技能之外的条件照算，它们自己的条件不算。 */
 export type QuickCounts = {
   readonly all: number
   readonly kinds: Readonly<Record<RowKind, number>>
+  readonly parts: Readonly<Record<ContentPart, number>>
   readonly skills: number
   /** 技能调用里用户 @ 点名的行数、模型调用的行数。 */
   readonly mentioned: number
@@ -484,8 +503,9 @@ export type QuickCounts = {
 }
 
 export function quickCounts(index: FilterIndex, terms: readonly Term[]): QuickCounts {
-  const groups = group(terms.filter((term) => term.field !== "kind" && term.field !== "skill"))
+  const groups = group(terms.filter((term) => term.field !== "kind" && term.field !== "part" && term.field !== "skill"))
   const kinds: Record<RowKind, number> = { user: 0, assistant: 0, tool: 0, subtool: 0, context: 0, system: 0, compaction: 0, event: 0 }
+  const parts: Record<ContentPart, number> = { thinking: 0, reply: 0, action: 0 }
   let all = 0
   let skills = 0
   let mentioned = 0
@@ -496,13 +516,14 @@ export function quickCounts(index: FilterIndex, terms: readonly Term[]): QuickCo
     const facet = index.facets.get(id)
     if (!facet) continue
     if (facet.kind) kinds[facet.kind]++
+    for (const part of new Set(facet.parts ?? [])) parts[part]++
     const uses = facet.skills ?? NO_SKILLS
     if (uses.length === 0) continue
     skills++
     if (uses.some((use) => use.route === "user")) mentioned++
     if (uses.some((use) => use.route === "model")) called++
   }
-  return { all, kinds, skills, mentioned, called }
+  return { all, kinds, parts, skills, mentioned, called }
 }
 
 // --- 候选 ---

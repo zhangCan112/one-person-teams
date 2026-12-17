@@ -1,62 +1,577 @@
 /*
- * 轨迹账本的样式：照 DSH 的记录表画的一行（docs/trajectory-dsh-ui-parity.md「账本」一节）。
- * 颜色只用「配色映射」表里的主题变量和 color-mix，不写 Tailwind 调色板类名。
+ * 轨迹页的样式：工具栏、会话节奏带和账本。账本按「AI 工作日记」画：
+ * 用户轮次（蓝）→ 思考（淡紫卡片）→ 回复（描边卡片）→ 行动（琥珀竖线下的等宽两行）→ 环境行（灰细行）。
+ * 颜色只用主题 CSS 变量和 color-mix，不写 Tailwind 调色板类名。
  */
 
-/*
- * 种类标签和时间概览条共用的四种颜色。主题的 `--icon-*-active` 在浅色主题里偏暗（琥珀是棕色、紫偏灰），
- * 标签和概览条看着发闷；这里换成调色板里饱和的一级（DSH 的琥珀、紫、绿也是这样）。
- * `--trj-*-bg` 是标签的底色：本色掺透明，行的悬停和选中底色透得上来。
- * `--trj-*-bar` 是概览条上小条的颜色：8px 高的小条比 10px 的字经得起更亮的一级。
- * 深色主题换成亮的一级，底色加浓。
- */
 .trj-root {
   --trj-blue: var(--text-interactive-base);
   --trj-purple: var(--v2-purple-700);
+  --trj-purple-line: var(--v2-purple-600);
   --trj-orange: var(--v2-orange-800);
   --trj-green: var(--v2-green-800);
   --trj-purple-bar: var(--v2-purple-600);
   --trj-orange-bar: var(--v2-orange-600);
   --trj-green-bar: var(--v2-green-600);
-  --trj-blue-bg: color-mix(in srgb, var(--trj-blue) 10%, transparent);
-  --trj-purple-bg: color-mix(in srgb, var(--trj-purple) 12%, transparent);
+  --trj-blue-bg: color-mix(in srgb, var(--trj-blue) 6%, transparent);
+  --trj-blue-border: color-mix(in srgb, var(--trj-blue) 16%, transparent);
+  --trj-purple-bg: color-mix(in srgb, var(--trj-purple) 6%, transparent);
+  --trj-purple-border: color-mix(in srgb, var(--trj-purple) 17%, transparent);
   --trj-orange-bg: color-mix(in srgb, var(--trj-orange-bar) 13%, transparent);
+  --trj-orange-line: color-mix(in srgb, var(--trj-orange-bar) 36%, transparent);
   --trj-green-bg: color-mix(in srgb, var(--trj-green-bar) 14%, transparent);
+  --trj-reply: color-mix(in srgb, var(--v2-green-800) 62%, var(--text-interactive-base));
+  --trj-reply-bar: color-mix(in srgb, var(--v2-green-600) 62%, var(--text-interactive-base));
+  --trj-reply-bg: var(--background-strong);
+  --trj-reply-border: color-mix(in srgb, var(--trj-reply) 18%, transparent);
+  --trj-think-text: color-mix(in srgb, var(--trj-purple) 18%, var(--text-strong));
+  --trj-user-text: color-mix(in srgb, var(--trj-blue) 14%, var(--text-strong));
+  --trj-action-name: color-mix(in srgb, var(--trj-orange) 78%, var(--text-strong));
+  --trj-rail: color-mix(in srgb, var(--trj-purple) 16%, var(--border-weaker-base));
 }
 
 @media (prefers-color-scheme: dark) {
   .trj-root {
     --trj-purple: var(--v2-purple-400);
+    --trj-purple-line: var(--v2-purple-400);
     --trj-orange: var(--v2-orange-500);
     --trj-green: var(--v2-green-500);
     --trj-purple-bar: var(--v2-purple-300);
     --trj-orange-bar: var(--v2-orange-400);
     --trj-green-bar: var(--v2-green-400);
-    --trj-blue-bg: color-mix(in srgb, var(--trj-blue) 22%, transparent);
-    --trj-purple-bg: color-mix(in srgb, var(--trj-purple) 22%, transparent);
-    --trj-orange-bg: color-mix(in srgb, var(--trj-orange) 22%, transparent);
-    --trj-green-bg: color-mix(in srgb, var(--trj-green) 22%, transparent);
+    --trj-blue-bg: color-mix(in srgb, var(--trj-blue) 14%, transparent);
+    --trj-blue-border: color-mix(in srgb, var(--trj-blue) 24%, transparent);
+    --trj-purple-bg: color-mix(in srgb, var(--trj-purple) 14%, transparent);
+    --trj-purple-border: color-mix(in srgb, var(--trj-purple) 28%, transparent);
+    --trj-orange-bg: color-mix(in srgb, var(--trj-orange) 18%, transparent);
+    --trj-orange-line: color-mix(in srgb, var(--trj-orange-bar) 32%, transparent);
+    --trj-green-bg: color-mix(in srgb, var(--trj-green-bar) 18%, transparent);
+    --trj-reply: color-mix(in srgb, var(--v2-green-400) 52%, var(--text-interactive-base));
+    --trj-reply-bar: color-mix(in srgb, var(--v2-green-400) 58%, var(--text-interactive-base));
+    --trj-reply-bg: var(--background-strong);
+    --trj-reply-border: color-mix(in srgb, var(--trj-reply) 28%, transparent);
+    --trj-rail: color-mix(in srgb, var(--trj-purple) 22%, var(--border-weaker-base));
   }
 }
 
-/* 滚动容器的父级是容器查询的容器：工具行两栏的 36cqw 和窄屏（≤620px）的判断都以它为准。 */
+/* 滚动容器的父级是容器查询的容器：窄屏的留白以它为准。 */
 .trj-container {
   container: trajectory-ledger / inline-size;
 }
 
-/* --- 一行 --- */
+/* ─────────────────────────────── 工具栏 ─────────────────────────────── */
+
+.trj-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  flex: none;
+  width: 100%;
+  background: var(--background-strong);
+  border-bottom: 0.5px solid var(--border-weaker-base);
+}
+
+.trj-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 16px 6px;
+}
+
+.trj-mode {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--background-weak);
+}
+
+.trj-mode-btn {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--text-weak);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .trj-mode-btn:hover {
+    color: var(--text-base);
+  }
+}
+
+.trj-mode-btn[aria-pressed="true"] {
+  background: var(--background-strong);
+  color: var(--text-strong);
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text-strong) 10%, transparent);
+}
+
+.trj-stats {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--text-weak);
+  white-space: nowrap;
+}
+
+.trj-stats b {
+  color: var(--text-base);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.trj-stats-sep {
+  color: var(--text-weaker);
+}
+
+.trj-toolbar-right {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.trj-filter {
+  position: relative;
+  display: flex;
+  flex: 1 1 220px;
+  align-items: center;
+  gap: 5px;
+  max-width: 300px;
+  min-width: 150px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--border-weaker-base);
+  border-radius: 7px;
+  background: var(--background-base);
+}
+
+.trj-filter:focus-within {
+  border-color: var(--text-interactive-base);
+  background: var(--background-strong);
+}
+
+.trj-filter-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--text-strong);
+  outline: none;
+}
+
+.trj-filter-input::placeholder {
+  color: var(--text-weaker);
+}
+
+.trj-filter-count {
+  flex: none;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-weaker);
+  font-variant-numeric: tabular-nums;
+}
+
+.trj-filter-clear {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-weaker);
+  cursor: pointer;
+}
+
+.trj-filter-clear:hover {
+  color: var(--text-strong);
+}
+
+.trj-tool-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-weak);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .trj-tool-btn:hover {
+    background: var(--background-weak);
+    color: var(--text-strong);
+  }
+}
+
+.trj-tool-btn:focus-visible,
+.trj-mode-btn:focus-visible,
+.trj-chip:focus-visible,
+.trj-expand:focus-visible,
+.trj-filter-clear:focus-visible {
+  outline: 1px solid var(--text-interactive-base);
+  outline-offset: 1px;
+}
+
+.trj-tool-btn[aria-pressed="true"] {
+  background: var(--background-weak);
+  color: var(--text-strong);
+}
+
+.trj-tool-icon {
+  font-family: var(--font-family-mono);
+  font-size: 13px;
+  line-height: 14px;
+  color: var(--text-weak);
+}
+
+.trj-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 0 12px 8px;
+}
+
+.trj-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-weak);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .trj-chip:hover {
+    background: var(--background-weak);
+    color: var(--text-base);
+  }
+}
+
+.trj-chip[aria-pressed="true"] {
+  background: var(--background-weak);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.trj-chip-count {
+  color: var(--text-weaker);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.trj-chip[aria-pressed="true"] .trj-chip-count {
+  color: var(--text-weak);
+}
+
+.trj-chip-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-weaker);
+}
+
+.trj-dot-user {
+  background: var(--trj-blue);
+}
+
+.trj-dot-assistant {
+  background: var(--trj-purple-line);
+}
+
+.trj-dot-reply {
+  background: var(--trj-reply-bar);
+}
+
+.trj-dot-tool {
+  background: var(--trj-orange-bar);
+}
+
+.trj-dot-subtool {
+  background: color-mix(in srgb, var(--trj-orange-bar) 55%, var(--text-weaker));
+}
+
+.trj-dot-context {
+  background: var(--trj-green-bar);
+}
+
+/* ─────────────────────────────── 会话节奏带 ─────────────────────────────── */
+
+.trj-rhythm {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  /* 最多露出五行（5 × 34 + 4 × 2 + 上下留白 18 + 边框 2）；更多轮次在带内滚动，不撑高页面。 */
+  max-height: 198px;
+  margin: 8px 16px 0;
+  padding: 9px 10px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-weaker-base);
+  border-radius: 10px;
+  background: var(--background-base);
+}
+
+.trj-rhythm-row {
+  display: grid;
+  flex: none;
+  grid-template-columns: 60px minmax(0, 1fr) 232px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 6px;
+  border-radius: 6px;
+}
+
+.trj-rhythm-row[aria-current="true"] {
+  background: color-mix(in srgb, var(--trj-purple) 8%, transparent);
+}
+
+.trj-rhythm-turn-btn {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--text-weak);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .trj-rhythm-turn-btn:hover {
+    color: var(--text-strong);
+  }
+}
+
+.trj-rhythm-turn-btn:focus-visible,
+.trj-rhythm-step:focus-visible {
+  outline: 1px solid var(--text-interactive-base);
+  outline-offset: 1px;
+}
+
+.trj-rhythm-row[aria-current="true"] .trj-rhythm-turn-btn {
+  color: var(--trj-purple-line);
+  font-weight: 700;
+}
+
+.trj-rhythm-ribbon {
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  min-width: 0;
+  height: 14px;
+  overflow: hidden;
+}
+
+.trj-rhythm-step {
+  display: flex;
+  flex: 0 0 4px;
+  align-items: stretch;
+  min-width: 0;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  overflow: hidden;
+  cursor: pointer;
+  transition: filter 0.12s ease, box-shadow 0.12s ease;
+}
+
+.trj-rhythm-step:hover,
+.trj-rhythm-step:focus-visible {
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 0 0 1.5px var(--background-base), 0 0 0 3px var(--trj-purple-line);
+}
+
+.trj-rhythm-step[data-error] {
+  box-shadow: inset 0 0 0 1px var(--icon-critical-base);
+}
+
+.trj-rhythm-think {
+  flex: 1 1 0;
+  min-width: 0;
+  background: var(--trj-purple-bar);
+}
+
+.trj-rhythm-act {
+  flex: none;
+  min-width: 2px;
+  background: var(--trj-orange-bar);
+  cursor: pointer;
+}
+
+.trj-rhythm-act:hover {
+  background: color-mix(in srgb, var(--trj-orange-bar) 82%, var(--icon-critical-base));
+}
+
+.trj-rhythm-reply {
+  flex: none;
+  min-width: 2px;
+  background: var(--trj-reply-bar);
+}
+
+.trj-rhythm-empty {
+  display: inline-flex;
+  align-items: center;
+  height: 14px;
+  padding: 0 8px;
+  border-radius: 3px;
+  background: var(--background-weak);
+  color: var(--text-weaker);
+  font-size: 10.5px;
+  line-height: 14px;
+}
+
+.trj-rhythm-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  min-width: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.trj-rhythm-meta-line {
+  color: var(--text-base);
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.trj-rhythm-meta-tools {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-weak);
+  font-size: 10px;
+  line-height: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trj-rhythm-tip {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: 360px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--text-strong);
+  color: var(--background-base);
+  box-shadow: var(--v2-elevation-raised);
+  font-size: 11.5px;
+  line-height: 17px;
+  pointer-events: none;
+}
+
+.trj-rhythm-tip-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  font-weight: 700;
+}
+
+.trj-rhythm-tip-badge {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--background-base) 16%, transparent);
+  color: color-mix(in srgb, var(--background-base) 82%, var(--trj-purple-line));
+  font-size: 9.5px;
+  line-height: 14px;
+  font-weight: 600;
+}
+
+.trj-rhythm-tip-badge-error {
+  color: color-mix(in srgb, var(--background-base) 78%, var(--icon-critical-base));
+}
+
+.trj-rhythm-tip-row {
+  color: color-mix(in srgb, var(--background-base) 78%, var(--text-strong));
+  font-variant-numeric: tabular-nums;
+}
+
+.trj-rhythm-tip-tools {
+  color: color-mix(in srgb, var(--trj-orange-bar) 72%, var(--background-base));
+}
+
+.trj-rhythm-tip-hint {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--background-base) 16%, transparent);
+  color: color-mix(in srgb, var(--background-base) 62%, var(--text-strong));
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+/* ─────────────────────────────── 账本：通用 ─────────────────────────────── */
 
 .trj-row {
   position: relative;
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: start;
   box-sizing: border-box;
-  /* 高度由虚拟列表按行给（普通 30、摘要 20），行占满外层定位的格子。 */
-  height: 100%;
-  /* 只有右内边距：请求圆点、竖轨、轮次标签都锚在行左缘（left:0 / left:12px），
-     DSH 里它们贴着表格左缘；左边的留白由事件格自己的 padding-left 让出来。 */
-  padding: 0 8px 0 0;
-  border-bottom: 0.5px solid var(--border-weaker-base);
+  width: 100%;
   color: var(--text-strong);
   font-size: 12px;
   cursor: default;
@@ -67,14 +582,16 @@
   box-shadow: inset 0 0 0 1px var(--text-interactive-base);
 }
 
-@media (hover: hover) {
-  .trj-row:not([data-selected]):hover {
-    background: var(--background-weak);
-  }
-}
-
-.trj-row[data-selected] {
-  background: var(--background-strong);
+.trj-row[data-selected]::before {
+  content: "";
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--text-interactive-base);
 }
 
 /* 概览条框选了区间，区间之外的行淡下去（选中的行不淡）。 */
@@ -82,50 +599,107 @@
   opacity: 0.24;
 }
 
-/* 一轮（或「轮次之间」）的第一行：上沿一条 2px 的分隔线。
-   表的第一行的线在滚动容器顶端之外（top:-1px），被裁掉，看不见。 */
-.trj-row[data-section-start]::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  top: -1px;
-  right: 0;
-  left: 0;
-  height: 2px;
-  background: var(--border-weaker-base);
-  pointer-events: none;
+.trj-row-turn {
+  padding: 16px 16px 0 0;
+  cursor: pointer;
 }
 
-/* 摘要行：折起来的一轮或一步留在原地的占位，点它展开。 */
+.trj-row-step {
+  padding: 14px 16px 0 0;
+  cursor: pointer;
+}
+
+.trj-row-action {
+  padding: 0 16px 0 0;
+}
+
+.trj-row-action[data-last] {
+  padding-bottom: 14px;
+}
+
 .trj-row-summary {
   cursor: pointer;
 }
 
-/* --- 事件格 --- */
+.trj-row-summary-turn {
+  padding: 4px 16px 10px 0;
+  cursor: pointer;
+}
 
-.trj-event {
+.trj-row-env {
+  padding: 5px 16px 5px 0;
+  cursor: pointer;
+}
+
+.trj-row[data-kind="system"] {
+  padding-top: 12px;
+  padding-bottom: 6px;
+}
+
+.trj-row-env:hover {
+  background: color-mix(in srgb, var(--text-strong) 3%, transparent);
+}
+
+.trj-gutter {
+  position: relative;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 100%;
+}
+
+.trj-main {
   display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: flex-end;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.trj-row-step > .trj-main {
+  padding-bottom: 8px;
+}
+
+.trj-rail-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 32px;
+  width: 1px;
+  background: var(--trj-rail);
+  pointer-events: none;
+}
+
+.trj-row-step .trj-rail-line {
+  top: 22px;
+}
+
+.trj-step-num {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 22px;
+  display: grid;
+  place-items: center;
   box-sizing: border-box;
-  width: 94px;
-  height: 100%;
-  padding: 0 4px 0 36px;
-  overflow: visible;
+  width: 22px;
+  height: 22px;
+  border: 1px solid color-mix(in srgb, var(--trj-purple) 26%, var(--border-weaker-base));
+  border-radius: 50%;
+  background: var(--background-strong);
+  color: color-mix(in srgb, var(--trj-purple) 78%, var(--text-base));
+  font-family: var(--font-family-mono);
+  font-size: 9.5px;
+  line-height: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
 }
 
-.trj-event:where(:lang(en)) {
-  width: 144px;
-}
-
-/* --- 请求圆点 --- */
-
+/* 请求圆点：点它打开这一步的请求检查器。 */
 .trj-request {
   position: absolute;
   z-index: 6;
-  top: -8px;
-  left: 12px;
+  top: 3px;
+  left: 3px;
   width: 16px;
   height: 16px;
   padding: 0;
@@ -143,7 +717,7 @@
   height: 5px;
   border-radius: 50%;
   background: var(--text-weaker);
-  box-shadow: 0 0 0 2px var(--background-base);
+  box-shadow: 0 0 0 2px var(--background-strong);
 }
 
 .trj-request:focus-visible {
@@ -160,7 +734,6 @@
   }
 }
 
-/* 出错的请求：悬停和聚焦时也是红的。 */
 .trj-request[data-error]::before,
 .trj-request[data-error]:focus-visible::before {
   background: var(--icon-critical-base);
@@ -172,182 +745,250 @@
   }
 }
 
-/* --- 轮次竖轨、选中竖条 --- */
-
-.trj-turn-rail,
-.trj-selection-rail {
-  position: absolute;
-  left: 0;
-  pointer-events: none;
-}
-
-/* 当前轮次的每一行左侧的浅色竖条。 */
-.trj-turn-rail {
-  z-index: 4;
-  top: -1px;
-  bottom: -1px;
-  width: 2px;
-  background: color-mix(in srgb, var(--text-interactive-base) 22%, var(--background-base));
-}
-
-/* 选中行左侧的强调色竖条。 */
-.trj-selection-rail {
-  z-index: 5;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--text-interactive-base);
-}
-
-/* --- 轮次标签 --- */
-
-.trj-turn-label {
-  position: absolute;
-  z-index: 3;
-  top: 0;
-  left: 0;
-  display: inline-grid;
-  align-items: center;
-  box-sizing: border-box;
-  width: max-content;
-  padding: 1px 5px;
-  border-radius: 0 0 2px 2px;
-  color: var(--text-weak);
-  background: var(--background-weak);
-  font: 8px/10px var(--font-family-mono);
-  font-variant-numeric: tabular-nums;
-  user-select: none;
-  white-space: nowrap;
-}
-
-.trj-turn-label-active {
-  color: color-mix(in srgb, var(--text-interactive-base) 55%, var(--text-weak));
-  background: color-mix(in srgb, var(--text-interactive-base) 22%, var(--background-base));
-}
-
-/* 两段文字叠在同一格里：宽的时候写「第 N 轮」，窄的时候只写「#N」。 */
-.trj-turn-label-full,
-.trj-turn-label-compact {
-  grid-area: 1 / 1;
-  max-width: 64px;
-  overflow: hidden;
-  opacity: 1;
-  white-space: nowrap;
-}
-
-.trj-turn-label-compact {
-  max-width: 0;
-  opacity: 0;
-}
-
-/* --- 种类标签 --- */
-
-.trj-kind {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  box-sizing: border-box;
-  height: 19px;
-  padding: 0 5px;
-  border-radius: 2px;
-  font-size: 10px;
-  line-height: 16px;
-  font-weight: 650;
-  letter-spacing: 0.035em;
-  white-space: nowrap;
-  user-select: none;
-}
-
-/* 文字和图标叠在同一格里：宽的时候写字，窄表（≤620px）只留图标。 */
-.trj-kind-label,
-.trj-kind-icon {
-  grid-area: 1 / 1;
+/* 轮次标签（用户卡片的章节起点）。 */
+.trj-turn-tag {
   display: inline-flex;
   align-items: center;
-  overflow: hidden;
-  opacity: 1;
-}
-
-.trj-kind-icon {
-  max-width: 0;
-  opacity: 0;
-  color: inherit;
-  font-size: 13px;
-}
-
-.trj-kind-user {
+  height: 19px;
+  margin-top: 2px;
+  margin-left: 10px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: var(--trj-blue-bg);
   color: var(--trj-blue);
+  font-size: 10.5px;
+  line-height: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* 卡片头：左边的种类标签 + 右边的展开按钮。 */
+.trj-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 16px;
+  margin-bottom: 4px;
+}
+
+.trj-card-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  line-height: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.trj-card-label svg {
+  flex: none;
+}
+
+.trj-label-user {
+  color: var(--trj-blue);
+}
+
+.trj-label-think {
+  color: var(--trj-purple-line);
+}
+
+.trj-label-reply {
+  color: var(--trj-reply);
+}
+
+.trj-card-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.trj-think-time {
+  color: color-mix(in srgb, var(--trj-purple-line) 62%, var(--text-weak));
+  font-size: 10.5px;
+  line-height: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.trj-turn-notes {
+  margin-bottom: 3px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-weak);
+}
+
+/* 用户卡片。 */
+.trj-user {
+  padding: 9px 13px 10px;
+  border: 1px solid var(--trj-blue-border);
+  border-left: 3px solid var(--trj-blue);
+  border-radius: 8px;
   background: var(--trj-blue-bg);
 }
 
-.trj-kind-assistant {
-  color: var(--trj-purple);
+@media (hover: hover) {
+  .trj-row-turn:hover .trj-user {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--trj-blue) 14%, transparent);
+  }
+}
+
+.trj-user-text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--trj-user-text);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 思考卡片：淡紫底 + 左侧紫色竖线。 */
+.trj-think {
+  padding: 9px 13px 10px;
+  border: 1px solid var(--trj-purple-border);
+  border-left: 3px solid var(--trj-purple-line);
+  border-radius: 7px;
   background: var(--trj-purple-bg);
 }
 
-.trj-kind-tool {
-  color: var(--trj-orange);
-  background: var(--trj-orange-bg);
+/* 回复卡片：描边卡片，正文更实；和「想的」分开但不抢。 */
+.trj-reply {
+  padding: 9px 13px 10px;
+  border: 1px solid var(--trj-reply-border);
+  border-radius: 7px;
+  background: var(--trj-reply-bg);
 }
 
-/* 子调用：同一种琥珀，往次要文字色里掺六成（DSH 的 `subtoolAmber`），一眼看得出是下一层。 */
-.trj-kind-subtool {
-  color: color-mix(in srgb, var(--trj-orange) 62%, var(--text-weak));
-  background: color-mix(in srgb, var(--trj-orange-bg) 58%, var(--background-base));
+@media (hover: hover) {
+  .trj-row-step:hover .trj-think {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--trj-purple) 10%, transparent);
+  }
+
+  .trj-row-step:hover .trj-reply {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--trj-reply) 12%, transparent);
+  }
 }
 
-.trj-kind-context {
-  color: var(--trj-green);
-  background: var(--trj-green-bg);
+.trj-prose {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-/* 系统、已压缩、其他事件：灰的。 */
-.trj-kind-neutral {
-  color: var(--text-base);
-  background: var(--background-weak);
+.trj-think .trj-prose {
+  color: var(--trj-think-text);
+  font-size: 12.5px;
+  line-height: 20px;
 }
 
-/* --- 内容格 --- */
-
-.trj-content {
-  flex: 1;
-  min-width: 0;
-  padding-left: 4px;
-  overflow: hidden;
+.trj-reply .trj-prose {
   color: var(--text-strong);
-  font-size: 12px;
-  text-overflow: ellipsis;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.trj-prose[data-clamped] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+}
+
+.trj-think .trj-prose[data-clamped] {
+  -webkit-line-clamp: 2;
+}
+
+.trj-reply .trj-prose[data-clamped] {
+  -webkit-line-clamp: 4;
+}
+
+.trj-expand {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--trj-purple-line) 72%, var(--text-weak));
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
   white-space: nowrap;
+  cursor: pointer;
 }
 
-/* 子调用行缩进挂在它的调用下面（DSH 是 26px）。 */
-.trj-row-subtool .trj-content {
-  padding-left: 26px;
+@media (hover: hover) {
+  .trj-expand:hover {
+    color: var(--text-strong);
+  }
 }
 
-/* 正文后面的弱文字标注（轮次的技能和附件、上下文的内容）。 */
-.trj-note {
+.trj-step-bare {
+  padding: 1px 0 2px;
   color: var(--text-weak);
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
-/* 只调了工具、没写正文的助手消息。 */
-.trj-tool-call-only {
-  color: var(--text-weak);
+.trj-step-error {
+  color: var(--icon-critical-base);
+  font-size: 11.5px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
 }
 
-/* 工具行：左边工具名加参数，右边箭头加结果，两栏各自单行省略。 */
-.trj-tool {
-  display: grid;
-  grid-template-columns: clamp(180px, calc(36cqw - 56px), 480px) minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
+/* 行动：缩进挂在步骤下面的等宽两行，左边一条琥珀细线。 */
+.trj-action-main {
+  min-width: 0;
+  margin-left: 4px;
+  padding: 2px 0 2px 14px;
+  border-left: 1.5px solid var(--trj-orange-line);
+}
+
+.trj-action-sub {
+  padding-left: 36px;
+}
+
+.trj-row-subtool .trj-action-ico {
+  opacity: 0.65;
+}
+
+.trj-action-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   min-width: 0;
   font-family: var(--font-family-mono);
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
-.trj-tool-call,
-.trj-tool-result {
+.trj-action-ico {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  width: 14px;
+  height: 14px;
+  color: var(--trj-orange);
+  opacity: 0.85;
+}
+
+.trj-action-name {
+  flex: none;
+  color: var(--trj-action-name);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.trj-action-args {
   min-width: 0;
   overflow: hidden;
   color: var(--text-base);
@@ -355,17 +996,50 @@
   white-space: nowrap;
 }
 
-.trj-tool-name {
-  color: var(--text-strong);
+.trj-action-meta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--text-weaker);
+  font-family: var(--font-family-sans);
+  font-size: 10.5px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.trj-tool-args {
-  margin-left: 7px;
-  color: var(--text-base);
+.trj-action-status {
+  font-size: 10px;
+  line-height: 14px;
 }
 
-.trj-tool-arrow {
-  margin-right: 8px;
+.trj-action-status-done {
+  color: color-mix(in srgb, var(--trj-green) 70%, var(--text-weak));
+}
+
+.trj-action-status-error {
+  color: var(--icon-critical-base);
+}
+
+.trj-action-status-running {
+  color: var(--text-weak);
+}
+
+.trj-action-result {
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--text-weak);
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trj-action-arrow {
+  margin-right: 5px;
   color: var(--text-weaker);
 }
 
@@ -373,63 +1047,159 @@
   color: var(--icon-critical-base);
 }
 
-/* 摘要行：「…」加摘要文字。 */
-.trj-summary {
+.trj-action-pending {
+  color: var(--text-weak);
+}
+
+/* 行动摘要：「N 次行动 · …」「还有 N 次行动 · …」。 */
+.trj-action-summary {
   display: flex;
   align-items: center;
+  gap: 4px;
   min-width: 0;
-}
-
-.trj-summary-ellipsis {
-  flex: none;
-  margin-right: 6px;
+  height: 22px;
   color: var(--text-weak);
-  font-weight: 600;
-  user-select: none;
+  font-family: var(--font-family-sans);
+  font-size: 11px;
+  line-height: 16px;
 }
 
-.trj-summary-text {
+@media (hover: hover) {
+  .trj-row-summary:hover .trj-action-summary,
+  .trj-row-summary:hover .trj-turn-summary {
+    color: var(--text-base);
+  }
+}
+
+.trj-summary-chevron {
+  flex: none;
+  color: var(--text-weaker);
+  font-size: 9px;
+  line-height: 12px;
+}
+
+.trj-action-summary-text {
+  flex: none;
+}
+
+.trj-action-summary-names {
   min-width: 0;
   overflow: hidden;
-  color: var(--text-base);
+  color: var(--text-weaker);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* --- 窄表 --- */
+.trj-turn-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px dashed var(--border-weak-base);
+  border-radius: 6px;
+  color: var(--text-weak);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* 环境行：系统提示词、注入的上下文、事件。 */
+.trj-env-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 20px;
+  color: var(--text-weak);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+.trj-env-ico {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-weaker);
+}
+
+.trj-row[data-kind="context"] .trj-env-ico {
+  color: color-mix(in srgb, var(--trj-green) 55%, var(--text-weaker));
+}
+
+.trj-env-label {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--text-base) 85%, var(--text-weak));
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trj-env-text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-weak);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trj-env-note {
+  flex: none;
+  color: var(--text-weaker);
+  font-size: 10.5px;
+}
+
+.trj-row[data-kind="system"] .trj-env-line::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  margin-left: 4px;
+  background: var(--border-weaker-base);
+}
+
+/* ─────────────────────────────── 窄表 ─────────────────────────────── */
 
 @container trajectory-ledger (max-width: 620px) {
-  .trj-event {
-    width: 50px;
-    padding-left: 28px;
+  .trj-row {
+    grid-template-columns: 58px minmax(0, 1fr);
+  }
+
+  .trj-row-turn,
+  .trj-row-step,
+  .trj-row-action,
+  .trj-row-env,
+  .trj-row-summary-turn {
+    padding-right: 10px;
+  }
+
+  .trj-step-num {
+    left: 12px;
+  }
+
+  .trj-rail-line {
+    left: 22px;
   }
 
   .trj-request {
-    left: 6px;
+    left: -2px;
   }
 
-  .trj-turn-label-full {
-    max-width: 0;
-    opacity: 0;
+  .trj-turn-tag {
+    margin-left: 4px;
+    padding: 0 5px;
   }
 
-  .trj-turn-label-compact {
-    max-width: 64px;
-    opacity: 1;
+  .trj-action-sub {
+    padding-left: 24px;
   }
 
-  .trj-kind {
-    width: 19px;
-    padding: 0;
+  .trj-rhythm {
+    margin-right: 10px;
+    margin-left: 10px;
   }
 
-  .trj-kind-label {
-    max-width: 0;
-    opacity: 0;
-  }
-
-  .trj-kind-icon {
-    max-width: 13px;
-    opacity: 1;
+  .trj-rhythm-row {
+    grid-template-columns: 50px minmax(0, 1fr) 170px;
+    gap: 6px;
   }
 }

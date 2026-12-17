@@ -43,9 +43,16 @@ export type FollowTransition = { readonly state: FollowState; readonly effects: 
 /** 一类行的整体状态。 */
 export type FoldSide = "open" | "folded"
 
+/** 完整过程里每一步默认先列出的行动数；其余行动收成「还有 N 次行动」摘要行。 */
+export const PREVIEW_CALLS = 3
+
 /**
- * 表的折叠状态：轮次、工具调用和子调用各有一个整体开关，个别轮次、步骤或调用可以和整体相反。
- * 默认轮次正文打开、工具调用收起、子调用展开，一步只占两行（助手消息行和摘要行），好看清全貌。
+ * 表的折叠状态：轮次、行动（工具调用）和子调用各有一个整体开关，个别轮次、步骤或调用可以和整体相反。
+ * `calls` 的两种模式对应轨迹页的两个视图：
+ * - `open`：完整过程。每一步先列 `PREVIEW_CALLS` 条行动，`callExpanded` 里的步骤列出全部；
+ *   `callExceptions` 里的步骤列成摘要（双击一步收起它）。
+ * - `folded`：只看思考。每一步的行动收成一条摘要，`callExceptions` 里的步骤单独展开。
+ * 默认轮次正文打开、完整过程、子调用展开。
  */
 export type Fold = {
   readonly turns: FoldSide
@@ -54,35 +61,45 @@ export type Fold = {
   readonly subcalls: FoldSide
   /** 正文和整体相反的轮次。 */
   readonly turnExceptions: readonly string[]
-  /** 工具调用和整体相反的步骤。 */
+  /** 行动和整体相反的步骤：完整过程里是收成摘要的步骤，只看思考里是展开全部行动的步骤。 */
   readonly callExceptions: readonly string[]
+  /** 完整过程里点开「还有 N 次行动」的步骤：列出这一步的全部行动。 */
+  readonly callExpanded: readonly string[]
   /** 子调用和整体相反的调用（那次调用行的 id）。 */
   readonly subcallExceptions: readonly string[]
 }
 
 /**
- * 默认折叠状态：轮次正文打开、工具调用收起、子调用展开。每次要放进 store 时新建一份：
+ * 默认折叠状态：轮次正文打开、完整过程（每步先露前几条行动）、子调用展开。每次要放进 store 时新建一份：
  * `setStore` 把新对象并进旧对象，共享同一个常量会让一个页签的折叠状态漏到别的页签和会话。
  */
 export function createFold(): Fold {
   return {
     turns: "open",
-    calls: "folded",
+    calls: "open",
     subcalls: "open",
     turnExceptions: [],
     callExceptions: [],
+    callExpanded: [],
     subcallExceptions: [],
   }
 }
 
-/** 复制一份折叠状态，三个例外清单也换成新数组：store 会改写对象本身，不能共享。 */
+/** 复制一份折叠状态，四个例外清单也换成新数组：store 会改写对象本身，不能共享。 */
 export function copyFold(fold: Fold): Fold {
   return {
     ...fold,
     turnExceptions: [...fold.turnExceptions],
     callExceptions: [...fold.callExceptions],
+    callExpanded: [...fold.callExpanded],
     subcallExceptions: [...fold.subcallExceptions],
   }
+}
+
+/** 切到完整过程或只看思考；切换视图时清掉单步的临时展开/收起，回到这一视图的默认样子。 */
+export function setCallsMode(fold: Fold, calls: FoldSide): Fold {
+  if (fold.calls === calls && fold.callExceptions.length === 0 && fold.callExpanded.length === 0) return fold
+  return { ...fold, calls, callExceptions: [], callExpanded: [] }
 }
 
 export type FoldTarget =
@@ -93,6 +110,8 @@ export type FoldTarget =
   | { readonly kind: "subcalls" }
   | { readonly kind: "turn"; readonly id: string }
   | { readonly kind: "step"; readonly id: string }
+  /** 完整过程里点开一步的「还有 N 次行动」：列出这一步剩下的全部行动。 */
+  | { readonly kind: "more"; readonly id: string }
   /** 翻一次调用的子调用（`id` 是那次调用行的 id）。 */
   | { readonly kind: "call"; readonly id: string }
 
@@ -123,13 +142,15 @@ export function toggleFold(fold: Fold, target: FoldTarget): Fold {
     case "turns":
       return { ...fold, turns: fold.turns === "open" ? "folded" : "open", turnExceptions: [] }
     case "calls":
-      return { ...fold, calls: fold.calls === "open" ? "folded" : "open", callExceptions: [] }
+      return setCallsMode(fold, fold.calls === "open" ? "folded" : "open")
     case "subcalls":
       return { ...fold, subcalls: fold.subcalls === "open" ? "folded" : "open", subcallExceptions: [] }
     case "turn":
       return { ...fold, turnExceptions: flip(fold.turnExceptions, target.id) }
     case "step":
       return { ...fold, callExceptions: flip(fold.callExceptions, target.id) }
+    case "more":
+      return { ...fold, callExpanded: flip(fold.callExpanded, target.id) }
     case "call":
       return { ...fold, subcallExceptions: flip(fold.subcallExceptions, target.id) }
   }
@@ -150,10 +171,14 @@ export function leadingTurnNeedsParent(rows: readonly Row[]): boolean {
 }
 
 /**
- * 表里实际显示的行：收起的轮次只剩轮次行加一条摘要行，收起调用的步骤后面不列工具调用行、
- * 也换成一条摘要行。摘要行紧跟在它的锚点行（轮次行、步骤行）后面，id 是 `summary/<of>/<target>`。
- * 子调用行（子会话的工具调用，`buildSubcalls` 给的，紧跟在它挂的那条调用行后面）跟着调用行走，
- * 调用行藏掉时一起藏掉；子调用收起时调用行后面换一条摘要行，id 是 `summary/subcalls/<调用行 id>`。
+ * 表里实际显示的行：
+ * - 收起的轮次只剩轮次行加一条摘要行（`summary/turn/<轮次行>`）。
+ * - 完整过程（`calls: "open"`）：每一步先列 `PREVIEW_CALLS` 条行动，多出来的收成一条
+ *   `summary/more/<步骤行>` 摘要行；`callExpanded` 里的步骤列出全部行动，`callExceptions` 里的步骤收起全部行动
+ *   （一条 `summary/calls/<步骤行>`）。摘要行插在它接续的那一行（步骤行或最后一条露出的行动）后面。
+ * - 只看思考（`calls: "folded"`）：每一步的行动都收成 `summary/calls/<步骤行>`，`callExceptions` 里的步骤单独展开。
+ * - 子调用行（子会话的工具调用，`buildSubcalls` 给的，紧跟在它挂的那条调用行后面）跟着调用行走，
+ *   调用行藏掉时一起藏掉；子调用收起时调用行后面换一条摘要行，id 是 `summary/subcalls/<调用行 id>`。
  */
 export function visibleRows(rows: readonly Row[], fold: Fold): Row[] {
   const calls = new Map<string, Extract<Row, { kind: "subtool" }>[]>()
@@ -168,23 +193,28 @@ export function visibleRows(rows: readonly Row[], fold: Fold): Row[] {
   const result: Row[] = []
   let hidden = false
   let step = ""
-  // 摘要行先记下锚点行在结果里的位置，等它折掉的行数完（下一个锚点或表尾）再插到锚点后面。
+  /** 当前步骤最多列出几条行动；`Infinity` 是全部。 */
+  let budget = Number.POSITIVE_INFINITY
+  let seenTools = 0
+  // 行动摘要先记下要插到结果里的位置，等这一步的行数完（下一个步骤、别的行或表尾）再插进去。
+  let pending:
+    | { at: number; target: string; of: "calls" | "more"; names: string[]; count: number }
+    | undefined
   let turnSummary: { at: number; target: string; steps: number } | undefined
-  let callsSummary: { at: number; target: string; names: string[] } | undefined
 
-  const flushCalls = () => {
-    if (callsSummary === undefined) return
-    if (callsSummary.names.length > 0) {
-      result.splice(callsSummary.at + 1, 0, {
-        kind: "summary",
-        id: `summary/calls/${callsSummary.target}`,
-        of: "calls",
-        target: callsSummary.target,
-        steps: 0,
-        toolNames: callsSummary.names,
-      })
-    }
-    callsSummary = undefined
+  const flushActions = () => {
+    if (pending === undefined) return
+    const current = pending
+    pending = undefined
+    if (current.names.length === 0) return
+    result.splice(current.at, 0, {
+      kind: "summary",
+      id: current.of === "calls" ? `summary/calls/${current.target}` : `summary/more/${current.target}`,
+      of: current.of,
+      target: current.target,
+      steps: current.of === "more" ? current.count : 0,
+      toolNames: current.names,
+    })
   }
 
   const flushTurn = () => {
@@ -203,7 +233,7 @@ export function visibleRows(rows: readonly Row[], fold: Fold): Row[] {
   for (const row of rows) {
     if (row.kind === "subtool") continue
     if (row.kind === "turn") {
-      flushCalls()
+      flushActions()
       flushTurn()
       hidden = (fold.turns === "open") === fold.turnExceptions.includes(row.id)
       result.push(row)
@@ -215,9 +245,24 @@ export function visibleRows(rows: readonly Row[], fold: Fold): Row[] {
       if (row.kind === "step" && turnSummary !== undefined) turnSummary.steps++
       continue
     }
+    if (row.kind === "step") {
+      flushActions()
+      step = row.id
+      result.push(row)
+      const folded = (fold.calls === "open") === fold.callExceptions.includes(row.id)
+      if (folded) budget = 0
+      else if (fold.calls === "open" && !fold.callExpanded.includes(row.id)) budget = PREVIEW_CALLS
+      else budget = Number.POSITIVE_INFINITY
+      seenTools = 0
+      if (budget === 0) pending = { at: result.length, target: row.id, of: "calls", names: [], count: 0 }
+      continue
+    }
     if (row.kind === "tool") {
-      if ((fold.calls === "open") === fold.callExceptions.includes(step)) {
-        if (callsSummary !== undefined) callsSummary.names.push(row.name)
+      seenTools++
+      if (seenTools > budget) {
+        if (pending === undefined) pending = { at: result.length, target: step, of: "more", names: [], count: 0 }
+        pending.names.push(row.name)
+        pending.count++
         continue
       }
       result.push(row)
@@ -236,17 +281,13 @@ export function visibleRows(rows: readonly Row[], fold: Fold): Row[] {
       }
       continue
     }
-    if (row.kind === "step") {
-      flushCalls()
-      step = row.id
-      result.push(row)
-      callsSummary = { at: result.length - 1, target: row.id, names: [] }
-      continue
-    }
-    flushCalls()
+    flushActions()
+    step = ""
+    budget = Number.POSITIVE_INFINITY
+    seenTools = 0
     result.push(row)
   }
-  flushCalls()
+  flushActions()
   flushTurn()
   return result
 }

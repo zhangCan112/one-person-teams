@@ -125,6 +125,18 @@ describe("tokenize", () => {
 describe("filterRows", () => {
   const fixture = index()
 
+  test("part 按账本的内容类型筛：步骤行可有思考和回复，工具行和子调用行是行动", () => {
+    expect(ids(fixture, "part:thinking")).toEqual(["step/msg_2"])
+    expect(ids(fixture, "part:reply")).toEqual(["step/msg_2", "step/msg_6"])
+    expect(ids(fixture, "part:action")).toEqual([
+      "tool/msg_2/tool_1",
+      "tool/msg_3/tool_2",
+      "tool/msg_5/tool_3",
+      "tool/msg_11/tool_4",
+    ])
+    expect(ids(fixture, "part:thinking part:reply")).toEqual(["step/msg_2", "step/msg_6"])
+  })
+
   test("kind 照账本的种类标签：只调了工具的步骤行算工具，压缩自成一类", () => {
     expect(ids(fixture, "kind:compaction")).toEqual(["event/msg_7", "event/msg_12"])
     expect(ids(fixture, "kind:tool")).toEqual([
@@ -217,6 +229,7 @@ describe("quickCounts", () => {
     expect(quickCounts(fixture, [])).toEqual({
       all: 18,
       kinds: { user: 2, assistant: 2, tool: 7, subtool: 0, context: 2, system: 1, compaction: 2, event: 2 },
+      parts: { thinking: 1, reply: 2, action: 4 },
       skills: 4,
       mentioned: 2,
       called: 2,
@@ -264,6 +277,7 @@ describe("suggest", () => {
   test("光标在空处或正在写字段名：按前缀列字段；不是一个字段的开头就不列", () => {
     expect(suggest(fixture, "", 0, []).map((item) => item.field)).toEqual([
       "kind",
+      "part",
       "tool",
       "skill",
       "source",
@@ -276,7 +290,7 @@ describe("suggest", () => {
       "result",
       "context",
     ])
-    expect(suggest(fixture, "", 0, [])[6]).toEqual({ field: "status", count: 4 })
+    expect(suggest(fixture, "", 0, [])[7]).toEqual({ field: "status", count: 4 })
     expect(suggest(fixture, "gr sk", 5, []).map((item) => item.field)).toEqual(["skill"])
     expect(suggest(fixture, "error", 5, [])).toEqual([])
     expect(suggest(fixture, "foo:bar", 7, [])).toEqual([])

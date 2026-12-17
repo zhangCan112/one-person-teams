@@ -1,4 +1,4 @@
-import { batch, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { batch, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createVirtualizer } from "@tanstack/solid-virtual"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
@@ -15,6 +15,7 @@ import {
   copyFold,
   createFold,
   leadingTurnNeedsParent,
+  setCallsMode,
   toggleFold,
   toggleSelection,
   transitionFollow,
@@ -24,13 +25,14 @@ import {
   type Fold,
   type FoldTarget,
   type FollowState,
-  type RowSection,
   type Selection,
   type StoredSelection,
 } from "./machine"
 import { promptLoad, promptRevision } from "./prompt"
 import type { FocusRange, Viewport } from "./viewport"
 import { buildRows, buildSubcalls, subcallTargets, withSubcalls, type Row } from "./rows"
+import { Rhythm } from "./rhythm-view"
+import { rowDecorations, type RowDecor } from "./story"
 import {
   createFilterState,
   filterRows,
@@ -50,16 +52,41 @@ const ROW_HEIGHT = 30
 const EMPTY_IDS: readonly string[] = []
 /** 概览条锁定某一轮时不画轮次分界线。 */
 const NO_TURNS: readonly number[] = []
+/** 列表里单独一行的装饰（不属于任何步骤组）。 */
+const SINGLE_DECOR: RowDecor = { first: true, last: true }
 /** 筛选时列表的跟随状态：不跟着底部走。 */
 const PAUSED: FollowState = { status: "paused" }
+
+/** 要滚到哪一行、第几次：同一条命中再滚一次也要再滚，所以带序号；`align` 是滚到头部还是只滚进视野。 */
+type RevealTarget = { readonly id: string; readonly n: number; readonly align: "auto" | "start" }
 
 /** 「上下文」页签的面板键：`<插件 id>:<面板 id>`。 */
 const CONTEXT_PANEL = "context:main"
 
-/** 一行的高度：摘要行 20，其余 30。虚拟列表按行估高，行自己占满外层的格子。 */
-function rowHeight(row: Row): number {
-  if (row.kind === "summary") return 20
-  return ROW_HEIGHT
+/**
+ * 虚拟列表的估高：行高按内容逐行测量，估出来的只用于第一帧和还没测量到的行，
+ * 让滚动条不至于从零开始跳。
+ */
+function estimateRowHeight(row: Row): number {
+  switch (row.kind) {
+    case "summary":
+      return row.of === "turn" ? 44 : 26
+    case "turn":
+      return 92
+    case "step": {
+      let height = 22
+      if (row.reasoning) height += 64
+      if (row.reply) height += 88
+      if (!row.reasoning && !row.reply) height += 22
+      if (row.error) height += 20
+      return height
+    }
+    case "tool":
+    case "subtool":
+      return row.result || row.error ? 40 : 26
+    default:
+      return 30
+  }
 }
 
 /** 表要显示的消息：已加载的会话消息。 */
@@ -173,6 +200,8 @@ export default function TrajectoryTab(props: {
   // 折叠状态、概览条的时长开关和选中项都跟着会话走：存下会话的 key，换了会话就不算数。
   const [view, setView] = createStore<{
     fold: Fold
+    /** 点「时间详情」后显示原来的三泳道时间轴；默认显示会话节奏带。 */
+    detailTimeline: boolean
     /** 时间概览条按实际时长排列；false 时等宽。 */
     actualDuration: boolean
     /** 选中的行或请求，记着会话的 key；没选中是 undefined。 */
@@ -183,11 +212,28 @@ export default function TrajectoryTab(props: {
     focus: StoredFocus | undefined
   }>({
     fold: remembered ? copyFold(remembered.fold) : createFold(),
+    detailTimeline: false,
     actualDuration: true,
     selected: undefined,
     viewport: undefined,
     focus: undefined,
   })
+
+  /** 账本里展开了全文的思考/回复（键是 `行 id:think` 或 `行 id:reply`）；换了会话不算数。 */
+  const [expandedText, setExpandedText] = createSignal<{ readonly key: string; readonly ids: readonly string[] }>({
+    key: props.session.key,
+    ids: [],
+  })
+  const expandedIDs = () => (expandedText().key === props.session.key ? expandedText().ids : EMPTY_IDS)
+  const isTextExpanded = (id: string) => expandedIDs().includes(id)
+  const toggleText = (id: string) =>
+    setExpandedText((current) => {
+      const ids = current.key === props.session.key ? current.ids : []
+      return {
+        key: props.session.key,
+        ids: ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id],
+      }
+    })
   /** 现在有效的选中项：换了会话、或者选中的行（请求选中时是那个步骤行）已经不在表里，就不算数。 */
   const selection = createMemo<Selection | undefined>(() => {
     const current = view.selected
@@ -211,10 +257,11 @@ export default function TrajectoryTab(props: {
     // 行数变了，虚拟列表会把当前行留在原处；等它改完再记，下次回来才是同一个位置。
     queueMicrotask(() => remember(scroller()?.scrollTop ?? 0, follow()))
   }
-  /** 一步的工具调用现在列不列出来：跟着整体开关，被单独翻过的步骤相反。 */
-  const callsShown = (step: string) => (view.fold.calls === "open") !== view.fold.callExceptions.includes(step)
-  /** 一次调用的子调用现在列不列出来：跟着整体开关，被单独翻过的调用相反。 */
-  const subcallsShown = (call: string) => (view.fold.subcalls === "open") !== view.fold.subcallExceptions.includes(call)
+  /** 切到完整过程（`open`）或只看思考（`folded`）；切视图时清掉单步的临时展开。 */
+  const setCalls = (calls: Fold["calls"]) => {
+    setView("fold", (current: Fold) => setCallsMode(current, calls))
+    queueMicrotask(() => remember(scroller()?.scrollTop ?? 0, follow()))
+  }
   /** 一条调用行所在的步骤行：`tool/<消息>/<片段>` 属于 `step/<消息>`。 */
   const stepOfCall = (call: string) => `step/${call.slice("tool/".length, call.lastIndexOf("/"))}`
   const visible = createMemo(() => visibleRows(rows(), view.fold))
@@ -224,7 +271,7 @@ export default function TrajectoryTab(props: {
   const [filter, setFilter] = createSignal<FilterState>(createFilterState())
   const filtering = () => filter().status === "on"
   /** 要滚到哪一行、第几次：同一条命中再滚一次也要再滚，所以带序号。 */
-  const [reveal, setReveal] = createSignal<{ readonly id: string; readonly n: number }>()
+  const [reveal, setReveal] = createSignal<RevealTarget>()
   /** 表里全部的行在分面上的值和文字：新消息、加载更早的页、子调用的变化都会重建。 */
   const index = createMemo(() => {
     const parent = loadedMessages(props.session)
@@ -244,23 +291,40 @@ export default function TrajectoryTab(props: {
     const state = filter()
     return state.status === "on" ? filterRows(index(), state.terms) : EMPTY_IDS
   })
-  /** 揭示一行：被折叠藏起来的先展开，再让虚拟列表滚过去。 */
-  const revealRow = (rowID: string) => {
+  /** 揭示一行：被折叠或预览藏起来的先展开，再让虚拟列表滚过去；`align` 是 `start` 时滚到列表头部。 */
+  const revealRow = (rowID: string, align: "auto" | "start" = "auto") => {
     let turn: string | undefined
     for (const row of rows()) {
       if (row.kind === "turn") turn = row.id
       if (row.id === rowID) break
     }
-    const current = view.fold
-    if (turn && (current.turns === "open") === current.turnExceptions.includes(turn)) fold({ kind: "turn", id: turn })
+    let next = view.fold
+    if (turn && (next.turns === "open") === next.turnExceptions.includes(turn)) {
+      next = toggleFold(next, { kind: "turn", id: turn })
+    }
     const target = rows().find((row) => row.id === rowID)
     const call = target?.kind === "subtool" ? target.call : rowID
     // 工具行和它下面的子调用行都要那一步的调用开着才看得到；子调用行还要那次调用的子调用开着。
     if (call?.startsWith("tool/")) {
-      if (!callsShown(stepOfCall(call))) fold({ kind: "step", id: stepOfCall(call) })
-      if (rowID.startsWith("subtool/") && !subcallsShown(call)) fold({ kind: "call", id: call })
+      const stepID = stepOfCall(call)
+      const parentVisible = () => visibleRows(rows(), next).some((row) => row.id === call)
+      if (!parentVisible()) {
+        const shown = (next.calls === "open") !== next.callExceptions.includes(stepID)
+        if (!shown) next = toggleFold(next, { kind: "step", id: stepID })
+        // 完整过程里一步默认只露前几条行动：目标在后面就先点开「还有 N 次行动」。
+        if (!parentVisible() && next.calls === "open" && !next.callExpanded.includes(stepID)) {
+          next = toggleFold(next, { kind: "more", id: stepID })
+        }
+      }
+      if (rowID.startsWith("subtool/") && (next.subcalls === "open") === next.subcallExceptions.includes(call)) {
+        next = toggleFold(next, { kind: "call", id: call })
+      }
     }
-    setReveal({ id: rowID, n: (reveal()?.n ?? 0) + 1 })
+    if (next !== view.fold) {
+      setView("fold", next)
+      queueMicrotask(() => remember(scroller()?.scrollTop ?? 0, follow()))
+    }
+    setReveal({ id: rowID, n: (reveal()?.n ?? 0) + 1, align })
   }
   /** 筛选开始前列表在哪：关掉筛选后回到那里。 */
   let resumeTop: number | undefined
@@ -274,7 +338,7 @@ export default function TrajectoryTab(props: {
       // 换了一个查询：从第一条命中看起。筛选不看折叠，不用先展开。
       if (effect === "reveal-first") {
         const first = hits()[0]
-        if (first !== undefined) setReveal({ id: first, n: (reveal()?.n ?? 0) + 1 })
+        if (first !== undefined) setReveal({ id: first, n: (reveal()?.n ?? 0) + 1, align: "auto" })
       }
     }
     // 等列表按全部的行重新排好再回去。
@@ -298,6 +362,20 @@ export default function TrajectoryTab(props: {
   })
   /** 符合条件的行集合；没在筛选就是 undefined。概览条用它淡出别的条。 */
   const hitIDs = createMemo<ReadonlySet<string> | undefined>(() => (filtering() ? new Set(hits()) : undefined))
+  /** 每一行在它所属的步骤组里的位置：间距、竖轨和左边那条琥珀线靠它连起来。 */
+  const decorations = createMemo(() => rowDecorations(displayedRows()))
+  /** 工具栏上的统计：这份会话有多少轮、多少步、多少次行动。 */
+  const stats = createMemo(() => {
+    let turns = 0
+    let steps = 0
+    let actions = 0
+    for (const row of rows()) {
+      if (row.kind === "turn") turns++
+      else if (row.kind === "step") steps++
+      else if (row.kind === "tool" || row.kind === "subtool") actions++
+    }
+    return { turns, steps, actions }
+  })
 
   const [scroller, setScroller] = createSignal<HTMLDivElement>()
   // 上次离开时在往上读，就仍然算暂停：回来时接着那个位置，不跟着最新一行走。
@@ -368,29 +446,14 @@ export default function TrajectoryTab(props: {
   const selectRow = (row: Row) => select({ kind: "row", id: row.id })
   /** 点了一个请求圆点：选中的是那一步的请求（`id` 是步骤行的 id）。 */
   const selectRequest = (row: Row) => select({ kind: "request", id: row.id })
-  /** 选中一行并滚过去（概览条、检查器里的跳转）：被折叠藏起来的先展开。 */
-  const selectAndReveal = (rowID: string) => {
+  /** 选中一行并滚过去（概览条、检查器、节奏带里的跳转）：被折叠藏起来的先展开；`align` 为 `start` 时贴到列表顶部。 */
+  const selectAndReveal = (rowID: string, align: "auto" | "start" = "auto") => {
     select({ kind: "row", id: rowID })
-    revealRow(rowID)
+    revealRow(rowID, align)
   }
 
-  /** 每一行属于第几轮：账本的轮次竖轨、轮次标签和双击都要用。 */
+  /** 每一行属于第几轮：选中的行对应的轮次、节奏带的高亮都要用。 */
   const sections = createMemo(() => turnSections(rows()))
-  /**
-   * 筛选时每一行从哪一轮开始：轮次行多半不在表里，连续同轮的命中在第一行画轮次标签和分隔线，
-   * 看得出每条命中属于第几轮。没在筛选就是 undefined，照 `turnSections` 的分区画。
-   */
-  const filteredStarts = createMemo<ReadonlySet<string> | undefined>(() => {
-    if (!filtering()) return undefined
-    const starts = new Set<string>()
-    let previous: number | null | undefined
-    for (const row of displayedRows()) {
-      const turn = sections().get(row.id)?.turn ?? null
-      if (previous === undefined || turn !== previous) starts.add(row.id)
-      previous = turn
-    }
-    return starts
-  })
   /** 选中记录的轮次分区。 */
   const selectedSection = createMemo(() => {
     const row = selectedRow()
@@ -508,6 +571,14 @@ export default function TrajectoryTab(props: {
         }
       >
         <Toolbar
+          quiet={view.fold.calls === "folded"}
+          onModeChange={(quiet) => setCalls(quiet ? "folded" : "open")}
+          turnsFolded={allTurnsFolded(view.fold, turnIDs())}
+          onToggleTurns={() => fold({ kind: "all", turns: turnIDs() })}
+          subcallsFolded={view.fold.subcalls === "folded"}
+          onToggleSubcalls={() => fold({ kind: "subcalls" })}
+          detailTimeline={view.detailTimeline}
+          onToggleDetailTimeline={() => setView("detailTimeline", (value) => !value)}
           actualDuration={view.actualDuration}
           onActualDurationChange={(value) =>
             batch(() => {
@@ -517,31 +588,39 @@ export default function TrajectoryTab(props: {
               setView("focus", undefined)
             })
           }
-          turnsFolded={allTurnsFolded(view.fold, turnIDs())}
-          callsFolded={view.fold.calls === "folded"}
-          subcallsFolded={view.fold.subcalls === "folded"}
-          onToggleTurns={() => fold({ kind: "all", turns: turnIDs() })}
-          onToggleCalls={() => fold({ kind: "calls" })}
-          onToggleSubcalls={() => fold({ kind: "subcalls" })}
+          stats={stats()}
           filter={filter()}
           onFilter={dispatchFilter}
           index={index}
           count={() => (filtering() ? hits().length : undefined)}
         />
-        <Overview
-          spans={spans()}
-          turn={overviewTurn()}
-          turnStarts={overviewTurn() === undefined ? turnStarts(rows()) : NO_TURNS}
-          actualDuration={view.actualDuration}
-          selectedID={selectedRowID()}
-          hitIDs={hitIDs()}
-          onSelect={selectAndReveal}
-          onReveal={revealRow}
-          viewport={viewport()}
-          focus={focus()}
-          onViewportChange={setViewport}
-          onFocusChange={setFocus}
-        />
+        <Show
+          when={view.detailTimeline}
+          fallback={
+            <Rhythm
+              rows={rows()}
+              activeTurn={activeTurn()}
+              onGoToTurn={(turnID) => revealRow(turnID, "start")}
+              onSelectStep={(stepID) => selectAndReveal(stepID, "start")}
+              onSelectAction={(actionID) => selectAndReveal(actionID, "start")}
+            />
+          }
+        >
+          <Overview
+            spans={spans()}
+            turn={overviewTurn()}
+            turnStarts={overviewTurn() === undefined ? turnStarts(rows()) : NO_TURNS}
+            actualDuration={view.actualDuration}
+            selectedID={selectedRowID()}
+            hitIDs={hitIDs()}
+            onSelect={selectAndReveal}
+            onReveal={revealRow}
+            viewport={viewport()}
+            focus={focus()}
+            onViewportChange={setViewport}
+            onFocusChange={setFocus}
+          />
+        </Show>
         {/* 账本和检查器的分栏；盖住账本时检查器以这里定位。 */}
         <div class="relative flex min-h-0 flex-1">
           <div class="trj-container relative flex min-w-0 flex-1 flex-col" classList={{ invisible: mode() === "cover" }}>
@@ -551,14 +630,16 @@ export default function TrajectoryTab(props: {
                   <VirtualList
                     scroller={element}
                     rows={displayedRows}
-                    sections={sections}
-                    activeTurn={activeTurn}
+                    decor={decorations}
                     follow={listFollow}
                     selected={selectedRowID}
+                    expandedText={isTextExpanded}
+                    onToggleText={toggleText}
                     onSelect={selectRow}
                     onRequest={selectRequest}
                     onToggleTurn={toggleTurn}
                     onToggleCalls={toggleCalls}
+                    onExpandCalls={(stepID) => fold({ kind: "more", id: stepID })}
                     onToggleSubcalls={toggleSubcalls}
                     recordsInTurn={recordsInTurn}
                     onScrollToEndReady={(run) => (scrollToEnd = run)}
@@ -568,7 +649,6 @@ export default function TrajectoryTab(props: {
                     leadingNeedsParent={() => leadingTurnNeedsParent(rows())}
                     restoreTop={remembered?.following === false ? remembered.top : undefined}
                     reveal={reveal}
-                    filteredStarts={filteredStarts}
                     outside={outsideFocus}
                    />
                 )}
@@ -629,16 +709,19 @@ export default function TrajectoryTab(props: {
 function VirtualList(props: {
   scroller: HTMLDivElement
   rows: () => Row[]
-  /** 每一行在轮次分区里的位置；key 是行的 id。 */
-  sections: () => ReadonlyMap<string, RowSection>
-  /** 选中记录所在的轮次；没有选中就是 null。 */
-  activeTurn: () => number | null
+  /** 每一行在所属步骤组里的位置；key 是行的 id。 */
+  decor: () => ReadonlyMap<string, RowDecor>
   follow: () => FollowState
   selected: () => string | undefined
+  /** 思考或回复的全文展开了没有；键是 `行 id:think` / `行 id:reply`。 */
+  expandedText: (key: string) => boolean
+  onToggleText: (key: string) => void
   onSelect: (row: Row) => void
   onRequest: (row: Row) => void
   onToggleTurn: (turnID: string) => void
   onToggleCalls: (stepID: string) => void
+  /** 完整过程里点开「还有 N 次行动」：列出这一步剩下的行动。 */
+  onExpandCalls: (stepID: string) => void
   /** 翻一次调用的子调用（`callID` 是那次调用行的 id）。 */
   onToggleSubcalls: (callID: string) => void
   /** 一轮里的记录数：双击折一轮之前，账本先看这一轮是不是不止一条。 */
@@ -654,9 +737,7 @@ function VirtualList(props: {
   /** 上次离开时的滚动位置；读者当时在底部就没有这一项。 */
   restoreTop: number | undefined
   /** 要滚到的行；每次换一个新对象，同一个再滚一次也换新。 */
-  reveal: () => { readonly id: string; readonly n: number } | undefined
-  /** 筛选时每一行从哪一轮开始（见 `tab.tsx` 的 `filteredStarts`）；没在筛选就是 undefined。 */
-  filteredStarts: () => ReadonlySet<string> | undefined
+  reveal: () => RevealTarget | undefined
   /** 框选之外的行的 id；没框选是空数组。 */
   outside: () => readonly string[]
 }) {
@@ -678,10 +759,10 @@ function VirtualList(props: {
       return props.rows().length
     },
     getScrollElement: () => (attached() ? props.scroller : null),
-    // 行高按行给：摘要行 20，其余 30。列表没有逐行测量，估出来的就是实际高度。
+    // 行高按内容逐行测量（`measureElement`），这里只给一个估高，免得第一帧滚动条从零跳。
     estimateSize: (index) => {
       const row = props.rows()[index]
-      return row ? rowHeight(row) : ROW_HEIGHT
+      return row ? estimateRowHeight(row) : ROW_HEIGHT
     },
     overscan: 12,
     get getItemKey() {
@@ -689,13 +770,6 @@ function VirtualList(props: {
       return (index: number) => items[index]?.id ?? index
     },
   })
-
-  const entries = createMemo(() =>
-    virtualizer
-      .getVirtualItems()
-      .map((item) => ({ item, row: props.rows()[item.index] }))
-      .filter((entry) => entry.row !== undefined),
-  )
 
   // 刚打开、行数变化后各看一次：窗口从一轮中间开始就先补上这一轮的开头；否则整张表不满一屏时
   // 没有滚动条，也就永远触发不了加载更早的页。
@@ -740,49 +814,67 @@ function VirtualList(props: {
     () => props.reveal(),
     (target) => {
       const index = props.rows().findIndex((row) => row.id === target.id)
-      if (index >= 0) virtualizer.scrollToIndex(index, { align: "auto" })
+      if (index >= 0) virtualizer.scrollToIndex(index, { align: target.align })
     },
   )
 
   const outsideSet = createMemo(() => new Set(props.outside()))
 
-  /**
-   * 一行的轮次分区。摘要行的 id 不在 `turnSections` 的表里（它不是 `rows()` 的一员），
-   * 跟着它折掉的锚点行走；摘要行也永远不算一轮的第一行，免得重复画轮次标签和分隔线。
-   * 筛选时按 `filteredStarts` 决定哪些行是第一行。
-   */
-  const sectionOf = (row: Row): RowSection => {
-    const base = props.sections().get(row.id) ?? (row.kind === "summary" ? props.sections().get(row.target) : undefined)
-    if (!base) return { turn: null, start: false, id: null }
-    if (row.kind === "summary") return { ...base, start: false }
-    const starts = props.filteredStarts()
-    return starts === undefined ? base : { ...base, start: starts.has(row.id) }
-  }
-
   return (
     <div class="relative" style={{ height: `${virtualizer.getTotalSize()}px` }}>
-      <For each={entries()}>
-        {(entry) => (
-          <div
-            class="absolute inset-x-0 top-0"
-            style={{ transform: `translateY(${entry.item.start}px)`, height: `${entry.item.size}px` }}
-          >
-            <LedgerRow
-              row={entry.row!}
-              section={sectionOf(entry.row!)}
-              activeTurn={props.activeTurn()}
-              selected={entry.row!.id === props.selected()}
-              outside={outsideSet().has(entry.row!.id)}
-              onSelect={props.onSelect}
-              onRequest={props.onRequest}
-              onToggleTurn={props.onToggleTurn}
-              onToggleCalls={props.onToggleCalls}
-              onToggleSubcalls={props.onToggleSubcalls}
-              recordsInTurn={props.recordsInTurn}
-            />
-          </div>
-        )}
+      <For each={virtualizer.getVirtualItems()}>
+        {(item) => {
+          const row = () => props.rows()[item.index]
+          return (
+            <Show when={row()}>
+              {(current) => (
+                <VirtualRow index={item.index} start={item.start} virtualizer={virtualizer}>
+                  <LedgerRow
+                    row={current()}
+                    decor={props.decor().get(current().id) ?? SINGLE_DECOR}
+                    selected={current().id === props.selected()}
+                    outside={outsideSet().has(current().id)}
+                    expandedText={props.expandedText}
+                    onToggleText={props.onToggleText}
+                    onSelect={props.onSelect}
+                    onRequest={props.onRequest}
+                    onToggleTurn={props.onToggleTurn}
+                    onToggleCalls={props.onToggleCalls}
+                    onExpandCalls={props.onExpandCalls}
+                    onToggleSubcalls={props.onToggleSubcalls}
+                    recordsInTurn={props.recordsInTurn}
+                  />
+                </VirtualRow>
+              )}
+            </Show>
+          )
+        }}
       </For>
+    </div>
+  )
+}
+
+/**
+ * 虚拟列表的一格外壳：绝对定位到 `start`，并把自己交给虚拟列表逐行测量。
+ * 交给测量必须等元素进文档、`data-index` 已经写上之后（`onMount`），否则虚拟列表认不出这是第几行。
+ */
+function VirtualRow(props: {
+  index: number
+  start: number
+  virtualizer: ReturnType<typeof createVirtualizer<HTMLDivElement, HTMLDivElement>>
+  children: JSX.Element
+}) {
+  let element!: HTMLDivElement
+  onMount(() => props.virtualizer.measureElement(element))
+  onCleanup(() => props.virtualizer.measureElement(null))
+  return (
+    <div
+      ref={element}
+      data-index={props.index}
+      class="absolute inset-x-0 top-0"
+      style={{ transform: `translateY(${props.start}px)` }}
+    >
+      {props.children}
     </div>
   )
 }

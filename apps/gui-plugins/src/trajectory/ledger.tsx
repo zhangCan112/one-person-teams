@@ -1,9 +1,11 @@
-import { createSignal, onCleanup, Show, type JSX } from "solid-js"
+import { createMemo, onCleanup, Show, type JSX } from "solid-js"
+import { createTrajectoryFormatter } from "./format"
 import { Icon } from "@opt-harness/ui/icon"
+import { useI18n } from "@opt-harness/ui/context/i18n"
 import { usePlugin, type IconName } from "@opencode/plugin/gui"
 import type definition from "./index"
-import type { RowSection } from "./machine"
-import { compactionKindKey, rowKind, stepTitle, type Row } from "./rows"
+import { compactionKindKey, type Row } from "./rows"
+import { countedToolNames, uniqueToolNames, type RowDecor } from "./story"
 
 /** 每种上下文行的文案键。 */
 const CONTEXT_KEY = {
@@ -30,188 +32,76 @@ const EVENT_PREFIX: Record<EventLabel, string> = {
   idle: "row.kind.idle",
 }
 
-/** 一行的种类标签：文案键、配色类和窄表里代替文字的图标名；摘要行没有标签。种类由 `rowKind` 决定。 */
-function kindTagOf(row: Row): { key: string; kind: string; icon: IconName } | undefined {
-  switch (rowKind(row)) {
-    // 写了字、思考过的是「助手」，只调了工具的是「工具」（`stepKind`），一眼分得开思考步和调用步。
-    case "user":
-      return { key: "kind.user", kind: "trj-kind-user", icon: "comment" }
-    case "assistant":
-      return { key: "kind.assistant", kind: "trj-kind-assistant", icon: "brain" }
-    case "tool":
-      return { key: "kind.tool", kind: "trj-kind-tool", icon: "terminal" }
-    // 子会话的工具调用：同一把扳手，更淡的琥珀（DSH 的 `subtoolAmber`）。
-    case "subtool":
-      return { key: "kind.subtool", kind: "trj-kind-subtool", icon: "terminal" }
-    case "context":
-      return { key: "kind.context", kind: "trj-kind-context", icon: "info" }
-    case "system":
-      return { key: "kind.system", kind: "trj-kind-neutral", icon: "settings-gear" }
-    case "compaction":
-      return {
-        key: compactionKindKey(row.kind === "event" ? row.compaction : undefined),
-        kind: "trj-kind-neutral",
-        icon: "archive",
-      }
-    case "event":
-      return { key: "kind.event", kind: "trj-kind-neutral", icon: "clock" }
-    case undefined:
-      return undefined
-  }
+/** 思考、回复超过这个字数就默认收成两行/四行，并给出「展开全文」。 */
+const THINKING_CLAMP_CHARS = 60
+const REPLY_CLAMP_CHARS = 160
+
+/** 行动右边的状态记号：完成打勾、失败打叉、还在跑是省略号。 */
+function statusMark(status: "streaming" | "running" | "completed" | "error"): string {
+  if (status === "completed") return "✓"
+  if (status === "error") return "✕"
+  return "…"
 }
 
 /**
- * 账本的一行：左边窄窄的事件格（请求圆点、竖轨、轮次标签、种类标签），右边单行省略的正文。
- * 行高由虚拟列表按行给定（`tab.tsx` 的 `rowHeight`），这一行占满外层定位的格子。
+ * 账本的一行，按「AI 工作日记」的写法分几种：
+ * 用户轮次是一张蓝色卡片，步骤是一张思考卡和/或回复卡，行动（工具调用）缩进挂在步骤下面，
+ * 系统提示词、上下文和事件是灰色的细行；摘要行是折起来的东西的占位。
+ * 行高不固定，由虚拟列表逐行测量（`tab.tsx`）。
  */
 export function LedgerRow(props: {
   row: Row
-  /** 这一行在轮次分区里的位置；来自 `turnSections`。 */
-  section: RowSection
-  /** 选中记录所在的轮次；没有选中时为 null。 */
-  activeTurn: number | null
+  decor: RowDecor
   selected: boolean
   /** 概览条框选了区间，这一行在区间之外：淡下去。 */
   outside: boolean
+  /** 思考或回复的全文展开了没有；键是 `行 id:think` 或 `行 id:reply`。 */
+  expandedText: (key: string) => boolean
+  onToggleText: (key: string) => void
   onSelect: (row: Row) => void
   /** 点了这一行上的请求圆点；传整行（一个步骤就是一次请求）。 */
   onRequest: (row: Row) => void
   onToggleTurn: (turnID: string) => void
+  /** 点了行动摘要或双击一步：整个收起/展开这一步的行动（跟着当前视图的相反）。 */
   onToggleCalls: (stepID: string) => void
+  /** 点了「还有 N 次行动」：把这一步剩下的行动都列出来。 */
+  onExpandCalls: (stepID: string) => void
   /** 翻一次调用的子调用（`callID` 是那次调用行的 id）。 */
   onToggleSubcalls: (callID: string) => void
   /** 一轮里的记录数：双击折一轮之前，先看这一轮是不是不止一条。 */
   recordsInTurn: (turnID: string) => number
 }): JSX.Element {
   const ctx = usePlugin<typeof definition>()
-  const [root, setRoot] = createSignal<HTMLDivElement>()
+  const i18n = useI18n()
+  const fmt = createMemo(() => createTrajectoryFormatter(i18n.locale()))
+  let root: HTMLDivElement | undefined
 
   // 这一行带着焦点滚出已挂载的范围时，先把焦点交回滚动容器，不让浏览器去滚别的地方。
   onCleanup(() => {
-    const element = root()
+    const element = root
     if (element && element.contains(document.activeElement)) {
       element.closest<HTMLElement>("[data-scrollable]")?.focus({ preventScroll: true })
     }
   })
 
-  /** 步骤行自己；每一步就是一次模型请求，圆点画在步骤行上。 */
   const step = () => (props.row.kind === "step" ? props.row : undefined)
 
-  /** 这一行的所属轮次是不是当前轮次（选中记录所在的轮次）。 */
-  const active = () => props.section.turn !== null && props.section.turn === props.activeTurn
-
-  const tag = () => kindTagOf(props.row)
-
-  /** 轮次标签的文字：属于某一轮写「第 N 轮」（窄表只写「#N」），轮次之间写「轮次之间」。 */
-  const turnLabel = (): JSX.Element => {
-    const section = props.section
-    if (section.turn === null) return <>{ctx.t("row.gutter.between")}</>
-    return (
-      <>
-        <span class="trj-turn-label-full">{ctx.t("turn.title", { index: section.turn })}</span>
-        <span class="trj-turn-label-compact">#{section.turn}</span>
-      </>
-    )
+  const thinkingText = () => {
+    const row = step()
+    return row ? row.reasoning || row.thinking : ""
   }
-
-  /** 行里的正文。工具行是两栏「名字 参数 → 结果」，其余单行省略。 */
-  const content = (): JSX.Element => {
-    const row = props.row
-    if (row.kind === "tool" || row.kind === "subtool") {
-      const result = row.error ?? row.result
-      return (
-        <span class="trj-tool">
-          <span class="trj-tool-call">
-            <span class="trj-tool-name">{row.name}</span>
-            <Show when={row.text}>
-              <span class="trj-tool-args">{row.text}</span>
-            </Show>
-          </span>
-          <Show when={result}>
-            <span class="trj-tool-result">
-              <span class="trj-tool-arrow">{"→"}</span>
-              <span classList={{ "trj-result-error": row.error !== undefined }}>{result}</span>
-            </span>
-          </Show>
-        </span>
-      )
-    }
-    if (row.kind === "step") {
-      // 正文和种类标签同一条规则（`stepTitle`）：思考过又调了工具的步骤显示思考，不是「仅工具调用」。
-      const title = stepTitle(row)
-      if (title === "text") return <>{row.text}</>
-      if (title === "thinking") return <>{row.thinking}</>
-      if (title === "tools") return <span class="trj-tool-call-only">{ctx.t("record.toolCallOnly")}</span>
-      return <></>
-    }
-    if (row.kind === "system") return <>{ctx.t("row.system.first")}</>
-    if (row.kind === "context") {
-      // 标签后面先写是什么（路径、智能体名、变了的来源），再跟内容。
-      const head = row.detail ? `${ctx.t(CONTEXT_KEY[row.source])} · ${row.detail}` : ctx.t(CONTEXT_KEY[row.source])
-      return (
-        <>
-          {head}
-          <Show when={row.text && row.text !== row.detail}>
-            <span class="trj-note">
-              {" · "}
-              {row.text}
-            </span>
-          </Show>
-        </>
-      )
-    }
-    if (row.kind === "turn") {
-      // 标注放在正文前面：正文预览有一百多字，排在它后面的标注在窄表里永远被截掉。
-      const notes = row.skills.map((skill) => ctx.plural("row.turn.skill", skill.chars, { name: skill.name }))
-      if (row.files > 0) notes.push(ctx.plural("row.turn.files", row.files))
-      return (
-        <>
-          <Show when={notes.length > 0}>
-            <span class="trj-note">
-              {notes.join(" · ")}
-              {" · "}
-            </span>
-          </Show>
-          {row.text}
-        </>
-      )
-    }
-    if (row.kind === "summary") {
-      const label =
-        row.of === "turn"
-          ? ctx.plural("summary.steps", row.steps)
-          : row.of === "subcalls"
-            ? ctx.plural("summary.subcalls", row.toolNames.length)
-            : ctx.plural("summary.toolCalls", row.toolNames.length)
-      const names = row.of === "calls" ? row.toolNames.slice(0, 4).join(", ") : ""
-      return (
-        <span class="trj-summary">
-          <span class="trj-summary-ellipsis">…</span>
-          <span class="trj-summary-text">{names ? `${label} · ${names}` : label}</span>
-        </span>
-      )
-    }
-    // 事件行：压缩行的标签已经说明是什么，直接跟摘要；其余在正文前写种类，和正文用「 · 」隔开。
-    if (row.kind === "event") {
-      if (row.label === "compaction") return <>{row.text}</>
-      const prefix = ctx.t(EVENT_PREFIX[row.label])
-      return (
-        <>
-          {prefix}
-          <Show when={row.text}>{" · "}</Show>
-          {row.text}
-        </>
-      )
-    }
+  const replyText = () => {
+    const row = step()
+    return row ? row.reply || row.text : ""
   }
 
   /** 单击：摘要行展开它折掉的内容，其余行选中。 */
   const onClick = () => {
     const row = props.row
     if (row.kind === "summary") {
-      // 子调用的摘要行展开那次调用下面的子调用；其余展开折掉的内容。
       if (row.of === "turn") props.onToggleTurn(row.target)
       else if (row.of === "subcalls") props.onToggleSubcalls(row.target)
+      else if (row.of === "more") props.onExpandCalls(row.target)
       else props.onToggleCalls(row.target)
       return
     }
@@ -221,10 +111,11 @@ export function LedgerRow(props: {
   /** 双击折一轮（这一轮里不止一条记录时），否则折有调用的步骤。摘要行不响应双击。 */
   const onDoubleClick = (event: MouseEvent) => {
     if (props.row.kind === "summary") return
-    const section = props.section
-    if (section.turn !== null && section.id !== null && props.recordsInTurn(section.id) > 1) {
-      event.preventDefault()
-      props.onToggleTurn(section.id)
+    if (props.row.kind === "turn") {
+      if (props.recordsInTurn(props.row.id) > 1) {
+        event.preventDefault()
+        props.onToggleTurn(props.row.id)
+      }
       return
     }
     const row = props.row
@@ -237,74 +128,308 @@ export function LedgerRow(props: {
   /** 键盘 Enter 或空格等同单击。 */
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return
-    // 焦点在行里的控件上（请求圆点）时让控件自己响应：否则这一下会被当成点了行，键盘永远打不开请求。
+    // 焦点在行里的控件上（请求圆点、展开按钮）时让控件自己响应。
     if (event.target !== event.currentTarget) return
     event.preventDefault()
     onClick()
   }
 
+  const requestButton = (row: Extract<Row, { kind: "step" }>) => (
+    <button
+      type="button"
+      class="trj-request"
+      data-error={row.error !== undefined ? "" : undefined}
+      title={ctx.t("request.label", { request: row.requestNumber })}
+      aria-label={ctx.t("request.label", { request: row.requestNumber })}
+      onClick={(event) => {
+        event.stopPropagation()
+        props.onRequest(row)
+      }}
+      // 双击圆点不算双击行：别把这一轮折起来。
+      onDblClick={(event) => event.stopPropagation()}
+    />
+  )
+
+  const card = (kind: "think" | "reply", text: string, row: Extract<Row, { kind: "step" }>) => {
+    const key = `${row.id}:${kind}`
+    const expanded = () => props.expandedText(key)
+    const limit = kind === "think" ? THINKING_CLAMP_CHARS : REPLY_CLAMP_CHARS
+    const clampable = () => text.length > limit || text.includes("\n")
+    const clamped = () => clampable() && !expanded()
+    const label = kind === "think" ? ctx.t("record.thinking") : ctx.t("record.reply")
+    return (
+      <div class={kind === "think" ? "trj-think" : "trj-reply"}>
+        <div class="trj-card-head">
+          <span class={`trj-card-label ${kind === "think" ? "trj-label-think" : "trj-label-reply"}`}>
+            <Icon name={kind === "think" ? "brain" : "comment"} size="small" aria-hidden="true" />
+            {label}
+          </span>
+          <span class="trj-card-actions">
+            <Show when={kind === "think" ? row.reasoningDuration : undefined} keyed>
+              {(ms) => (
+                <span class="trj-think-time">
+                  {ctx.t("record.thinkingTime", {
+                    duration: ctx.t("unit.seconds", { value: (ms / 1_000).toFixed(1) }),
+                  })}
+                </span>
+              )}
+            </Show>
+            <Show when={clampable()}>
+              <button
+                type="button"
+                class="trj-expand"
+                aria-expanded={expanded()}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  props.onToggleText(key)
+                }}
+              >
+                {expanded() ? ctx.t("row.text.collapse") : ctx.t("row.text.expand")}
+              </button>
+            </Show>
+          </span>
+        </div>
+        <p class="trj-prose" data-clamped={clamped() ? "" : undefined}>
+          {text}
+        </p>
+      </div>
+    )
+  }
+
+  const stepContent = (row: Extract<Row, { kind: "step" }>) => {
+    const thinking = thinkingText()
+    const reply = replyText()
+    const bare = !thinking && !reply
+    return (
+      <>
+        <Show when={thinking}>{card("think", thinking, row)}</Show>
+        <Show when={reply}>{card("reply", reply, row)}</Show>
+        <Show when={bare}>
+          <div class="trj-step-bare">
+            {ctx.t(row.toolCount > 0 ? "record.toolCallOnly" : "record.noContent")}
+          </div>
+        </Show>
+        <Show when={row.error}>
+          {(error) => <div class="trj-step-error">{error()}</div>}
+        </Show>
+      </>
+    )
+  }
+
+  const actionContent = (row: Extract<Row, { kind: "tool" } | { kind: "subtool" }>) => {
+    const result = row.error ?? row.result
+    const status = statusMark(row.status)
+    const statusKind = row.status === "completed" ? "done" : row.status === "error" ? "error" : "running"
+    const statusLabel =
+      row.status === "completed"
+        ? ctx.t("status.completed")
+        : row.status === "error"
+          ? ctx.t("status.failed")
+          : ctx.t("status.running")
+    return (
+      <div class="trj-action-main" classList={{ "trj-action-sub": row.kind === "subtool" }}>
+        <div class="trj-action-top">
+          <span class="trj-action-ico" aria-hidden="true">
+            <Icon name="terminal" size="small" />
+          </span>
+          <span class="trj-action-name">{row.name}</span>
+          <Show when={row.text}>
+            <span class="trj-action-args">{row.text}</span>
+          </Show>
+          <span class="trj-action-meta">
+            <Show when={row.duration !== undefined}>
+              <span class="trj-action-duration">{fmt().duration(row.duration)}</span>
+            </Show>
+            <span class={`trj-action-status trj-action-status-${statusKind}`} title={statusLabel} aria-label={statusLabel}>
+              {status}
+            </span>
+          </span>
+        </div>
+        <Show when={result || row.status === "streaming" || row.status === "running"}>
+          <div class="trj-action-result" classList={{ "trj-result-error": row.error !== undefined }}>
+            <span class="trj-action-arrow" aria-hidden="true">
+              {"→"}
+            </span>
+            <Show when={result} fallback={<span class="trj-action-pending">{statusLabel}</span>}>
+              {result}
+            </Show>
+          </div>
+        </Show>
+      </div>
+    )
+  }
+
+  const envIcon = (row: Row): IconName => {
+    switch (row.kind) {
+      case "system":
+        return "settings-gear"
+      case "context":
+        return "info"
+      case "event":
+        return row.label === "compaction" ? "archive" : "clock"
+      default:
+        return "info"
+    }
+  }
+
+  const envContent = (row: Extract<Row, { kind: "system" | "context" | "event" }>) => {
+    if (row.kind === "system") {
+      return (
+        <>
+          <span class="trj-env-label">{ctx.t("row.system.first")}</span>
+          <span class="trj-env-note">{ctx.t("row.system.hint")}</span>
+        </>
+      )
+    }
+    if (row.kind === "context") {
+      const head = row.detail ? `${ctx.t(CONTEXT_KEY[row.source])} · ${row.detail}` : ctx.t(CONTEXT_KEY[row.source])
+      return (
+        <>
+          <span class="trj-env-label">{head}</span>
+          <Show when={row.text && row.text !== row.detail}>
+            <span class="trj-env-text">{row.text}</span>
+          </Show>
+        </>
+      )
+    }
+    const label = row.label === "compaction" ? ctx.t(compactionKindKey(row.compaction)) : ctx.t(EVENT_PREFIX[row.label])
+    return (
+      <>
+        <span class="trj-env-label">{label}</span>
+        <Show when={row.text}>
+          <span class="trj-env-text">
+            {" · "}
+            {row.text}
+          </span>
+        </Show>
+      </>
+    )
+  }
+
+  const summaryContent = (row: Extract<Row, { kind: "summary" }>) => {
+    if (row.of === "turn") {
+      return (
+        <div class="trj-turn-summary">
+          <span class="trj-summary-chevron" aria-hidden="true">
+            {"▸"}
+          </span>
+          {ctx.plural("summary.turnFolded", row.steps)}
+        </div>
+      )
+    }
+    const names =
+      row.of === "more"
+        ? countedToolNames(row.toolNames).slice(0, 4).join(" · ")
+        : uniqueToolNames(row.toolNames).slice(0, 4).join(", ")
+    const text =
+      row.of === "more"
+        ? ctx.plural("summary.moreActions", row.toolNames.length)
+        : row.of === "subcalls"
+          ? ctx.plural("summary.subcalls", row.toolNames.length)
+          : ctx.plural("summary.actions", row.toolNames.length)
+    return (
+      <div class="trj-action-main" classList={{ "trj-action-sub": row.of === "subcalls" }}>
+        <div class="trj-action-summary">
+          <span class="trj-summary-chevron" aria-hidden="true">
+            {"▸"}
+          </span>
+          <span class="trj-action-summary-text">{text}</span>
+          <Show when={names}>
+            <span class="trj-action-summary-names">
+              {" · "}
+              {names}
+            </span>
+          </Show>
+        </div>
+      </div>
+    )
+  }
+
+  const content = (): JSX.Element => {
+    const row = props.row
+    if (row.kind === "turn") {
+      const notes = row.skills.map((skill) => ctx.plural("row.turn.skill", skill.chars, { name: skill.name }))
+      if (row.files > 0) notes.push(ctx.plural("row.turn.files", row.files))
+      return (
+        <div class="trj-user">
+          <div class="trj-card-head">
+            <span class="trj-card-label trj-label-user">
+              <Icon name="comment" size="small" aria-hidden="true" />
+              {ctx.t("kind.user")}
+            </span>
+          </div>
+          <Show when={notes.length > 0}>
+            <div class="trj-turn-notes">{notes.join(" · ")}</div>
+          </Show>
+          <p class="trj-user-text">{row.body || row.text}</p>
+        </div>
+      )
+    }
+    if (row.kind === "step") return stepContent(row)
+    if (row.kind === "tool" || row.kind === "subtool") return actionContent(row)
+    if (row.kind === "system" || row.kind === "context" || row.kind === "event") {
+      return (
+        <div class="trj-env-line">
+          <span class="trj-env-ico" aria-hidden="true">
+            <Icon name={envIcon(row)} size="small" />
+          </span>
+          {envContent(row)}
+        </div>
+      )
+    }
+    return summaryContent(row)
+  }
+
+  const rowClass = () => {
+    const row = props.row
+    if (row.kind === "summary") return row.of === "turn" ? "trj-row trj-row-summary-turn" : "trj-row trj-row-action trj-row-summary"
+    if (row.kind === "turn") return "trj-row trj-row-turn"
+    if (row.kind === "step") return "trj-row trj-row-step"
+    if (row.kind === "tool" || row.kind === "subtool") return "trj-row trj-row-action"
+    return "trj-row trj-row-env"
+  }
+
   return (
     <div
-      ref={setRoot}
+      ref={root}
       role="row"
       tabIndex={0}
       data-component="trajectory-row"
       data-kind={props.row.kind}
+      data-of={props.row.kind === "summary" ? props.row.of : undefined}
       data-row-id={props.row.id}
       data-selected={props.selected ? "" : undefined}
       data-outside={props.outside ? "" : undefined}
-      data-section-start={props.section.start ? "" : undefined}
-      class="trj-row"
+      data-first={props.decor.first ? "" : undefined}
+      data-last={props.decor.last ? "" : undefined}
+      class={rowClass()}
       classList={{
-        "trj-row-summary": props.row.kind === "summary",
         "trj-row-subtool": props.row.kind === "subtool",
+        "trj-row-summary": props.row.kind === "summary",
       }}
       aria-selected={props.selected}
       onClick={onClick}
       onDblClick={onDoubleClick}
       onKeyDown={onKeyDown}
     >
-      <div class="trj-event">
+      <div class="trj-gutter">
+        <Show when={props.row.kind === "turn"}>
+          <span class="trj-turn-tag">{ctx.t("turn.title", { index: (props.row as Extract<Row, { kind: "turn" }>).index })}</span>
+        </Show>
         <Show when={step()} keyed>
           {(step) => (
-            <button
-              type="button"
-              class="trj-request"
-              data-error={step.error !== undefined ? "" : undefined}
-              title={ctx.t("request.label", { request: step.requestNumber })}
-              aria-label={ctx.t("request.label", { request: step.requestNumber })}
-              onClick={(event) => {
-                event.stopPropagation()
-                props.onRequest(step)
-              }}
-              // 双击圆点不算双击行：别把这一轮折起来。
-              onDblClick={(event) => event.stopPropagation()}
-            />
+            <>
+              {requestButton(step)}
+              <span class="trj-rail-line" aria-hidden="true" />
+              <span class="trj-step-num">{String(step.step).padStart(2, "0")}</span>
+            </>
           )}
         </Show>
-        <Show when={active()}>
-          <span class="trj-turn-rail" aria-hidden="true" />
-        </Show>
-        <Show when={props.selected}>
-          <span class="trj-selection-rail" aria-hidden="true" />
-        </Show>
-        <Show when={props.section.start}>
-          <span class="trj-turn-label" classList={{ "trj-turn-label-active": active() }}>
-            {turnLabel()}
-          </span>
-        </Show>
-        <Show when={tag()} keyed>
-          {(tag) => (
-            <span class={`trj-kind ${tag.kind}`}>
-              <span class="trj-kind-icon" aria-hidden="true">
-                <Icon name={tag.icon} />
-              </span>
-              <span class="trj-kind-label">{ctx.t(tag.key)}</span>
-            </span>
-          )}
+        <Show when={props.row.kind === "tool" || props.row.kind === "subtool" || (props.row.kind === "summary" && props.row.of !== "turn")}>
+          <span class="trj-rail-line" aria-hidden="true" />
         </Show>
       </div>
-      <div class="trj-content">{content()}</div>
+      <div class="trj-main">{content()}</div>
     </div>
   )
 }

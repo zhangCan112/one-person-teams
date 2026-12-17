@@ -244,6 +244,34 @@ describe("buildRows", () => {
     expect(step(rows, "msg_1")).toMatchObject({ text: "", thinking: "Let me look", toolCount: 1 })
   })
 
+  test("步骤行记下推理/输出 token 和思考片段时长；没有完成时刻的推理片段不计", () => {
+    const rows = buildRows([
+      assistant("msg_1", 1_000, {
+        content: [
+          { type: "reasoning", text: "a", time: { created: 1_100, completed: 1_400 } },
+          { type: "reasoning", text: "b", time: { created: 1_500, completed: 1_600 } },
+          { type: "reasoning", text: "c" },
+          { type: "reasoning", text: "d", time: { created: 1_700 } },
+        ],
+      }),
+    ])
+    expect(step(rows, "msg_1")).toMatchObject({
+      reasoningTokens: 0,
+      outputTokens: 10,
+      reasoningDuration: 400,
+    })
+  })
+
+  test("用户正文、助手回复和思考的全文都保留下来，账本的卡片显示它们；预览照旧截断", () => {
+    const long = "x".repeat(200)
+    const rows = buildRows([
+      user("msg_1", long, 1_000),
+      assistant("msg_2", 1_100, { content: [{ type: "reasoning", text: long }, { type: "text", text: "done" }] }),
+    ])
+    expect(rows.find((row) => row.kind === "turn")).toMatchObject({ text: preview(long), body: long })
+    expect(step(rows, "msg_2")).toMatchObject({ thinking: preview(long), reasoning: long, reply: "done", text: "done" })
+  })
+
   test("工具行带结果预览；没跑完没有", () => {
     const rows = buildRows(
       [

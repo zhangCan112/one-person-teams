@@ -4,6 +4,7 @@ export function createTrajectoryFormatter(locale: string) {
   const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 })
   const usd = new Intl.NumberFormat(locale, { style: "currency", currency: "USD" })
   const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "numeric", second: "numeric" })
+  const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" })
 
   return {
     /** 12.3s、1m 04s；不到 1 秒给毫秒。 */
@@ -40,6 +41,10 @@ export function createTrajectoryFormatter(locale: string) {
     },
     time(value: number | undefined): string {
       return value === undefined ? "—" : time.format(value)
+    },
+    /** 只到分钟的时刻，给会话节奏带的起止时间用。 */
+    clock(value: number | undefined): string {
+      return value === undefined ? "—" : clock.format(value)
     },
     /** 0 到 1 之间的比例，给一位小数的百分数。 */
     rate(value: number | undefined): string {
