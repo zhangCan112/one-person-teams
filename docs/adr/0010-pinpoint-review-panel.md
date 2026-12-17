@@ -5,7 +5,7 @@ date: 2026-12-15
 
 # Pinpoint：内置 GUI 评审面板 + 自带工具插件，经官方 session.form 连接
 
-One Person Teams 内置 Pinpoint 能力：Agent 通过工具 `pinpoint` 把方案/长文本按要点交给用户逐点评审，用户批注后把结构化反馈返回给 Agent，供其修订并继续工作（首先是阶段目标交接计划）。实现为内置 GUI 插件 `apps/gui-plugins/src/pinpoint`（侧栏宽页签 + 输入框上方胶囊）和自带服务端插件 `plugins/pinpoint-tool`（注册工具 `pinpoint`），两者只通过官方公开的 `session.form` 请求通道连接。调研与实测见 [pinpoint](../pinpoint.md)。
+One Person Teams 内置 Pinpoint 能力：Agent 通过工具 `pinpoint` 把方案/长文本按要点交给用户逐点评审，用户批注后把结构化反馈返回给 Agent，供其修订并继续工作（首先是阶段目标交接计划）。实现为内置 GUI 插件 `apps/gui-plugins/src/pinpoint`（侧栏宽页签 + 输入框上方胶囊）和自带服务端插件 `plugins/pinpoint-tool`（注册工具 `pinpoint`），两者只通过官方公开的 `session.form` 请求通道连接。
 
 ## 背景
 

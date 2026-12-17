@@ -1,6 +1,6 @@
 # Pinpoint
 
-Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点评审，也可用选择题要点（单选/多选，带可选推荐答案和始终可用的“其他”自由输入）收集答案：会话里打开原生评审面板，用户可就纯文本要点逐点点「同意」或对整点写批注，可在要点正文里选中一行/一段文字添加引用批注，也可对 Mermaid 图表切换只读源码、点击元素或源码行做行级批注、点击空白处标注整图（图表自动配色），再填总体意见并选择剩余未批注要点的含义，提交或取消后把结构化反馈返回给模型。由内置 GUI 插件 `apps/gui-plugins/src/pinpoint` 与自带服务端插件 `plugins/pinpoint-tool` 两半实现，经官方公开的 `session.form` 请求连接。设计与调研见 `docs/pinpoint.md`，决定见 `docs/adr/0010-pinpoint-review-panel.md`。
+Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点评审，也可用选择题要点（单选/多选，带可选推荐答案和始终可用的“其他”自由输入）收集答案：会话里打开原生评审面板，用户可就纯文本要点逐点点「同意」或对整点写批注，可在要点正文里选中一行/一段文字添加引用批注，也可对 Mermaid 图表切换只读源码、点击元素或源码行做行级批注、点击空白处标注整图（图表自动配色），再填总体意见并选择剩余未批注要点的含义，提交或取消后把结构化反馈返回给模型。由内置 GUI 插件 `apps/gui-plugins/src/pinpoint` 与自带服务端插件 `plugins/pinpoint-tool` 两半实现，经官方公开的 `session.form` 请求连接。决定见 `docs/adr/0010-pinpoint-review-panel.md`。
 
 ## 入口
 
@@ -55,13 +55,15 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - 改服务端插件前读 `plugins/pinpoint-tool/README.md` 与 ADR 0010：只用官方公开 `session.form` 与事件流，不引入自定义 RPC 或插件存储
 - **未批注 ≠ 同意**：默认 `unannotated: "undecided"`，用户可在底部显式改为 `agreed`；纯文本要点的逐点同意是独立显式状态（草稿 `agreed[pointID]`、反馈 `agreed[]`），与批注互不影响；`recommended` 只是推荐选项，界面不自动预选，仍提交普通 `answers`；取消和中断返回 `cancelled`，摘要明确不能当作批准
 - 不设自动超时；只在用户点取消或 `context.signal` 中断时取消表单；取消调用前不传已中断的 signal
+- 待处理表单是托管服务里的运行时请求：刷新页面不丢，但托管服务重启、插件重载或工具调用被中断会结束本次评审，需要 Agent 重新调用 `pinpoint`；没有跨会话的评审历史，历史留在会话的工具调用记录里。
 - `transient` 面板在表单加载完成前保留隐藏的已存页签，避免刷新后表单还没同步就被清理；自动打开用 `opened` 集合记录，用户手动关掉页签后不反复弹开
 - 提交反馈或取消表单后页签从 `list` 消失，宿主 transient 清理将其从已存页签移除；若它是该面板最后一个已存页签且该会话侧栏打开，`apps/app/src/runtime/plugin/transient-panel-machine.ts` 的通用状态机发出收起侧栏效果（无论是否还有其他非固定已存页签、无论当前选中哪个页签；其他已存页签保留，固定页签如阶段目标不算已存页签；New tab 和原本关闭的侧栏不强行收起）；若仍有其他待处理 Pinpoint 页签，保持侧栏打开并选中下一个 Pinpoint 页签；`183b6c8` 的无其他已存页签/仅固定页签/New tab 既有行为由 `new-tab-machine.ts` 继续覆盖；手动关闭普通页签不走 transient 自动清理路径
 - 不要依赖数据层把服务端插件创建的 `form.created` 写进 store（事件无 `location`）；删掉 `renderer.tsx` 的原始事件监听会让工具调用后界面一直等不到评审面板
+- 依赖官方 `session.form` 的表单字段校验与 `form.created`/`form.replied`/`form.cancelled` 事件载荷；升级官方 OpenCode 后要复核契约形状和 `session.form.create` 行为
 - 评审快照不可变，批注按要点 id 对应；修订由 Agent 再次调用 `pinpoint`，不要引入原 pinpoint 的 master 标记协议
 - 选中文字批注从 `.pp-point-content[data-point-id]` 内的浏览器选区捕获（只认完全落在同一要点内的选区），保存规范化后的纯文本引用，不保存字符偏移；浮动按钮 `批注所选` 由选区矩形相对面板定位，选区折叠、滚动或点击别处收起；多条引用批注 + 一条整点批注同属该要点
 - 选择题：单选时选其他会清空选项、选选项会取消其他（保留已输入文本但不提交）；多选时其他可与选项并存，`customSelected` 决定是否提交自定义文本；输入非空自定义答案会自动切到其他。已作答的选择题算已处理（进度条与未批注/未作答计数），点击“其他”的 radio/checkbox 或直接在文本域输入都算切换。推荐选项带「推荐」徽标与「同意推荐」快捷选中，不自动预选
-- Mermaid 图表：`panel.tsx` 用 `MarkdownProvider codeBlocks` 接管 `mermaid` 围栏，不改共享 Markdown 组件；`mermaid-block.tsx` 调用共享 `renderMermaidSvg` 与 `diagram-preview`，源码视图只读并显示原始行号，点击源码行/图表元素/空白处分别创建或聚焦行级/整图批注（同一 `block`+`line` 共用卡片）。**标注绝不改写 Mermaid 源码**：只新增 DOM 属性（`data-pp-element`、`data-pp-line`、`data-pp-tone`、命中路径），目标元数据存草稿并在提交时由服务端 `validateFeedbackTargets` 按快照核对
+- Mermaid 图表：`panel.tsx` 用 `MarkdownProvider codeBlocks` 接管 `mermaid` 围栏，不改共享 Markdown 组件；`mermaid-block.tsx` 调用共享 `renderMermaidSvg` 与 `diagram-preview`，源码视图只读并显示原始行号，点击源码行/图表元素/空白处分别创建或聚焦行级/整图批注（同一 `block`+`line` 共用卡片）。**标注绝不改写 Mermaid 源码**：只新增 DOM 属性（`data-pp-element`、`data-pp-line`、`data-pp-tone`、命中路径），目标元数据存草稿并在提交时由服务端 `validateFeedbackTargets` 按快照核对；无效 Mermaid 源码回退为共享 Markdown 代码块，图表只读、不提供拖拽改图。
 - 图表配色与映射：`diagram-dom.ts` 按元素角色/顺序写 `data-pp-tone`（流程节点蓝、判断琥珀、数据青、起止绿、子程序紫；时序参与者循环蓝/紫/青/琥珀/玫红；注释暖黄、子图灰蓝；类图紫、ER 实体青），CSS 用 `color-mix` 随明暗主题自适应；`mermaid-source.ts` 解析块和元素→行映射（flowchart/sequence/state/class/er，其他类型按 id/标签回退整图），纯函数单测覆盖重复块、多行元素、源码保留；SVG 文本选中仍走正文引用批注
 - 改完界面代码后跑根 `bun run typecheck`、`bun run test`、`bun run lint`；改 `plugins/pinpoint-tool` 后跑该插件的 test/typecheck 并 `bun run plugins:sync`；停用服务端插件在全局配置 `plugins` 加 `-pinpoint-tool`
 

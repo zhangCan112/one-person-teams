@@ -11,7 +11,7 @@ One Person Teams 自带的模式（极简模式、创造模式）定义在自定
 
 用户希望 Agent 选择器里有和 `build`、`plan` 同级的内置模式，又不用改全局配置。模式就是 Agent，Agent 只能由官方托管服务创建，而自有 Web UI 和托管服务之间只有公开 HTTP API。公开 API 里没有新建 Agent 的接口：`agent` 只有读取，配置修改接口只能改 `shell` 和 `agents.title.model`，插件 SDK 的 Agent 编辑器也只有 `list`、`get`、`default`、`update`、`remove`。
 
-官方核心的 `build`、`explore` 自己就是用插件注册的：在 `ctx.agent.transform` 里对还不存在的 id 调 `editor.update` 就是新建。所以“和内置同级”的模式只能来自一个跑在托管服务里的插件。背景和调研结论见 [harness-modes](../harness-modes.md)。
+官方核心的 `build`、`explore` 自己就是用插件注册的：在 `ctx.agent.transform` 里对还不存在的 id 调 `editor.update` 就是新建。所以“和内置同级”的模式只能来自一个跑在托管服务里的插件。
 
 ## Considered Options
 

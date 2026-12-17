@@ -36,4 +36,4 @@ bun run --cwd plugins/pinpoint-tool typecheck
 
 要关掉：在全局配置的 `plugins` 里加 `-pinpoint-tool`。
 
-设计、实测记录和决定见 `docs/pinpoint.md` 与 `docs/adr/0010-pinpoint-review-panel.md`。
+决定见 `docs/adr/0010-pinpoint-review-panel.md`。

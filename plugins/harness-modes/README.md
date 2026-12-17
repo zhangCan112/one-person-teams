@@ -43,7 +43,7 @@ One Person Teams 自带的两个模式，在 Agent 选择器里和官方的 buil
 
 ## 和 DSH 的差别
 
-两个模式参照 DeepSeek Harness 的「极简模式」和「创造模式」设计，思路照搬，细节按官方 OpenCode 的能力调整。调研结论在 `docs/harness-modes.md`。
+两个模式参照 DeepSeek Harness 的「极简模式」和「创造模式」设计，思路照搬，细节按官方 OpenCode 的能力调整。
 
 ## 开发
 

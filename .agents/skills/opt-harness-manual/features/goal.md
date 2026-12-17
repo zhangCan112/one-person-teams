@@ -1,6 +1,6 @@
 # 目标（`/goal`、目标胶囊、模型自设目标）
 
-会话可以带一个目标：设了之后，会话空闲时由评审模型对照会话里的证据判断是否达成，未达成就自动再发一轮续行。用户用 `/goal <objective>` 设，输入框上方的目标胶囊显示状态并能暂停、恢复、清除；模型也能用 `create_goal` 工具自己设。目标因意外中断被官方暂停后，会话重新跑起来时由自定义插件 `plugins/goal-tool` 的自动恢复立刻替用户执行 `/goal resume`，不等这次执行成功收尾；用户主动暂停的不恢复。业务逻辑全在官方 goal 插件里，我们只有入口、界面和 harness 层的自动恢复。调研结论在 `docs/goal.md`，决定见 ADR 0005、ADR 0009。
+会话可以带一个目标：设了之后，会话空闲时由评审模型对照会话里的证据判断是否达成，未达成就自动再发一轮续行。用户用 `/goal <objective>` 设，输入框上方的目标胶囊显示状态并能暂停、恢复、清除；模型也能用 `create_goal` 工具自己设。目标因意外中断被官方暂停后，会话重新跑起来时由自定义插件 `plugins/goal-tool` 的自动恢复立刻替用户执行 `/goal resume`，不等这次执行成功收尾；用户主动暂停的不恢复。业务逻辑全在官方 goal 插件里，我们只有入口、界面和 harness 层的自动恢复。决定见 ADR 0005、ADR 0009。
 
 ## 入口
 
@@ -28,7 +28,7 @@
 - 官方 goal 插件（id `opencode.goal`）拥有目标：状态是 `{ id, objective, status, reason?, rounds, maxRounds, stalls?, boot, updatedAt }`，`status` 取 `active`、`paused`、`complete`
 - RPC `opencode.goal` 只有一个方法 `get`（返回目标或 null）和一个事件 `changed`。改目标只能走 `/goal` 命令：界面用 `client.session.command({ name: "goal", text })`
 - 胶囊读快照带 15 秒超时，失败后按 1、2、4 秒重试三次，仍失败就不显示胶囊
-- `rounds` 是已发出的续行数，上限 `maxRounds` 是 50；恢复目标时计数回到 1
+- `rounds` 是已发出的续行数，上限 `maxRounds` 是 50；恢复目标时计数回到 1，并注入一条续行消息
 - 目标是会话私有的：子会话和分叉不继承；托管服务重启后，进行中的目标变成已暂停
 - `goal-tool` 不存数据，`create_goal` 和自动恢复每次现读官方目标；自动恢复在会话开始时记进程内的暂停快照并立即执行 `/goal resume`，成功收尾补恢复时核对同一条（`id`、原因、`updatedAt`）
 - 用户主动暂停的两种官方原因：`Paused by the user`（暂停按钮 / `/goal pause`）与 `Stopped by the user`（停止按钮）；其他暂停原因都算意外
@@ -43,10 +43,10 @@
 
 - 改内置 GUI 插件前读 `apps/gui-plugins/AGENTS.md`；改时间线前读 `apps/app/AGENTS.md` 的「Timeline stability」和 `apps/session-ui/AGENTS.md`
 - 官方命令把暂停、恢复的原因写死成“用户操作”。不要让模型调用这两个命令，界面上会错误归因。
-- `create_goal` 在已有进行中或已暂停的目标时拒绝：官方命令会直接覆盖并重置轮数预算。
+- `create_goal` 在已有进行中或已暂停的目标时拒绝：官方命令会直接覆盖并重置轮数预算。工具描述授权模型自行判断长期目标，它可能主动启动评审循环并消耗额度；想更保守改 `plugins/goal-tool/goal.ts` 的 `CREATE_DESCRIPTION`。
 - 续行消息没有 `description`，设定目标的消息有。时间线靠这一点区分两者；评审意见靠官方续行提示词里的两处标记取出来，标记变了只是不再显示意见。
 - 全局副本以仓库为准，不要直接改副本。改了 `plugins/goal-tool` 跑 `bun run plugins:sync`。要关掉：在全局配置的 `plugins` 里加 `-goal-tool`（模型自设目标和自动恢复一起关掉）。
-- 自动恢复必须走 harness 插件，不靠提示词或模型；只处理本实例 location 的会话事件，避免多实例重复发 `/goal resume`。依赖官方用户暂停原因字符串，升级官方 OpenCode 后要复核。自动恢复是 `goal-tool` 内部模块（`resume.ts`），和 `create_goal` 共用 `state.ts`、`rpc.ts`，不要另开插件。
+- 自动恢复必须走 harness 插件，不靠提示词或模型；只处理本实例 location 的会话事件，避免多实例重复发 `/goal resume`。升级官方 OpenCode 后要复核几处不在类型里的依赖：`/goal` 命令名和参数、`opencode.goal` RPC 的 `get`、用户暂停原因字符串、续行消息没有 `description`、续行提示词的两处标记。自动恢复是 `goal-tool` 内部模块（`resume.ts`），和 `create_goal` 共用 `state.ts`、`rpc.ts`，不要另开插件。
 
 ## 官方对应
 
@@ -61,4 +61,3 @@
 - `plugins/goal-tool/state.test.ts` — 官方应答的收窄
 - `apps/gui-plugins/src/goal/machine.test.ts` — 胶囊状态机的快照、重试、订阅、命令
 - `apps/session-ui/src/timeline/place.test.ts` — 续行消息的判定与评审意见的提取
-- 实测记录在 `docs/goal.md` 的「五、实测记录」

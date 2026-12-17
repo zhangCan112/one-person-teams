@@ -46,7 +46,7 @@ One Person Teams 自带的 goal 插件：让模型自己给会话设目标，也
 
 ## 和 DSH 的差别
 
-本插件参照 DeepSeek Harness 的 `create_goal` 工具设计：什么时候由模型推断着创建、哪些情况下拒绝，思路照搬；改写、暂停、恢复和报告完成没有搬。自动恢复是在官方 goal 插件之上补的 harness 保障，只调用官方的 `/goal resume`。调研结论在 `docs/goal.md`，决定见 `docs/adr/0005-model-set-goals-through-official-goal.md` 与 `docs/adr/0009-goal-auto-resume.md`。
+本插件参照 DeepSeek Harness 的 `create_goal` 工具设计：什么时候由模型推断着创建、哪些情况下拒绝，思路照搬；改写、暂停、恢复和报告完成没有搬。自动恢复是在官方 goal 插件之上补的 harness 保障，只调用官方的 `/goal resume`。决定见 `docs/adr/0005-model-set-goals-through-official-goal.md` 与 `docs/adr/0009-goal-auto-resume.md`。
 
 ## 开发
 

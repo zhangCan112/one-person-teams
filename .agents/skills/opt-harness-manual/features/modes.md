@@ -1,6 +1,6 @@
 # 模式（极简模式、创造模式）
 
-One Person Teams 自带两个模式，在 Agent 选择器里和官方的 `build`、`plan` 并列。它们是真正的 Agent，由自定义插件 `plugins/harness-modes` 向官方托管服务注册，所以 CLI 和 TUI 里也能选到。设计与调研结论在 `docs/harness-modes.md`，安装方式见 ADR 0004。
+One Person Teams 自带两个模式，在 Agent 选择器里和官方的 `build`、`plan` 并列。它们是真正的 Agent，由自定义插件 `plugins/harness-modes` 向官方托管服务注册，所以 CLI 和 TUI 里也能选到。安装方式见 ADR 0004。
 
 - **极简模式**：对照测试的基线。默认只有终端（`shell`）和读文件（`read`，含读图）两种工具，其余全部拒绝；系统提示词换成固定的一段。新会话发送第一条消息前可在输入区为这个会话额外开放工具或技能（会话级 `permissions` + `metadata["harness-modes.minimal"]`），追加能力时提示词换成不枚举工具的扩展版，默认基线不变。
 - **创造模式**：帮用户扩展 One Person Teams。工具和权限与 `build` 相同，另外带一份说明和参考文件；说明和参考文件是英文，开头要求 Agent 用用户写消息的语言回答。
@@ -53,6 +53,9 @@ One Person Teams 自带两个模式，在 Agent 选择器里和官方的 `build`
 - 全局副本以仓库为准，不要直接改副本。要关掉：在全局配置的 `plugins` 里加 `-harness-modes`。
 - 说明的篇幅只在创造模式选中时进入提示词，参考文件由 Agent 按需读；不要把大段内容写进 `instructions.md`。
 - 极简会话配置只追加会话权限，不能靠提示词授予工具；指定技能名单由权限钩子收窄。本版边栏不提供 `subagent`/`task` 代理；手工写入配置时子会话是否继承会话级权限未实测。
+- 极简模式默认直接放行 `shell`、不弹确认（对照测试不被打断）；想改成询问，把 `plugins/harness-modes/modes.ts` 里的 `shell` 规则改成 `ask`。
+- 若全局配置的 `permissions` 在本插件之后应用，其中放行规则会重新打开极简模式关掉的工具。
+- 发布后 One Person Teams 本身不可修改，创造模式只走官方 OpenCode 公开扩展机制；带界面的插件在窗口里直接运行，和内置插件用同一套 SDK（见 [plugins](plugins.md)）。
 
 ## 官方对应
 
@@ -65,4 +68,3 @@ One Person Teams 自带两个模式，在 Agent 选择器里和官方的 `build`
 - `plugins/harness-modes/minimal-config.test.ts` — 配置规范化与编解码（含 `mcpServers`）、会话权限、技能白名单判断
 - `plugins/harness-modes/tools.test.ts` — 工具来源分类、权限动作与 MCP 服务器归组
 - `apps/app/src/composer/minimal-setup.test.ts` — 边栏目录分组、搜索、工具/技能/MCP 服务器选择、预设与风险新增判断
-- 实测记录在 `docs/harness-modes.md` 的「四、实测记录」

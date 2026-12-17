@@ -62,4 +62,4 @@ bun run --cwd plugins/staged-goals build
 - 实例重载会打断正在进行的规划；界面上可以重试。
 - 依赖几处不在类型里的官方行为（`/goal` 的命令名和参数、`opencode.goal` 的 `get` 和 `changed`），升级官方 OpenCode 后要复核。
 
-设计、实测记录和决定见 `docs/staged-goals.md`、`docs/adr/0008-staged-goals-through-side-channel.md` 与 `docs/adr/0011-cross-session-handoff-plan.md`。
+决定见 `docs/adr/0008-staged-goals-through-side-channel.md` 与 `docs/adr/0011-cross-session-handoff-plan.md`。

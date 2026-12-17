@@ -107,8 +107,8 @@ docs/             ADR 与计划
 
 `plugins/` 下每个目录是一个插件的源码，都是跑在官方托管服务里的服务端插件，装在全局插件目录才生效。
 
-- `plugins/harness-modes`：One Person Teams 自带的两个模式（id：`minimal`、`creator`），在 Agent 选择器里和官方的 `build`、`plan` 并列，插件里的说明是英文。**极简模式**（英文 `Minimal`）默认只有终端和读文件两种工具，配固定的系统提示词，用来测试和对比模型的基础表现；新会话发送第一条消息前可在输入区为这个会话额外开放工具或技能（会话级权限，不改默认基线）。**创造模式**（英文 `Creator`）帮用户扩展 One Person Teams，它知道有哪些扩展手段、放在哪、怎样验证。自有 Web UI 的模式选择器按语言显示这两个标签，选择时发出的仍是 id。不用手动装：`bun dev` 和 `bun run host` 启动时会自动把它同步到全局插件目录并保持最新（见 `docs/adr/0004-bundled-modes-via-global-plugin.md`）。设计和调研结论在 `docs/harness-modes.md`。
-- `plugins/pinpoint-tool`：Pinpoint 的模型工具 `pinpoint`，把方案按要点交给用户逐点评审，经官方 `session.form` 请求与内置 GUI 插件 `apps/gui-plugins/src/pinpoint` 配合；启动时自动同步到全局插件目录。设计和验证见 `docs/pinpoint.md`。
+- `plugins/harness-modes`：One Person Teams 自带的两个模式（id：`minimal`、`creator`），在 Agent 选择器里和官方的 `build`、`plan` 并列，插件里的说明是英文。**极简模式**（英文 `Minimal`）默认只有终端和读文件两种工具，配固定的系统提示词，用来测试和对比模型的基础表现；新会话发送第一条消息前可在输入区为这个会话额外开放工具或技能（会话级权限，不改默认基线）。**创造模式**（英文 `Creator`）帮用户扩展 One Person Teams，它知道有哪些扩展手段、放在哪、怎样验证。自有 Web UI 的模式选择器按语言显示这两个标签，选择时发出的仍是 id。不用手动装：`bun dev` 和 `bun run host` 启动时会自动把它同步到全局插件目录并保持最新（见 `docs/adr/0004-bundled-modes-via-global-plugin.md`）。
+- `plugins/pinpoint-tool`：Pinpoint 的模型工具 `pinpoint`，把方案按要点交给用户逐点评审，经官方 `session.form` 请求与内置 GUI 插件 `apps/gui-plugins/src/pinpoint` 配合；启动时自动同步到全局插件目录。决定见 `docs/adr/0010-pinpoint-review-panel.md`。
 - `plugins/glm-quota-wakeup`：智谱额度耗尽后按重置时间自动唤醒会话。要手动装：`bun run --cwd plugins/<插件名> scripts/sync-global.ts`，改了代码重新拷一次。
 
 每个插件目录里有说明和选项。「轨迹」页签不需要插件：它读官方公开接口 `experimental.session.contextUsage`，任何项目的会话都有请求圆点和系统提示词。

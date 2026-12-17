@@ -260,7 +260,7 @@
 
 ### 7.2 极简模式与会话级扩展配置（重点）
 
-- **基线极简模式**已经做到最小工具提示词开销：实测只有 `read`+`shell` 2 个直接定义（696 token），没有 Code Mode 目录、技能列表、MCP 指引；系统侧仅固定 Agent 提示词（617 字符 / 154 token）+ identity + AGENTS.md + date/env。`harness-modes` 用 `agent.system` 整体替换默认骨架提示词，因此默认骨架里的 `${OPENCODE_TOOL_GUIDANCE}` 也不存在（但 AGENTS.md 仍会注入，见 `docs/harness-modes.md:56` 与实测 `core/instructions`）。
+- **基线极简模式**已经做到最小工具提示词开销：实测只有 `read`+`shell` 2 个直接定义（696 token），没有 Code Mode 目录、技能列表、MCP 指引；系统侧仅固定 Agent 提示词（617 字符 / 154 token）+ identity + AGENTS.md + date/env。`harness-modes` 用 `agent.system` 整体替换默认骨架提示词，因此默认骨架里的 `${OPENCODE_TOOL_GUIDANCE}` 也不存在（但 AGENTS.md 仍会注入，见 `.agents/skills/opt-harness-manual/features/modes.md` 与实测 `core/instructions`）。
 - **但极简模式的会话级扩展配置会把放开工具的定义直接塞进 `tools`**：因为极简模式的 `*/* deny` 继续拒绝 `execute`（`minimal-config.ts` 只生成额外工具/`skill` 的 allow，不包含 `execute`；`listTools` 从 `ctx.tool.list()` 也拿不到临时合成的 `execute`），`codeModeEnabled` 为 false。于是每多放开一个动作，它的工具就变成直接定义，完整 description + inputSchema 每步发送。比如勾选整台 `godot-ai` MCP 服务器，当前目录里有 47 个工具，就会一次把 47 个直接工具定义（加上原有 2 个）送入上下文，远大于默认 build 的 14 个；勾选“全部放开”时还包括 `create_goal` 和所有官方/插件/MCP 工具，开销更大。
   - 如果希望保留极简模式的固定提示词但抑制这类膨胀，可选做法（不必改插件代码）：（a）尽量只开需要的 MCP/工具，避免整台服务器“全部放开”；（b）若确实需要大量默认 Code Mode 工具，考虑给该会话追加 `execute` 的 allow 权限（目前边栏没有这一项，只能在会话权限/自定义配置里加），让这些工具回到“execute + 目录”模式，只把 `codemode:false` 的直接工具留在 `tools` 字段——但这会让模型获得执行 JavaScript 的能力，需要按风险决定；（c）在自定义插件里仿照主动压缩插件，用 `session.context` 钩子按会话/模式删除不需要的直接工具（对默认 Code Mode 工具需改注册选项或权限，不能只删 `event.tools`）。
 - **技能**：极简模式基线 `*` deny 让 `skill` 动作整体被拒，技能列表不进系统提示词（实测无 `core/skill-guidance`）。一旦扩展配置启用技能（`skills: "all"` 或白名单），`minimalSessionPermissions` 追加 `{action:"skill", resource:"*", allow}`，`SkillInstructions.load(policy)` 会按静态策略把**所有可用技能**的描述都列进系统提示词；`permission.evaluate` 钩子的白名单只在执行 `skill`/读取技能时拒绝不在名单的资源，不会缩小这份系统提示词列表（`skill/instructions.ts:61-68` 只读静态策略；白名单钩子见 `plugins/harness-modes/index.ts:74-82`）。当前环境技能列表实测约 2,550 token，开技能会直接增加这部分固定开销。
@@ -343,7 +343,7 @@
 - `plugins/proactive-compaction/index.ts:47-95`、`plugins/proactive-compaction/lifecycle.ts:164-166,307-352`、`plugins/proactive-compaction/compaction.ts:9-27`、`plugins/proactive-compaction/reminder.ts:135-160`
 - `plugins/harness-modes/index.ts:25-83`、`plugins/harness-modes/modes.ts:21-71,93-101`、`plugins/harness-modes/minimal-config.ts:99-111`、`plugins/harness-modes/tools.ts:81-118`、`plugins/harness-modes/README.md`
 - `apps/gui-plugins/src/context/i18n/zh.ts:95`、`apps/gui-plugins/src/context/usage.ts`、`apps/gui-plugins/src/context/usage-view.tsx:112-122`
-- `docs/harness-modes.md:29-34,56,65-77`、`docs/trajectory-view-analysis.md:247-291`、`docs/trajectory-data-shapes.md:15-43`、`docs/upstream-2.5.1-review.md:9-15,156-164`
+- `.agents/skills/opt-harness-manual/features/modes.md`、`docs/trajectory-view-analysis.md:247-291`、`docs/trajectory-data-shapes.md:15-43`、`docs/upstream-2.5.1-review.md:9-15,156-164`
 
 **只读 HTTP 查询（2026-12-15，运行中托管服务 v2.5.1）**
 

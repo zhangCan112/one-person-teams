@@ -7,7 +7,7 @@ date: 2026-12-16
 
 > 后续修订：开场阶段的确认门在实测中不能只靠目标文字，改为计划级 `confirmAfterOpening` 布尔值 + `awaiting` 队列状态与「确认并继续」动作，见 [ADR 0012](0012-opening-stage-confirmation-gate.md)；阶段目标文字也不写编号。
 
-One Person Teams 在 `plugins/staged-goals` 里增加跨会话交接计划：在规划会话（通常 Plan 模式）里点「设置阶段目标」侧栏的「起草交接计划」，插件向当前会话注入起草提示词；模型起草交接简报、理解上下文的开场阶段与后续实现阶段，用 `pinpoint` 工具逐点评审并修订，调用模型工具 `draft_staged_goals` 保存为草稿；用户在侧栏选择目标模式和模型后派发到新会话执行。设计与细节见 [staged-goals](../staged-goals.md)。
+One Person Teams 在 `plugins/staged-goals` 里增加跨会话交接计划：在规划会话（通常 Plan 模式）里点「设置阶段目标」侧栏的「起草交接计划」，插件向当前会话注入起草提示词；模型起草交接简报、理解上下文的开场阶段与后续实现阶段，用 `pinpoint` 工具逐点评审并修订，调用模型工具 `draft_staged_goals` 保存为草稿；用户在侧栏选择目标模式和模型后派发到新会话执行。
 
 ## 背景
 
