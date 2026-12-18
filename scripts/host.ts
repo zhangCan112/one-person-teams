@@ -18,12 +18,13 @@ import WebSocket from "ws"
 import { ensureBundledPluginsOrExplain } from "./bundled-plugins"
 import { t } from "./cli-i18n"
 import { isLoopback, lanAddresses, lanArgs, lanWarning, listenHost, loopback } from "./listen-address"
-import { managedServiceUrl } from "./service-url"
+import { managedServiceAuthorization, managedServiceUrl } from "./service-url"
 import { renderQr } from "./qr"
 
 const hostname = listenHost(process.env.UI_HOST, lanArgs())
 const port = Number(process.env.UI_PORT ?? 5173)
 const target = managedServiceUrl()
+const authorization = managedServiceAuthorization()
 const dist = new URL("../apps/app/dist/", import.meta.url)
 
 // 路径以这些前缀开头的请求属于官方 Server，其余都是 Web UI 自己的文件。
@@ -50,8 +51,8 @@ if (!existsSync(new URL("index.html", dist))) {
   process.exit(1)
 }
 
-// 托管服务没在跑时只提示，不替用户启动。带密码的接口在这里一律返回 401，所以任何 HTTP 响应都算"在跑"。
-const reachable = await fetch(target + "/api/info")
+// 托管服务没在跑时只提示，不替用户启动。任何 HTTP 响应（包括凭据不被接受时的 401）都算"在跑"。
+const reachable = await fetch(target + "/api/info", authorization ? { headers: { authorization } } : undefined)
   .then((response) => response.status)
   .catch((error) => {
     console.error(
@@ -116,6 +117,8 @@ async function forward(request: Request, url: URL) {
   if (headers.has("referer")) headers.set("referer", target + url.pathname + url.search)
   // 本进程原样转发响应体，所以不要压缩，免得解压后和头不一致。
   headers.delete("accept-encoding")
+  // 官方托管服务 2.6.0 起不再接受浏览器会话 cookie，本进程替浏览器带上托管服务的凭据。
+  if (authorization && !headers.has("authorization")) headers.set("authorization", authorization)
 
   const upstream = await fetch(target + url.pathname + url.search, {
     method: request.method,
@@ -178,7 +181,9 @@ const server = Bun.serve({
     // 每个浏览器连接配一个到托管服务的上游连接，两个方向原样转发。
     open(ws) {
       const data = ws.data as Sockets
-      const upstream = new WebSocket(target.replace(/^http/, "ws") + data.path + data.search, { headers: { origin: target } })
+      const upstream = new WebSocket(target.replace(/^http/, "ws") + data.path + data.search, {
+        headers: { origin: target, ...(authorization ? { authorization } : {}) },
+      })
       data.upstream = upstream
 
       upstream.on("message", (data, isBinary) => {

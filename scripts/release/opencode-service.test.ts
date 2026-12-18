@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
-import { ensureManagedServiceUrl, normalizeServiceUrl } from "./opencode-service"
+import { ensureManagedServiceUrl, managedServiceAuthorization, normalizeServiceUrl } from "./opencode-service"
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -71,4 +71,35 @@ test("ensureManagedServiceUrl asks the CLI for the address and starts the servic
   logs.length = 0
   expect(await ensureManagedServiceUrl(env, (message) => logs.push(message))).toBe(`http://127.0.0.1:${upstream.port}`)
   expect(logs).toHaveLength(0)
+})
+
+test("managedServiceAuthorization reads the service password through the public CLI", () => {
+  const dir = mkdtempSync(join(tmpdir(), "opt-opencode-auth-"))
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+  const script =
+    process.platform === "win32"
+      ? [
+          "@echo off",
+          'if "%1"=="service" if "%2"=="get" if "%3"=="password" (',
+          "  echo secret",
+          "  exit /b 0",
+          ")",
+          "exit /b 1",
+          "",
+        ].join("\r\n")
+      : [
+          "#!/bin/sh",
+          'if [ "$1" = "service" ] && [ "$2" = "get" ] && [ "$3" = "password" ]; then',
+          "  echo secret",
+          "  exit 0",
+          "fi",
+          "exit 1",
+          "",
+        ].join("\n")
+  const file = join(dir, process.platform === "win32" ? "opencode.cmd" : "opencode")
+  writeFileSync(file, script)
+  if (process.platform !== "win32") chmodSync(file, 0o755)
+  const pathKey = Object.keys(process.env).find((name) => /^path$/i.test(name)) ?? "PATH"
+  const env: NodeJS.ProcessEnv = { ...process.env, [pathKey]: `${dir}${delimiter}${process.env[pathKey] ?? ""}` }
+  expect(managedServiceAuthorization(env)).toBe(`Basic ${Buffer.from("opencode:secret").toString("base64")}`)
 })

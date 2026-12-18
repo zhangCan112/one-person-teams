@@ -1,6 +1,6 @@
 {
   "name": "@opt-harness/app",
-  "version": "2.5.1",
+  "version": "2.6.3",
   "description": "",
   "type": "module",
   "exports": {

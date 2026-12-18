@@ -1,12 +1,45 @@
 import { createEffect } from "solid-js"
+import type { PluginOptions } from "@opencode/plugin/gui"
 import type { PluginInfo } from "@opencode/client/promise"
 import { pluginIdAvailable, shipsPluginGui, type Bridge, type BridgeMessage, type Installed } from "@opencode/plugin/gui/host"
 import { useGlobal } from "@/runtime/server/runtime"
 import { ServerConnection, useServers } from "@/runtime/server/registry"
 import type { ServerCtx } from "@/runtime/server/runtime"
 import { usePlatform } from "@/runtime/platform/platform"
+import { bundledPluginGuis } from "./bundled-guis"
 import { builtins } from "./builtins"
 import { createWebBridgeState, transitionWebBridge, type WebBridgeEffect, type WebBridgeEvent } from "./web-bridge-machine"
+
+type LegacyGuiBundle = {
+  readonly revision: string
+  readonly options: PluginOptions
+  readonly code: string
+}
+
+function failedGui(revision: string, message: string): LegacyGuiBundle {
+  return { revision, options: {}, code: `throw new Error(${JSON.stringify(message)})` }
+}
+
+function legacyGuiBundle(bundle: unknown): LegacyGuiBundle | undefined {
+  if (typeof bundle !== "object" || bundle === null) return
+  const candidate = bundle as { revision?: unknown; options?: unknown; code?: unknown }
+  if (typeof candidate.code !== "string") return
+  return {
+    revision: typeof candidate.revision === "string" ? candidate.revision : "legacy",
+    options:
+      typeof candidate.options === "object" && candidate.options !== null ? (candidate.options as PluginOptions) : {},
+    code: candidate.code,
+  }
+}
+
+function bundledRevision(code: string) {
+  let hash = 2166136261
+  for (let index = 0; index < code.length; index++) {
+    hash ^= code.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `${code.length.toString(36)}-${(hash >>> 0).toString(36)}`
+}
 
 /** What the bridge reads of the built-in server: its API client and event stream. */
 export type WebBridgeSource = Pick<ServerCtx, "sdk">
@@ -14,7 +47,9 @@ export type WebBridgeSource = Pick<ServerCtx, "sdk">
 /**
  * The web's plugin bridge. The desktop's comes from main, which reads the plugin bundles itself; the web has no main, so
  * this one asks the built-in server's public API: `GET /api/plugin` lists the plugins and `GET /api/plugin/gui` gives a
- * plugin's GUI bundle (ADR 0002). Main-process capabilities (Ipc calls, embeds, the native menu) are not provided.
+ * plugin's GUI bundle (ADR 0002). Our bundled plugins' legacy GUI bundles are built into the Web UI instead, because
+ * OpenCode 2.6.0 stopped serving legacy `./gui-experimental` code from the server. Main-process capabilities (Ipc calls,
+ * embeds, the native menu) are not provided.
  */
 export type WebPluginBridge = Bridge & {
   /** The window attaches the built-in server's controller here; nothing loads until it does. */
@@ -67,25 +102,48 @@ export function createWebPluginBridge(): WebPluginBridge {
     const reserved = []
 
     for (const plugin of data) {
-      if (!shipsPluginGui(plugin)) continue
+      if (!plugin.id) continue
+
+      const bundled =
+        plugin.source.type !== "builtin" && plugin.state.status === "active"
+          ? bundledPluginGuis[plugin.id]
+          : undefined
+      if (!bundled && !shipsPluginGui(plugin)) continue
 
       if (!pluginIdAvailable(plugin.id, builtins)) {
         reserved.push(plugin.id)
         continue
       }
 
-      // A bundle the server will not give still reaches the window, as one that fails to evaluate: Extensions › Plugins
-      // then reports the plugin, and the other plugins load.
-      const bundle = await api()
-        .plugin.gui({ id: plugin.id })
-        .then(
-          (output) => output.data,
-          (cause: unknown) => ({
-            revision: "failed",
-            options: {},
-            code: `throw new Error(${JSON.stringify(`The server did not provide this plugin's GUI bundle: ${String(cause)}`)})`,
-          }),
-        )
+      // A bundle that is missing or fails to evaluate still reaches the window as one that fails to evaluate:
+      // Extensions › Plugins then reports the plugin, and the other plugins load.
+      const bundle = bundled
+        ? await bundled().then(
+            (code): LegacyGuiBundle => ({ revision: bundledRevision(code), options: {}, code }),
+            (cause: unknown) =>
+              failedGui("failed", `This Web UI could not load the bundled GUI for ${plugin.id}: ${String(cause)}`),
+          )
+        : await api()
+            .plugin.gui({ id: plugin.id })
+            .then(
+              (output): LegacyGuiBundle => {
+                const legacy = legacyGuiBundle(output.data)
+                if (legacy) return legacy
+                const revision =
+                  typeof output.data === "object" &&
+                  output.data !== null &&
+                  "revision" in output.data &&
+                  typeof output.data.revision === "string"
+                    ? output.data.revision
+                    : "unsupported"
+                return failedGui(
+                  revision,
+                  `This Web UI only runs legacy CommonJS GUI bundles; ${plugin.id} exposes a Psychoscript GUI.`,
+                )
+              },
+              (cause: unknown) =>
+                failedGui("failed", `The server did not provide this plugin's GUI bundle: ${String(cause)}`),
+            )
 
       plugins.push({ id: plugin.id, revision: bundle.revision, code: bundle.code, options: bundle.options })
     }

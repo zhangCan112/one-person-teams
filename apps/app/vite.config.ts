@@ -15,6 +15,19 @@ const localeTag =
   Intl.DateTimeFormat().resolvedOptions().locale
 const isZh = /^zh($|[-_](cn|sg|hans)\b)/i.test(localeTag.trim().replace(/_/g, "-").replace(/[.@].*$/, ""))
 
+function managedServiceAuthorization(): string | undefined {
+  try {
+    const password = execSync("opencode service get password", {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim()
+    if (!password) return undefined
+    return `Basic ${Buffer.from(`opencode:${password}`, "utf8").toString("base64")}`
+  } catch {
+    return undefined
+  }
+}
+
 function managedServiceUrl(): string {
   if (process.env.OPENCODE_SERVER_URL) return process.env.OPENCODE_SERVER_URL.replace(/\/+$/, "")
 
@@ -69,20 +82,21 @@ export default defineConfig({
     allowedHosts: true,
     port: 3000,
     // `bun dev` 把 OpenCode 的请求转交给本机的官方托管服务，和 `bun run host` 是同一种连接方式。
-    proxy: Object.fromEntries(
-      ["/api", "/auth"].map((prefix) => {
-        const target = managedServiceUrl()
-        return [
+    proxy: (() => {
+      const target = managedServiceUrl()
+      const authorization = managedServiceAuthorization()
+      return Object.fromEntries(
+        ["/api", "/auth"].map((prefix) => [
           prefix,
           {
             target,
             ws: true,
-            // 让官方 Server 把开发服务器的请求看成同源。
-            headers: { origin: target },
+            // 让官方 Server 把开发服务器的请求看成同源，并带上官方托管服务 2.6.0 起要求的凭据。
+            headers: { origin: target, ...(authorization ? { authorization } : {}) },
           },
-        ]
-      }),
-    ),
+        ]),
+      )
+    })(),
   },
   build,
 })

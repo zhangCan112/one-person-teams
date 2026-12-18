@@ -72,6 +72,15 @@ function missingOpencode() {
   )
 }
 
+/** 官方托管服务的 HTTP Basic 凭据；用公开 CLI `opencode service get password` 取值，失败时不带认证头。 */
+export function managedServiceAuthorization(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const result = runOpencode(["service", "get", "password"], opencodeEnv(env))
+  if (result.missing || !result.ok) return undefined
+  const password = result.stdout.trim()
+  if (!password) return undefined
+  return `Basic ${Buffer.from(`opencode:${password}`, "utf8").toString("base64")}`
+}
+
 async function reachable(url: string): Promise<boolean> {
   try {
     await fetch(`${url}/api/info`, { signal: AbortSignal.timeout(1500) })

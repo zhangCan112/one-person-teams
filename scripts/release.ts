@@ -210,9 +210,10 @@ async function writeLaunchers() {
 async function main() {
   await rm(outDir, { recursive: true, force: true })
   await mkdir(outDir, { recursive: true })
+  // Build plugins first: the Web UI bundles our plugins' legacy GUI code at build time.
+  await buildPlugins()
   await buildWeb()
   await buildServer()
-  await buildPlugins()
   await writeLaunchers()
   const files = Array.fromAsync(new Bun.Glob("**/*").scan({ cwd: outDir, onlyFiles: true }))
   const all = await files

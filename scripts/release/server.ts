@@ -11,7 +11,7 @@ import type { Duplex } from "node:stream"
 import { fileURLToPath } from "node:url"
 import WebSocket, { WebSocketServer } from "ws"
 import { t } from "../cli-i18n"
-import { ensureManagedServiceUrl } from "./opencode-service"
+import { ensureManagedServiceUrl, managedServiceAuthorization } from "./opencode-service"
 
 const root = dirname(fileURLToPath(import.meta.url))
 const dist = resolve(root, "web")
@@ -136,7 +136,7 @@ function serveAsset(req: IncomingMessage, res: ServerResponse, pathname: string)
   createReadStream(file).on("error", () => res.destroy()).pipe(res)
 }
 
-function forward(req: IncomingMessage, res: ServerResponse, target: string, url: URL) {
+function forward(req: IncomingMessage, res: ServerResponse, target: string, url: URL, authorization?: string) {
   const targetUrl = new URL(target)
   const headers: Record<string, string | string[]> = {}
   for (const [name, value] of Object.entries(req.headers)) {
@@ -145,6 +145,8 @@ function forward(req: IncomingMessage, res: ServerResponse, target: string, url:
     if (hopByHop.has(lower) || lower === "host" || lower === "accept-encoding") continue
     headers[name] = value
   }
+  // 官方托管服务 2.6.0 起不再接受浏览器会话 cookie，发布版服务替浏览器带上托管服务的凭据。
+  if (authorization && headers.authorization === undefined) headers.authorization = authorization
   headers.origin = target
   if (req.headers.referer) headers.referer = target + url.pathname + url.search
 
@@ -251,12 +253,12 @@ async function syncBundledPlugins(target?: string) {
   }
 }
 
-function createApp(target: string) {
+function createApp(target: string, authorization?: string) {
   const server = createServer((req, res) => {
     secure(res)
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`)
     if (isForwarded(url.pathname)) {
-      forward(req, res, target, url)
+      forward(req, res, target, url, authorization)
       return
     }
     if (req.method !== "GET" && req.method !== "HEAD") {
@@ -270,7 +272,7 @@ function createApp(target: string) {
   return server
 }
 
-function createWebSockets(target: string) {
+function createWebSockets(target: string, authorization?: string) {
   const wss = new WebSocketServer({ noServer: true })
   return {
     handle(req: IncomingMessage, socket: Duplex, head: Buffer) {
@@ -281,7 +283,7 @@ function createWebSockets(target: string) {
       }
       wss.handleUpgrade(req, socket, head, (client) => {
         const upstream = new WebSocket(target.replace(/^http/, "ws") + url.pathname + url.search, {
-          headers: { origin: target },
+          headers: { origin: target, ...(authorization ? { authorization } : {}) },
         })
         const pending: Array<{ data: WebSocket.RawData; isBinary: boolean }> = []
         client.on("message", (data, isBinary) => {
@@ -347,11 +349,12 @@ async function main() {
     process.exit(1)
   }
   console.log(t(`官方托管服务：${target}`, `Managed service: ${target}`))
+  const authorization = managedServiceAuthorization()
 
   await syncBundledPlugins()
 
-  const server = createApp(target)
-  const sockets = createWebSockets(target)
+  const server = createApp(target, authorization)
+  const sockets = createWebSockets(target, authorization)
   server.on("upgrade", (req, socket, head) => sockets.handle(req, socket, head))
 
   const tryListen = (port: number) =>
