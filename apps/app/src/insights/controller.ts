@@ -4,7 +4,7 @@
  */
 import { displayName } from "@opt-harness/ui/project-avatar"
 import { useQueries } from "@tanstack/solid-query"
-import { createDeferred, createEffect, createMemo, createSignal, startTransition } from "solid-js"
+import { createDeferred, createEffect, createMemo, createSignal, on, onCleanup, startTransition } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { Schema } from "effect"
 import type { SessionInfo, SessionStatsInfo } from "@opencode/client/promise"
@@ -31,6 +31,25 @@ import {
   totalTokens,
 } from "./data"
 import type { PriceLookup, RangeKey, SkillTrailSummary, TokenMeterSummary } from "./data"
+import { compact, duration, money } from "./format"
+import {
+  analysisPrompt,
+  buildAnalysisSnapshot,
+  fingerprintSnapshot,
+  parseAnalysisResult,
+  type AnalysisEvidence,
+  type AnalysisModelChoice,
+  type AnalysisModelOption,
+  type AnalysisSnapshot,
+} from "./analysis"
+import {
+  createAnalysisState,
+  isAnalysisStale,
+  transitionAnalysis,
+  type AnalysisEvent,
+  type AnalysisState,
+} from "./analysis-machine"
+import { meterLabel } from "./palette"
 import {
   BoardPersistence,
   addBoardCard,
@@ -71,6 +90,30 @@ import {
 
 const prefsSchema = Persistence.struct({ range: Schema.Literals(["today", "7d", "30d", "all"]) })
 
+const aiChoiceSchema = Persistence.struct({
+  providerID: Schema.String,
+  id: Schema.String,
+  variant: Persistence.optional(Schema.String),
+})
+
+const aiPrefsSchema = Persistence.struct({
+  servers: Persistence.record(aiChoiceSchema),
+})
+
+const ANALYSIS_ATTEMPTS = 2
+const ANALYSIS_TIMEOUT_MS = 60_000
+
+const percentText = (part: number, whole: number): string => {
+  if (whole <= 0 || part <= 0) return "0%"
+
+  const pct = (part / whole) * 100
+  if (pct < 1) return "<1%"
+
+  return `${Math.round(pct)}%`
+}
+
+const safeId = (value: string): string => value.replace(/[^\w.-]+/g, "_")
+
 export function createInsightsController() {
   const language = useLanguage()
   const global = useGlobal()
@@ -81,6 +124,7 @@ export function createInsightsController() {
   const [prefs, setPrefs] = persisted("insights.prefs", prefsSchema, { range: "7d" })
   // 本机应用级看板配置：持久化层与界面读取前都按当前版本与注册表整体校验，非法即回退默认预设。
   const [board, setBoard] = persisted("insights.board", BoardPersistence, createDefaultBoard())
+  const [aiPrefs, setAiPrefs] = persisted("insights.ai", aiPrefsSchema, { servers: {} })
   const boardConfig = createMemo((): BoardConfig => parseBoardConfig(board) ?? createDefaultBoard())
   const updateBoard = (mutate: (current: BoardConfig) => BoardConfig) => {
     const current = boardConfig()
@@ -188,6 +232,7 @@ export function createInsightsController() {
   // 还没有快照）才进骨架。占位数据不会被写回缓存，避免跨范围/跨服务器污染。
   type CoreSnapshot = Awaited<ReturnType<typeof fetchCore>>
   const [coreCache, setCoreCache] = createSignal<Record<string, CoreSnapshot>>({})
+  const [updatedAt, setUpdatedAt] = createSignal(Date.now())
   const realCore = () => {
     const query = coreQuery()
 
@@ -199,7 +244,12 @@ export function createInsightsController() {
     const data = realCore()
 
     if (!key || !data) return
-    setCoreCache((previous) => (previous[key] === data ? previous : { ...previous, [key]: data }))
+    setCoreCache((previous) => {
+      if (previous[key] === data) return previous
+      setUpdatedAt(Date.now())
+
+      return { ...previous, [key]: data }
+    })
   })
 
   const core = () => realCore() ?? coreCache()[serverKey() ?? ""]
@@ -263,6 +313,26 @@ export function createInsightsController() {
   }))
 
   const pluginQuery = () => pluginQueries[connections().findIndex((item) => item.key === serverKey())]
+
+  // 所选服务器的默认模型（只用于给模型选择器标注“服务器默认”；取不到就回落到目录里的第一项）。
+  const defaultModelQueries = useQueries(() => ({
+    queries: connections().map((item) => ({
+      queryKey: [item.ctx.sdk.scope, "insights.defaultModel"] as const,
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const res = await item.ctx.sdk.api.model.default(undefined, { signal }).catch(() => undefined)
+        const data = (res as { data?: unknown } | undefined)?.data
+
+        return data && typeof data === "object" && "providerID" in data && "id" in data
+          ? { providerID: String((data as { providerID: unknown }).providerID), id: String((data as { id: unknown }).id) }
+          : null
+      },
+      retry: false,
+      refetchOnMount: "always" as const,
+      staleTime: Number.POSITIVE_INFINITY,
+      gcTime: Number.POSITIVE_INFINITY,
+    })),
+  }))
+  const defaultModelQuery = () => defaultModelQueries[connections().findIndex((item) => item.key === serverKey())]
 
   /** undefined = 清单未知（不提示）；false = 该服务器没有 token-meter（提示）。 */
   const hasTokenMeter = createMemo(() => {
@@ -374,6 +444,412 @@ export function createInsightsController() {
   )
   const sessionGroups = createMemo(() => selectSessionGroups(cards(), sessionListParams().groupBy))
 
+  // —— 体检视图的固定取数（不随可配置看板的单卡参数变化） ——
+
+  const checkupDays = createMemo(() =>
+    selectDailyUsage(sessions(), from(), range(), priceOf(), { metric: "both", granularity: "day" }),
+  )
+  const checkupComposition = createMemo(() =>
+    selectTokenComposition(stats(), meter(), { source: "auto", topN: 100 }),
+  )
+  const checkupIssues = createMemo(() =>
+    selectIssueSessions(sessions(), from(), { outcomes: ["failed", "interrupted"], topN: 500, order: "recent" }),
+  )
+  const checkupUnusedSkills = createMemo(() => selectUnusedSkills(trail(), { topN: null }))
+  const checkupSessions = createMemo(() =>
+    selectSessionCards(
+      sessions(),
+      from(),
+      { sort: "recent", topN: null },
+      {
+        search: deferredSearch(),
+        sort: ui.sort,
+        skillSessionIDs: ui.skill ? (activeSkill()?.sessionIDs ?? []) : undefined,
+        priceOf: priceOf(),
+      },
+    ),
+  )
+  const checkupProjects = createMemo(() => allProjects().slice(0, 8))
+  const checkupModels = createMemo(() => allModels().slice(0, 8))
+
+  // —— AI 解读：模型与思考强度选择、快照、单次模型调用 ——
+
+  const aiModels = createMemo<AnalysisModelOption[]>(() => {
+    const list = selected()?.ctx.data.location.model.list() ?? []
+    const defaults = defaultModelQuery()?.data
+    const keyOf = (model: { providerID: string; id: string }) => `${model.providerID}/${model.id}`
+    const defaultKey = defaults ? keyOf(defaults) : undefined
+
+    return list
+      .filter((model) => model.enabled !== false)
+      .map((model) => {
+        const rawVariants = (model as { variants?: ReadonlyArray<string | { id?: unknown }> }).variants ?? []
+        const variants = rawVariants
+          .map((variant) => (typeof variant === "string" ? variant : typeof variant?.id === "string" ? variant.id : ""))
+          .filter(Boolean)
+
+        return {
+          providerID: model.providerID,
+          id: model.id,
+          name: model.name || model.id,
+          variants,
+          isDefault: defaultKey !== undefined && keyOf(model) === defaultKey,
+        }
+      })
+      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.id.localeCompare(b.id))
+  })
+
+  const savedChoice = () => {
+    const key = serverKey()
+
+    return key ? aiPrefs.servers[key] : undefined
+  }
+
+  const effectiveChoice = createMemo<AnalysisModelChoice | undefined>(() => {
+    const models = aiModels()
+
+    if (models.length === 0) return undefined
+
+    const saved = savedChoice()
+    const hit = saved ? models.find((model) => model.providerID === saved.providerID && model.id === saved.id) : undefined
+
+    if (saved && hit) {
+      const variant = saved.variant && hit.variants.includes(saved.variant) ? saved.variant : undefined
+
+      return { providerID: hit.providerID, id: hit.id, ...(variant ? { variant } : {}) }
+    }
+
+    const fallback = models.find((model) => model.isDefault) ?? models[0]!
+
+    return { providerID: fallback.providerID, id: fallback.id }
+  })
+
+  const saveChoice = (choice: AnalysisModelChoice) => {
+    const key = serverKey()
+
+    if (!key) return
+    setAiPrefs("servers", key, {
+      providerID: choice.providerID,
+      id: choice.id,
+      ...(choice.variant ? { variant: choice.variant } : {}),
+    })
+  }
+
+  const selectAnalysisModel = (providerID: string, id: string) => {
+    const model = aiModels().find((item) => item.providerID === providerID && item.id === id)
+
+    if (!model) return
+
+    const current = effectiveChoice()
+    const variant = current?.variant && model.variants.includes(current.variant) ? current.variant : undefined
+
+    saveChoice({ providerID, id, ...(variant ? { variant } : {}) })
+  }
+
+  const selectAnalysisVariant = (variant: string | undefined) => {
+    const current = effectiveChoice()
+
+    if (!current) return
+
+    const model = aiModels().find((item) => item.providerID === current.providerID && item.id === current.id)
+    const next = variant && model?.variants.includes(variant) ? variant : undefined
+
+    saveChoice({ providerID: current.providerID, id: current.id, ...(next ? { variant: next } : {}) })
+  }
+
+  const checkupSnapshot = createMemo<AnalysisSnapshot>(() => {
+    const evidence: AnalysisEvidence[] = []
+    const seen = new Set<string>()
+    const addEvidence = (id: string, text: string) => {
+      if (!text || seen.has(id)) return
+      seen.add(id)
+      evidence.push({ id, text })
+    }
+
+    const toolTotals = totals()
+    const calls = toolTotals?.calls ?? 0
+    const failed = toolTotals?.failed ?? 0
+
+    if (calls > 0) {
+      addEvidence(
+        "overview.toolFailureRate",
+        language.t("insights.checkup.evidence.toolFailureRate", {
+          calls: compact(calls),
+          failed: compact(failed),
+          rate: percentText(failed, calls),
+        }),
+      )
+    }
+
+    const outcomeTotal = interrupted() + failedSessions()
+
+    if (outcomeTotal > 0) {
+      addEvidence(
+        "outcomes",
+        language.t("insights.checkup.evidence.outcomes", {
+          total: String(outcomeTotal),
+          interrupted: String(interrupted()),
+          failed: String(failedSessions()),
+        }),
+      )
+    }
+
+    addEvidence("overview.tokens", language.t("insights.checkup.evidence.tokens", { tokens: compact(tokensTotal()) }))
+
+    const cost = costSummary()
+
+    if (cost.total > 0) {
+      addEvidence(
+        "overview.cost",
+        language.t("insights.checkup.evidence.cost", { total: money(cost.total), actual: money(cost.actual) }),
+      )
+    }
+
+    const tools = [...allTools()].filter((row) => row.calls > 0)
+    const failureRows = tools
+      .filter((row) => row.failed > 0)
+      .sort((a, b) => b.failed / b.calls - a.failed / a.calls || b.failed - a.failed)
+      .slice(0, 6)
+
+    for (const row of failureRows) {
+      addEvidence(
+        `tool:${safeId(row.name)}:failures`,
+        language.t("insights.checkup.evidence.toolFailures", {
+          name: row.name,
+          rate: percentText(row.failed, row.calls),
+          failed: compact(row.failed),
+          calls: compact(row.calls),
+        }),
+      )
+    }
+
+    const slowRows = tools
+      .filter((row) => row.durationP50 !== undefined)
+      .sort((a, b) => (b.durationP50 ?? 0) - (a.durationP50 ?? 0))
+      .slice(0, 4)
+
+    for (const row of slowRows) {
+      addEvidence(
+        `tool:${safeId(row.name)}:p50`,
+        language.t("insights.checkup.evidence.toolSlow", {
+          name: row.name,
+          duration: duration(row.durationP50 ?? 0),
+        }),
+      )
+    }
+
+    const composition = checkupComposition()
+
+    if (composition.mode === "meter") {
+      const rows = [...composition.allPurposes].sort((a, b) => b.tokens - a.tokens).slice(0, 8)
+
+      for (const purpose of rows) {
+        addEvidence(
+          `purpose:${safeId(purpose.key)}`,
+          language.t("insights.checkup.evidence.purpose", {
+            name: meterLabel(purpose.key, language.t),
+            pct: percentText(purpose.tokens, composition.purposesTotal),
+            tokens: compact(purpose.tokens),
+          }),
+        )
+      }
+    } else {
+      const rows = composition.slices.filter((slice) => slice.value > 0).sort((a, b) => b.value - a.value).slice(0, 6)
+
+      for (const slice of rows) {
+        addEvidence(
+          `billing:${slice.key}`,
+          language.t("insights.checkup.evidence.purpose", {
+            name: language.t(`insights.token.${slice.key}`),
+            pct: percentText(slice.value, composition.total),
+            tokens: compact(slice.value),
+          }),
+        )
+      }
+    }
+
+    const trailSummary = trail()
+
+    if (trailSummary && trailSummary.availableCount > 0) {
+      addEvidence(
+        "skills.unused",
+        language.t("insights.checkup.evidence.unusedSkills", {
+          unused: String(trailSummary.unused.length),
+          available: String(trailSummary.availableCount),
+        }),
+      )
+    }
+
+    return buildAnalysisSnapshot({
+      locale: language.intl(),
+      range: range(),
+      rangeLabel: language.t(`insights.range.${range()}`),
+      fromMs: from(),
+      now: Date.now(),
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+      stats: stats(),
+      sessionKpis: { top: top().length, subagents: children(), archived: archivedCount() },
+      outcomes: { interrupted: interrupted(), failed: failedSessions() },
+      prompts: stats()?.prompts ?? 0,
+      steps: stats()?.steps ?? 0,
+      tokensTotal: tokensTotal(),
+      tokensDisplay: compact(tokensTotal()),
+      costSummary: costSummary(),
+      toolTotals,
+      toolRows: allTools(),
+      days: checkupDays(),
+      composition,
+      projects: checkupProjects(),
+      models: checkupModels(),
+      trail: trailSummary,
+      evidence,
+    })
+  })
+
+  const checkupKey = createMemo(() => fingerprintSnapshot(checkupSnapshot()))
+  const [analysisState, setAnalysisState] = createSignal<AnalysisState>(createAnalysisState())
+  const dispatchAnalysis = (event: AnalysisEvent) =>
+    setAnalysisState((previous) => transitionAnalysis(previous, event))
+
+  let analysisAttempt = 0
+  let analysisAbort: AbortController | undefined
+
+  const abortAnalysis = () => {
+    analysisAbort?.abort()
+    analysisAbort = undefined
+  }
+
+  const startAnalysis = () => {
+    const choice = effectiveChoice()
+    const api = selected()?.ctx.sdk.api
+
+    if (!choice || !api) return
+
+    abortAnalysis()
+    analysisAttempt += 1
+    const attempt = analysisAttempt
+    const snapshot = checkupSnapshot()
+    const key = checkupKey()
+    const controller = new AbortController()
+    analysisAbort = controller
+
+    dispatchAnalysis({
+      type: "start",
+      attempt,
+      snapshotKey: key,
+      model: choice,
+      rangeLabel: snapshot.window.label,
+    })
+
+    void (async () => {
+      let prompt = analysisPrompt(snapshot, false)
+      let lastReason = "analysis failed"
+
+      for (let round = 0; round < ANALYSIS_ATTEMPTS; round++) {
+        let timedOut = false
+        const timeout = setTimeout(() => {
+          timedOut = true
+          controller.abort()
+        }, ANALYSIS_TIMEOUT_MS)
+
+        try {
+          const response = await api.experimental.generate.text(
+            {
+              prompt,
+              model: {
+                id: choice.id,
+                providerID: choice.providerID,
+                ...(choice.variant ? { variant: choice.variant } : {}),
+              },
+            },
+            { signal: controller.signal },
+          )
+
+          if (controller.signal.aborted || attempt !== analysisAttempt) return
+
+          const parsed = parseAnalysisResult(String(response.text ?? ""), snapshot)
+
+          if (parsed.ok) {
+            if (checkupKey() !== key) return
+            analysisAbort = undefined
+            dispatchAnalysis({ type: "succeed", attempt, result: parsed.result, analyzedAt: Date.now() })
+            return
+          }
+
+          lastReason = parsed.reason
+          prompt = analysisPrompt(snapshot, true)
+        } catch (error) {
+          if (attempt !== analysisAttempt) return
+          if (timedOut) {
+            analysisAbort = undefined
+            analysisAttempt += 1
+            dispatchAnalysis({ type: "fail", attempt, reason: "timeout" })
+            return
+          }
+          if (controller.signal.aborted) return
+          analysisAbort = undefined
+          dispatchAnalysis({
+            type: "fail",
+            attempt,
+            reason: error instanceof Error ? error.message : String(error),
+          })
+          return
+        } finally {
+          clearTimeout(timeout)
+        }
+      }
+
+      if (attempt === analysisAttempt && !controller.signal.aborted) {
+        analysisAbort = undefined
+        dispatchAnalysis({ type: "fail", attempt, reason: lastReason })
+      }
+    })()
+  }
+
+  const cancelAnalysis = () => {
+    abortAnalysis()
+    analysisAttempt += 1
+    dispatchAnalysis({ type: "cancel" })
+  }
+
+  const collapseAnalysis = () => {
+    abortAnalysis()
+    analysisAttempt += 1
+    dispatchAnalysis({ type: "reset" })
+  }
+
+  createEffect(
+    on(
+      serverKey,
+      (key, previous) => {
+        if (previous === undefined || key === previous) return
+        abortAnalysis()
+        analysisAttempt += 1
+        dispatchAnalysis({ type: "reset" })
+      },
+      { defer: true },
+    ),
+  )
+
+  createEffect(
+    on(
+      checkupKey,
+      (key, previous) => {
+        if (previous === undefined || key === previous) return
+        const current = analysisState()
+
+        if (current.status === "analyzing") cancelAnalysis()
+        else if (current.status === "error") dispatchAnalysis({ type: "reset" })
+      },
+      { defer: true },
+    ),
+  )
+
+  onCleanup(() => {
+    abortAnalysis()
+    analysisAttempt += 1
+  })
+
   return {
     language,
     prefs: { range, setRange, ranges: RANGES },
@@ -400,7 +876,7 @@ export function createInsightsController() {
     },
     servers: { options: serverOptions, key: serverKey, set: setServer },
     state: { ui, set: setUi },
-    stats: { data: stats, loading, failed, refreshing, retry },
+    stats: { data: stats, loading, failed, refreshing, retry, updatedAt },
     view: {
       from,
       top,
@@ -435,6 +911,26 @@ export function createInsightsController() {
       sessionGroups,
       projectOf,
       totalTokensOf: totalTokens,
+      checkupDays,
+      checkupComposition,
+      checkupIssues,
+      checkupUnusedSkills,
+      checkupSessions,
+      checkupProjects,
+      checkupModels,
+      allTools,
+    },
+    analysis: {
+      state: analysisState,
+      snapshotKey: checkupKey,
+      stale: () => isAnalysisStale(analysisState(), checkupKey()),
+      models: aiModels,
+      choice: effectiveChoice,
+      setModel: selectAnalysisModel,
+      setVariant: selectAnalysisVariant,
+      start: startAnalysis,
+      cancel: cancelAnalysis,
+      collapse: collapseAnalysis,
     },
     setSkillFilter,
     openSession(sessionId: string) {

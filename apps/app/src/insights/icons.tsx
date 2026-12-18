@@ -215,6 +215,25 @@ export function IconAlert(props: InsightsIconProps) {
   )
 }
 
+export function IconSpark(props: InsightsIconProps) {
+  return (
+    <StrokeIcon size={props.size} class={props.class}>
+      <path d="M11 3.5 12.7 8.3 17.5 10 12.7 11.7 11 16.5 9.3 11.7 4.5 10 9.3 8.3 11 3.5Z" />
+      <path d="m18.5 14.5.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8Z" />
+    </StrokeIcon>
+  )
+}
+
+export function IconInfo(props: InsightsIconProps) {
+  return (
+    <StrokeIcon size={props.size} class={props.class}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5" />
+      <path d="M12 7.75h.01" />
+    </StrokeIcon>
+  )
+}
+
 export function IconInbox(props: InsightsIconProps) {
   return (
     <StrokeIcon size={props.size} class={props.class}>

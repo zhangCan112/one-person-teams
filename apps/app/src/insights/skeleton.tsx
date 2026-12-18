@@ -79,7 +79,32 @@ function createSkeletonHold(loading: () => boolean) {
 
 /** 首屏骨架：核心数据第一取（isPending）时的占位。与真实版式同一套布局类（ins-board / uikit-stat /
  *  ins-card / ins-session），卡即灰面，错峰微光扫过；min-height 对齐真卡典型高度，换真数据零位移。 */
-export function InsightsSkeleton(props: { leaving?: boolean; width: number }) {
+export function InsightsSkeleton(props: { leaving?: boolean; width: number; view?: "checkup" | "usage" }) {
+  if (props.view === "checkup") {
+    return (
+      <div class="ins-skeleton" role="status" data-leaving={props.leaving ? "" : undefined}>
+        <div class="ins-body" data-scrollable aria-hidden="true">
+          <div class="chk-root">
+            <section class="chk-factbar ins-skel" style={skelDelay(0)} />
+            <section class="chk-kpi-strip ins-skel" style={skelDelay(1)} />
+            <div class="chk-grid">
+              <div class="ins-card chk-card chk-col-5 ins-skel" style={skelDelay(2)} />
+              <div class="ins-card chk-card chk-col-7 ins-skel" style={skelDelay(3)} />
+              <div class="ins-card chk-card chk-col-7 ins-skel" style={skelDelay(4)} />
+              <div class="ins-card chk-card chk-col-5 ins-skel" style={skelDelay(5)} />
+              <div class="ins-card chk-card chk-col-12 ins-skel" style={skelDelay(6)} />
+              <div class="ins-card chk-card chk-col-12 ins-skel" style={skelDelay(7)} />
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return <UsageSkeleton leaving={props.leaving} width={props.width} />
+}
+
+function UsageSkeleton(props: { leaving?: boolean; width: number }) {
   const defaults = createDefaultBoard()
   const layout = createMemo(() => layoutBoard(defaults, props.width))
   const placementStyle = (placement: BoardPlacement, index: number): JSX.CSSProperties => ({

@@ -4,6 +4,7 @@ import { EmptyState, ErrorState } from "@/ui-kit"
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { CardConfigPanel } from "./config-panel"
 import { createCardRenderer } from "./card-view"
+import { CheckupView } from "./checkup-view"
 import { createInsightsController } from "./controller"
 import { BOARD_LAYOUT_STYLES, findCard, orderedCards, type BoardLayoutStyle } from "./board"
 import {
@@ -38,6 +39,7 @@ export function InsightsScreen() {
   // 骨架驻留：核心数据的 pending 进状态机（skeleton.tsx），数据早到也等最短驻留结束再渐出。
   const skeleton = createInsightsSkeleton(() => controller.stats.loading())
   const [viewportWidth, setViewportWidth] = createSignal(typeof window === "undefined" ? 1440 : window.innerWidth)
+  const [view, setView] = createSignal<"checkup" | "usage">("checkup")
   const [editing, setEditing] = createSignal(false)
   const [configCardId, setConfigCardId] = createSignal<CardId>()
   const [dragging, setDragging] = createSignal<CardId>()
@@ -105,6 +107,15 @@ export function InsightsScreen() {
 
       return next
     })
+  }
+
+  const switchView = (next: "checkup" | "usage") => {
+    if (view() === next) return
+    if (next === "checkup" && editing()) {
+      setEditing(false)
+      closeConfig()
+    }
+    setView(next)
   }
 
   const clearDrag = () => {
@@ -236,21 +247,37 @@ export function InsightsScreen() {
               )}
             </For>
           </div>
-          <button
-            type="button"
-            class={`ins-edit-toggle ${editing() ? "ins-edit-toggle-active" : ""}`}
-            aria-pressed={editing()}
-            onClick={toggleEditing}
-          >
-            <span class="ins-edit-toggle-icon" aria-hidden="true">
-              {editing() ? <IconCheck size={14} /> : <IconPencil size={14} />}
-            </span>
-            <span>{language.t(editing() ? "insights.edit.done" : "insights.edit.open")}</span>
-          </button>
+          <div class="ins-ranges" role="group" aria-label={language.t("insights.view.aria")}>
+            <For each={["checkup", "usage"] as const}>
+              {(mode) => (
+                <button
+                  type="button"
+                  class={`ins-range ${view() === mode ? "ins-range-active" : ""}`}
+                  aria-pressed={view() === mode}
+                  onClick={() => switchView(mode)}
+                >
+                  {language.t(`insights.view.${mode}`)}
+                </button>
+              )}
+            </For>
+          </div>
+          <Show when={view() === "usage"}>
+            <button
+              type="button"
+              class={`ins-edit-toggle ${editing() ? "ins-edit-toggle-active" : ""}`}
+              aria-pressed={editing()}
+              onClick={toggleEditing}
+            >
+              <span class="ins-edit-toggle-icon" aria-hidden="true">
+                {editing() ? <IconCheck size={14} /> : <IconPencil size={14} />}
+              </span>
+              <span>{language.t(editing() ? "insights.edit.done" : "insights.edit.open")}</span>
+            </button>
+          </Show>
         </div>
       </header>
 
-      <Show when={editing()}>
+      <Show when={editing() && view() === "usage"}>
         <div class="ins-edit-bar" role="toolbar" aria-label={language.t("insights.edit.toolbar")}>
           <div class="ins-edit-bar-head">
             <span class="ins-edit-dot" aria-hidden="true" />
@@ -303,7 +330,7 @@ export function InsightsScreen() {
           重读与换范围走 placeholderData 保留上一份，不进骨架。失败时照旧显错误条 + 空内容。 */}
       <Show
         when={!skeleton.skeleton()}
-        fallback={<InsightsSkeleton leaving={skeleton.leaving()} width={viewportWidth()} />}
+        fallback={<InsightsSkeleton leaving={skeleton.leaving()} width={viewportWidth()} view={view()} />}
       >
         <Show when={controller.stats.failed()}>
           <ErrorState
@@ -314,6 +341,7 @@ export function InsightsScreen() {
         </Show>
 
         <div class="ins-body" data-scrollable>
+          <Show when={view() === "checkup"} fallback={
           <Show
             when={layout().placements.length > 0}
             fallback={
@@ -448,6 +476,9 @@ export function InsightsScreen() {
                 }}
               </Key>
             </div>
+          </Show>
+          }>
+            <CheckupView controller={controller} />
           </Show>
         </div>
       </Show>
