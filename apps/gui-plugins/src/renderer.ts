@@ -23,10 +23,10 @@ import goal from "./goal"
 import goalRenderer from "./goal/renderer"
 import trajectory from "./trajectory"
 import trajectoryRenderer from "./trajectory/renderer"
-import agentTeam from "./agent-team"
-import agentTeamRenderer from "./agent-team/renderer"
 import pinpoint from "./pinpoint"
 import pinpointRenderer from "./pinpoint/renderer"
+import shadowClone from "./shadow-clone"
+import shadowCloneRenderer from "./shadow-clone/renderer"
 
 // The window renders once every built-in is active, so the small renderer entries load with the app, like the
 // features they replaced. Heavy UI stays behind `lazy()` inside them.
@@ -47,6 +47,6 @@ export const builtins = compose({
   sources: { ...sources, windowEntry: eager(sourcesRenderer) },
   goal: { ...goal, windowEntry: eager(goalRenderer) },
   trajectory: { ...trajectory, windowEntry: eager(trajectoryRenderer) },
-  "agent-team": { ...agentTeam, windowEntry: eager(agentTeamRenderer) },
   pinpoint: { ...pinpoint, windowEntry: eager(pinpointRenderer) },
+  "shadow-clone": { ...shadowClone, windowEntry: eager(shadowCloneRenderer) },
 })

@@ -64,9 +64,13 @@ _Avoid_: MVP、v0、beta
 Agent 选择器里的一种工作方式，约定 Agent 能用哪些工具、带什么提示词。「极简模式」和「创造模式」是 One Person Teams 自带的模式，由自定义插件 `plugins/harness-modes` 向托管服务注册；官方自带的 `build`、`plan` 也是模式。
 _Avoid_: Agent 预设、preset、内置 Agent、agent mode
 
-**Agent 团队**:
-会话里展示 Agent 调用拓扑的页面（主会话、各级子 Agent 及其通信关系），英文显示 `Agent team`。代码在 `apps/gui-plugins/src/agent-team`。
-_Avoid_: 智能体团队、代理团队
+**影分身模式**:
+开启后由主 Agent 以“上下文分叉（context fork / shadow clone）”方式工作的会话启动选项：重过程、重产物的任务 fork 给继承上下文的影子分身，需要全新视角的探索或评审交给 fresh 子 Agent，主会话保留规划、整合与验收。英文显示 `Shadow clone mode`。由自定义插件 `plugins/shadow-clone` 与内置 GUI 插件 `apps/gui-plugins/src/shadow-clone` 提供；代码标识符、策略段 `shadow-clone:policy` 与存储前缀 `shadow-clone/` 同用此名。
+_Avoid_: 团队模式、Team mode、Team mode 模式、多人协作模式
+
+**影分身工作台**:
+开启影分身模式的会话里展示成员、协作动态与会话树/拓扑的页面，英文显示 `Shadow clone workbench`。已并入内置 GUI 插件 `apps/gui-plugins/src/shadow-clone`，仅在影分身模式会话出现；Fork 会话按 `forkOfSessionID` 作为根会话子会话展示。
+_Avoid_: Agent 团队、团队工作台、智能体团队、代理团队
 
 **Pinpoint**:
 模型把方案或长文本按要点交给用户逐点评审的内置能力，界面和文档显示 `Pinpoint`：会话里打开原生评审面板，用户逐点写批注或对纯文本要点逐点同意、回答选择题、填总体意见，并显式选择剩余未批注要点是「未表态」还是「同意」；提交或取消后把结构化结果返回给模型。界面是内置 GUI 插件 `apps/gui-plugins/src/pinpoint`，工具 `pinpoint` 由自带服务端插件 `plugins/pinpoint-tool` 注册。

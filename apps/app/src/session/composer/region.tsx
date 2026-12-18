@@ -55,6 +55,7 @@ import { providerIconID } from "@/providers/provider-icon"
 import { SubagentBar } from "./subagent-bar"
 import { createSessionRequestModel } from "../requests/model"
 import type { Region } from "@/runtime/plugin/panels"
+import { PluginSlot } from "@/runtime/plugin/render"
 import { SessionLocationMissing } from "./location-missing"
 import { SessionPluginPills } from "./plugin-pills"
 import { createTimelineActions, type TimelineActionsView, type TimelinePendingActions } from "./timeline-actions"
@@ -686,6 +687,23 @@ export function ActiveSessionComposerRegion(props: {
                   borderUnderlay
                   readOnly={props.model.queue.undoing()}
                   suggestionBoundary={props.suggestionBoundary}
+                  controls={
+                    <PluginSlot
+                      at="composer.controls"
+                      input={{
+                        get session() {
+                          return props.view()
+                        },
+                        get server() {
+                          return props.view().server.id
+                        },
+                        get directory() {
+                          return props.view().directory
+                        },
+                        draftID: undefined,
+                      }}
+                    />
+                  }
                 />
               </VoiceComposer>
             </div>

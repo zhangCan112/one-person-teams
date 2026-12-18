@@ -142,6 +142,18 @@ export interface BuiltinPanel extends Panel {
  */
 export const BuiltinPanel = Registry.define<BuiltinPanel>("panel")
 
+/** What the composer's control row passes to `composer.controls`. */
+export interface ComposerControlsSlotInput {
+  /** The routed session for an existing session's composer; undefined in a new-session draft. */
+  readonly session: SessionRef | undefined
+  /** The server the composer sends to, as its `ServerRef.id`. */
+  readonly server: string
+  /** The workspace directory the session runs in, or the draft's directory before it exists. */
+  readonly directory: string
+  /** The draft's id while no session exists; undefined in an existing session. */
+  readonly draftID: string | undefined
+}
+
 /** The slots of `SlotMap`, and those only built-ins fill. */
 export interface BuiltinSlotMap extends SlotMap {
   /** Items after Copy branch name in the branch submenu. Only rendered for a named branch with an owning screen. */
@@ -158,6 +170,13 @@ export interface BuiltinSlotMap extends SlotMap {
     /** The location icon: monitor for the local repository, worktree for a worktree. */
     readonly icon: IconName
   }
+  /**
+   * Controls in the composer's bottom control row, beside the agent, model and variant controls. Render one or more
+   * compact controls (for example a toggle or an icon button); they scroll with the row on narrow widths. It receives
+   * the session for an existing session's composer or undefined in a new-session draft. A new-session control that
+   * prepares the Session before its first prompt can register a `BuiltinPromptGate`.
+   */
+  readonly "composer.controls": ComposerControlsSlotInput
   /**
    * Across the top of the side panel's New tab view, full width, above its launchers. A tab that opens in the view's
    * pane from here replaces the New tab, as a launcher's does.

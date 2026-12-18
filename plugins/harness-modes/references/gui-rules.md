@@ -36,7 +36,7 @@ Importing any other subpath of `effect`, `solid-js`, or `@opencode` fails the bu
 Everything goes through `ctx.add(registry, entry)`: panels `Panel` (`region: "side"` is a sidebar tab, `region: "main"` is a full page in the top tab strip), commands `Command`, menu items `MenuItem`, settings pages `SettingsPage`, title bar items `TitlebarItem`, composer pills `ComposerPill` above the input box, code block renderers `CodeBlock` with their actions `CodeBlockAction`, UI slots `Slot`, styles `Style`, themes `Theme`, file viewers `FileViewer`, server connections `Server`, and link handlers `LinkHandler`.
 
 - To share a capability between plugins, use `Contract`: the provider side calls `ctx.provide`, the consumer side calls `ctx.use(token)`.
-- A plugin's id must not equal a built-in plugin's id, must not have one as a prefix or be one's prefix, and must not fall under `opencode`. The built-in plugin ids: `context`, `btw`, `debug`, `terminal`, `file`, `review`, `details`, `updater`, `microsoft-office`, `sources`, `goal`, `trajectory`, `agent-team`.
+- A plugin's id must not equal a built-in plugin's id, must not have one as a prefix or be one's prefix, and must not fall under `opencode`. The built-in plugin ids: `context`, `btw`, `debug`, `terminal`, `file`, `review`, `details`, `updater`, `microsoft-office`, `sources`, `goal`, `trajectory`, `shadow-clone`.
 
 ## Hard rules for the code
 

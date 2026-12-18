@@ -103,6 +103,7 @@ export type ComposerEditorProps = {
   class?: string
   modelControl?: JSX.Element
   modelControlsVisible?: boolean
+  controls?: JSX.Element
   attachKeybind?: string[]
   attachShortcut?: string
   alternateKeybind?: string[]
@@ -578,6 +579,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
               <Show when={view.minimal?.active() ? view.minimal : undefined} keyed>
                 {(control) => <MinimalConfigControl control={control} />}
               </Show>
+              {props.controls}
               <Show when={props.modelControlsVisible ?? true}>
                 {props.modelControl}
                 <Show when={view.variant} keyed>

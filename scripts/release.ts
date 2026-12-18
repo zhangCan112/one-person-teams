@@ -26,6 +26,7 @@ const PLUGIN_ASSETS: Record<BundledPlugin, readonly string[]> = {
   "goal-tool": [],
   "proactive-compaction": [],
   "pinpoint-tool": [],
+  "shadow-clone": [],
 }
 
 async function run(cmd: string[], cwd: string, label: string, env: NodeJS.ProcessEnv = process.env) {
@@ -190,7 +191,7 @@ async function writeLaunchers() {
   }
 
   const readme = [
-    "One Person Teams (web release)",
+    "One Person ShadowClones (web release)",
     "",
     "Requirements:",
     "- Node.js 20 or newer",

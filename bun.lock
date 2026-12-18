@@ -85,6 +85,7 @@
         "@opencode/schema": "catalog:",
         "@opencode/util": "catalog:",
         "@opt-harness/ghostty-web": "workspace:*",
+        "@opt-harness/plugin-shadow-clone": "workspace:*",
         "@opt-harness/session-ui": "workspace:*",
         "@opt-harness/ui": "workspace:*",
         "@pierre/trees": "1.0.0-beta.6",
@@ -291,6 +292,18 @@
         "@tsconfig/bun": "catalog:",
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
+        "@typescript/native": "catalog:",
+      },
+    },
+    "plugins/shadow-clone": {
+      "name": "@opt-harness/plugin-shadow-clone",
+      "version": "0.1.0",
+      "dependencies": {
+        "@opencode/plugin": "workspace:*",
+      },
+      "devDependencies": {
+        "@tsconfig/bun": "catalog:",
+        "@types/bun": "catalog:",
         "@typescript/native": "catalog:",
       },
     },
@@ -857,6 +870,8 @@
     "@opt-harness/plugin-harness-modes": ["@opt-harness/plugin-harness-modes@workspace:plugins/harness-modes"],
 
     "@opt-harness/plugin-pinpoint-tool": ["@opt-harness/plugin-pinpoint-tool@workspace:plugins/pinpoint-tool"],
+
+    "@opt-harness/plugin-shadow-clone": ["@opt-harness/plugin-shadow-clone@workspace:plugins/shadow-clone"],
 
     "@opt-harness/plugin-staged-goals": ["@opt-harness/plugin-staged-goals@workspace:plugins/staged-goals"],
 

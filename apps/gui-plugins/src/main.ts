@@ -11,7 +11,7 @@ import microsoftOffice from "./microsoft-office"
 import sources from "./sources"
 import goal from "./goal"
 import trajectory from "./trajectory"
-import agentTeam from "./agent-team"
+import shadowClone from "./shadow-clone"
 
 /**
  * Built-in plugins with their main entries, by id. Lists every built-in so their ids stay reserved.
@@ -32,5 +32,5 @@ export const builtins = compose({
   sources,
   goal,
   trajectory,
-  "agent-team": agentTeam,
+  "shadow-clone": shadowClone,
 })

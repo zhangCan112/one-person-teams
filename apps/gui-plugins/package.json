@@ -25,6 +25,7 @@
     "@opencode/client": "catalog:",
     "@opencode/plugin": "workspace:*",
     "@opencode/schema": "catalog:",
+    "@opt-harness/plugin-shadow-clone": "workspace:*",
     "@opt-harness/ghostty-web": "workspace:*",
     "@opt-harness/session-ui": "workspace:*",
     "@opt-harness/ui": "workspace:*",

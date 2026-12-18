@@ -1,0 +1,267 @@
+/* Shadow clone mode header controls and prompt-delta dialog; scoped with `.tm-` and built from theme tokens. */
+
+.tm-composer-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.tm-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px 0 9px;
+  border: 1px solid var(--v2-border-border-base);
+  border-radius: 6px;
+  background: var(--v2-background-bg-button-neutral);
+  color: var(--v2-text-text-muted);
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    border-color 0.12s,
+    color 0.12s;
+}
+
+.tm-toggle:hover:not([aria-disabled="true"]) {
+  border-color: var(--v2-border-border-strong);
+  color: var(--v2-text-text-base);
+}
+
+.tm-toggle:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: -2px;
+}
+
+.tm-toggle[data-on="true"] {
+  border-color: color-mix(in srgb, var(--v2-text-text-accent) 35%, var(--v2-border-border-base));
+  background: color-mix(in srgb, var(--v2-text-text-accent) 10%, var(--v2-background-bg-base));
+  color: var(--v2-text-text-accent);
+}
+
+.tm-toggle[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.68;
+}
+
+.tm-toggle[data-busy="true"] {
+  cursor: progress;
+}
+
+.tm-toggle-label {
+  font-weight: 500;
+}
+
+.tm-toggle-track {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 14px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--v2-text-text-muted) 30%, transparent);
+  transition: background 0.15s;
+}
+
+.tm-toggle[data-on="true"] .tm-toggle-track {
+  background: var(--v2-text-text-accent);
+}
+
+.tm-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 99px;
+  background: var(--v2-text-text-contrast);
+  box-shadow: 0 1px 2px var(--v2-overlay-simple-overlay-pressed);
+  transition: transform 0.15s;
+}
+
+.tm-toggle[data-on="true"] .tm-toggle-thumb {
+  transform: translateX(12px);
+}
+
+.tm-dialog-fallback {
+  min-height: 120px;
+}
+
+.tm-dialog-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 120px;
+  color: var(--v2-text-text-muted);
+  font-size: 13px;
+  line-height: var(--line-height-base);
+}
+
+.tm-dialog-state[data-error="true"] {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  color: var(--v2-text-text-base);
+}
+
+.tm-policy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.tm-policy-current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 2px;
+  color: var(--v2-text-text-muted);
+  font-size: 12px;
+  line-height: var(--line-height-compact);
+}
+
+.tm-policy-current[data-on="true"] .tm-policy-current-label {
+  color: var(--v2-text-text-accent);
+}
+
+.tm-policy-current-label {
+  font-weight: 500;
+}
+
+.tm-policy-locked {
+  padding: 1px 6px;
+  border: 1px solid var(--v2-border-border-base);
+  border-radius: 5px;
+  color: var(--v2-text-text-faint);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.tm-delta {
+  padding: 10px 11px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--v2-background-bg-base) 60%, transparent);
+}
+
+.tm-delta-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+  color: var(--v2-text-text-base);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: var(--line-height-compact);
+}
+
+.tm-delta-title {
+  font-weight: 500;
+}
+
+.tm-delta-body {
+  margin: 0;
+  color: var(--v2-text-text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.tm-delta-body + .tm-tags,
+.tm-tags + .tm-delta-body {
+  margin-top: 7px;
+}
+
+.tm-delta-footnote {
+  margin: 2px 2px 0;
+  color: var(--v2-text-text-faint);
+  font-size: 11.5px;
+  line-height: 17px;
+}
+
+.tm-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--v2-border-border-base);
+  border-radius: 5px;
+  background: var(--v2-background-bg-base);
+  color: var(--v2-text-text-muted);
+  font-family: var(--font-family-mono);
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.tm-pill-add {
+  border-color: color-mix(in srgb, var(--v2-state-fg-success) 35%, var(--v2-border-border-base));
+  background: color-mix(in srgb, var(--v2-state-fg-success) 10%, transparent);
+  color: var(--v2-state-fg-success);
+}
+
+.tm-pill-change {
+  border-color: color-mix(in srgb, var(--v2-state-fg-warning) 35%, var(--v2-border-border-base));
+  background: color-mix(in srgb, var(--v2-state-fg-warning) 10%, transparent);
+  color: var(--v2-state-fg-warning);
+}
+
+.tm-pill-cache {
+  border-color: color-mix(in srgb, var(--v2-text-text-accent) 35%, var(--v2-border-border-base));
+  background: color-mix(in srgb, var(--v2-text-text-accent) 10%, transparent);
+  color: var(--v2-text-text-accent);
+}
+
+.tm-code-token {
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--v2-text-text-muted);
+}
+
+.tm-policy-code {
+  max-height: 240px;
+  margin: 8px 0 0;
+  padding: 9px 10px;
+  overflow: auto;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 7px;
+  background: var(--v2-background-bg-base);
+  color: var(--v2-text-text-muted);
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.tm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tm-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 5px;
+  background: var(--v2-background-bg-base);
+  color: var(--v2-text-text-base);
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.tm-tag[data-neutral="true"] {
+  color: var(--v2-text-text-muted);
+}

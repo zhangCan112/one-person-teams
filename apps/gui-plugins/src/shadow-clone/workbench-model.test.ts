@@ -1,0 +1,278 @@
+import { describe, expect, test } from "bun:test"
+import type { SessionInfo } from "@opencode/client/promise"
+import type { ShadowCloneSnapshot } from "./codec"
+import {
+  buildWorkbenchModel,
+  flattenBranch,
+  lineage,
+  latestConversationMessage,
+} from "./workbench-model"
+
+function session(overrides: Partial<SessionInfo> & { id: string }): SessionInfo {
+  return {
+    projectID: "project",
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    time: { created: 1, updated: 1 },
+    location: { directory: "/repo" },
+    ...overrides,
+  } as SessionInfo
+}
+
+const snapshot: ShadowCloneSnapshot = {
+  sessionID: "root",
+  rootSessionID: "root",
+  mode: { enabled: true, locked: true },
+  tasks: [
+    {
+      id: "task-1",
+      revision: 1,
+      subject: "Done task",
+      description: "done",
+      status: "completed",
+      ownerSessionID: "fork-1",
+      ownerName: "frontend",
+      blockedBy: [],
+      writeScopes: [],
+      ready: false,
+      writeScopeWarnings: [],
+      updatedAt: 10,
+    },
+    {
+      id: "task-2",
+      revision: 1,
+      subject: "Blocked task",
+      description: "blocked",
+      status: "pending",
+      blockedBy: ["task-3"],
+      writeScopes: ["src/a"],
+      ready: false,
+      writeScopeWarnings: [],
+      updatedAt: 11,
+    },
+    {
+      id: "task-3",
+      revision: 1,
+      subject: "Active task",
+      description: "active",
+      status: "in_progress",
+      ownerSessionID: "sub-1",
+      ownerName: "Fork child",
+      blockedBy: [],
+      writeScopes: [],
+      ready: false,
+      writeScopeWarnings: [],
+      updatedAt: 12,
+    },
+    {
+      id: "task-4",
+      revision: 1,
+      subject: "Ready task",
+      description: "ready",
+      status: "pending",
+      blockedBy: [],
+      writeScopes: [],
+      ready: true,
+      writeScopeWarnings: [],
+      updatedAt: 13,
+    },
+    {
+      id: "task-5",
+      revision: 1,
+      subject: "Deleted task",
+      description: "hidden",
+      status: "deleted",
+      blockedBy: [],
+      writeScopes: [],
+      ready: false,
+      writeScopeWarnings: [],
+      updatedAt: 14,
+    },
+  ],
+  members: [
+    { sessionID: "root", name: "lead", kind: "lead", status: "running", currentTaskIDs: [] },
+    {
+      sessionID: "fork-1",
+      name: "frontend",
+      kind: "fork",
+      parentSessionID: "root",
+      forkOfSessionID: "root",
+      boundaryMessageID: "msg_1",
+      executionGeneration: 1,
+      status: "running",
+      currentTaskIDs: ["task-1"],
+    },
+  ],
+  activity: [
+    {
+      id: "message:m1",
+      at: 20,
+      kind: "message",
+      actorSessionID: "fork-1",
+      targetSessionID: "root",
+      content: "hello",
+    },
+  ],
+  worktrees: [],
+  policyRevision: 1,
+  changedAt: 20,
+}
+
+const sessions: SessionInfo[] = [
+  session({
+    id: "root",
+    title: "Root",
+    time: { created: 1, updated: 5, busy: 5, idle: 4 },
+    tokens: { input: 10, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+  }),
+  session({
+    id: "fork-1",
+    title: "Frontend fork",
+    location: { directory: "/repo/packages/web" },
+    model: { providerID: "p", id: "m", variant: "high" },
+    tokens: { input: 20, output: 20, reasoning: 0, cache: { read: 0, write: 0 } },
+    cost: 0.25,
+    time: { created: 2, updated: 6 },
+  }),
+  session({
+    id: "sub-1",
+    parentID: "fork-1",
+    title: "Fork child",
+    time: { created: 3, updated: 7 },
+  }),
+  session({ id: "unrelated", title: "Other root", parentID: undefined }),
+]
+
+describe("team workbench model", () => {
+  test("builds the explicit member tree with fork children and board columns", () => {
+    const model = buildWorkbenchModel({
+      snapshot,
+      currentSessionID: "root",
+      sessions,
+      statusOf: (id) => (id === "root" || id === "fork-1" ? "running" : "idle"),
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+
+    expect([...model.nodes.keys()]).toEqual(["root", "fork-1", "sub-1"])
+    expect(model.nodes.get("fork-1")).toMatchObject({
+      kind: "fork",
+      parentID: "root",
+      forkOfSessionID: "root",
+      status: "running",
+      model: "m",
+      variant: "high",
+      totalTokens: 40,
+      cost: 0.25,
+      billing: "actual",
+      workspace: { label: "packages/web", isolated: false },
+    })
+    expect(model.nodes.get("sub-1")).toMatchObject({
+      kind: "subagent",
+      parentID: "fork-1",
+      depth: 2,
+    })
+    expect(model.lanes).toEqual(["fork-1"])
+    expect(model.columns).toEqual({
+      pending: ["task-4"],
+      blocked: ["task-2"],
+      progress: ["task-3"],
+      done: ["task-1"],
+    })
+    expect(model.tasks.get("task-2")).toMatchObject({
+      column: "blocked",
+      blockedBySubjects: [{ id: "task-3", subject: "Active task", status: "in_progress" }],
+      downstreamIDs: [],
+    })
+    expect(model.tasks.get("task-1")?.downstreamIDs).toEqual([])
+    expect(model.stats).toMatchObject({
+      tasks: 4,
+      completed: 1,
+      inProgress: 1,
+      pending: 1,
+      blocked: 1,
+      percent: 25,
+      members: 3,
+      running: 2,
+    })
+    expect(model.activity[0]).toMatchObject({ actorName: "frontend", targetName: "lead" })
+    expect(lineage(model, "sub-1").map((node) => node.id)).toEqual(["root", "fork-1", "sub-1"])
+  })
+
+  test("flattens nested branches with running nodes expanded and filters/search", () => {
+    const model = buildWorkbenchModel({
+      snapshot,
+      currentSessionID: "root",
+      sessions,
+      statusOf: (id) => (id === "root" ? "running" : "idle"),
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    expect(flattenBranch(model, "fork-1", { isExpanded: () => false, filter: "all", query: "" })).toEqual([
+      { id: "sub-1", depth: 1 },
+    ])
+    expect(flattenBranch(model, "fork-1", { isExpanded: () => true, filter: "all", query: "" })).toEqual([
+      { id: "sub-1", depth: 1 },
+    ])
+    expect(flattenBranch(model, "fork-1", { isExpanded: () => false, filter: "all", query: "does-not-match" })).toEqual([])
+  })
+
+  test("classifies reference and plan costs from active model prices", () => {
+    const base = buildWorkbenchModel({
+      snapshot,
+      currentSessionID: "root",
+      sessions,
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+      priceOf: () => ({ input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0 }),
+    })
+    const priced = [...base.nodes.values()].find((node) => node.model === "m")
+    expect(priced).toMatchObject({ billing: "actual", cost: 0.25 })
+
+    const referenceSessions = sessions.map((item) =>
+      item.id === "fork-1" ? { ...item, cost: 0 } : item,
+    )
+    const reference = buildWorkbenchModel({
+      snapshot,
+      currentSessionID: "root",
+      sessions: referenceSessions,
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+      priceOf: () => ({ input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0 }),
+    })
+    const referenceNode = [...reference.nodes.values()].find((node) => node.model === "m")
+    expect(referenceNode).toMatchObject({ billing: "reference" })
+    expect(referenceNode?.cost).toBeGreaterThan(0)
+    expect(referenceNode?.cost).toBeCloseTo(referenceNode!.totalTokens / 1_000_000)
+
+    const plan = buildWorkbenchModel({
+      snapshot,
+      currentSessionID: "root",
+      sessions: referenceSessions,
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    const planNode = [...plan.nodes.values()].find((node) => node.model === "m")
+    expect(planNode?.billing).toBe("plan")
+    expect(plan.stats.hasPlan).toBe(true)
+  })
+
+  test("extracts the latest text message from conversation records", () => {
+    const latest = latestConversationMessage([
+      { id: "m1", type: "user", text: "first", time: { created: 1 } } as never,
+      {
+        id: "m2",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "p", id: "m" },
+        content: [{ type: "text", text: "latest answer" }],
+        time: { created: 2 },
+      } as never,
+    ])
+    expect(latest).toMatchObject({ id: "m2", role: "assistant", text: "latest answer", at: 2 })
+    expect(latestConversationMessage([])).toBeUndefined()
+  })
+})

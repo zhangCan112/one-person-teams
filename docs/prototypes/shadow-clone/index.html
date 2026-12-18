@@ -1,0 +1,2078 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>影分身 Tab UI 原型 · One Person Teams</title>
+<!--
+  原型问题：采用影分身模式后，Tab 要展示什么，才能让用户盯住子 Agent 的进度，
+  同时保护主会话的上下文注意力？
+  三套结构完全不同的变体，通过底部原型条或 ?variant=A|B|C 切换：
+    A · 值班列表（一屏扫描 + 右侧拉近）
+    B · 分叉轨道（继承前缀幽灵段 + 深色主上下文护盾 + 实时轨道与回传闸门）
+    C · 注意力边界（主上下文护盾 + 分支状态）
+  所有数据均为内存中的演示数据，不连接真实服务；底部「模拟推进 / 制造异常 / 重置」用于观察状态变化。
+-->
+<style>
+  :root {
+    --bg: #f8f8f8;
+    --bg-weak: #f3f3f3;
+    --bg-strong: #fcfcfc;
+    --panel: #ffffff;
+    --surface: rgba(0, 0, 0, .034);
+    --surface-hover: rgba(0, 0, 0, .059);
+    --border: #e5e5e5;
+    --border-weak: #ededed;
+    --border-strong: rgba(0, 0, 0, .16);
+    --text: #6f6f6f;
+    --text-soft: #5f5f5f;
+    --text-weak: #8f8f8f;
+    --text-weaker: #b9b9b9;
+    --text-strong: #171717;
+    --accent: #034cff;
+    --accent-soft: #ecf3ff;
+    --accent-border: #c6d8ff;
+    --green: #1c8f33;
+    --green-soft: #eef9ee;
+    --green-border: #bfe2c2;
+    --warn: #9a6b00;
+    --warn-soft: #fdf7e5;
+    --warn-border: #e8d6a6;
+    --coral: #c3412d;
+    --coral-soft: #fff2ef;
+    --coral-border: #f2c3b9;
+    --purple: #7252c7;
+    --purple-soft: #f3efff;
+    --purple-border: #ddd2f7;
+    --teal: #19766e;
+    --teal-soft: #eaf8f6;
+    --teal-border: #bfe4df;
+    --amber: #a86213;
+    --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
+    --sans: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ::selection { background: #dbe8ff; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, .15); border-radius: 99px; }
+  .mono { font-family: var(--mono); }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sep { color: var(--text-weaker); }
+
+  /* ── Host shell (matches the existing light Web UI) ───────────────────────── */
+
+  .app { display: flex; height: 100vh; overflow: hidden; }
+
+  .sidebar {
+    width: 224px;
+    flex: none;
+    border-right: 1px solid var(--border-weak);
+    background: #fbfbfb;
+    display: flex;
+    flex-direction: column;
+  }
+  .brand { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border-weak); }
+  .brand-mark { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, #f7a072, #9dbefe 55%, #c9aeff); box-shadow: 0 0 0 1px rgba(0, 0, 0, .06) inset; }
+  .brand-name { color: var(--text-strong); font-weight: 600; font-size: 12.5px; letter-spacing: -.01em; }
+  .workspace-switch { margin: 10px 10px 4px; padding: 7px 8px; border: 1px solid var(--border-weak); border-radius: 8px; background: var(--surface); display: flex; align-items: center; gap: 8px; }
+  .workspace-dot { width: 8px; height: 8px; border-radius: 3px; background: #e6a23c; }
+  .workspace-switch .name { color: var(--text-strong); font-weight: 500; font-size: 12px; }
+  .sidebar-section-label { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 6px; font-size: 11px; color: var(--text-weaker); text-transform: uppercase; letter-spacing: .05em; }
+  .side-session { margin: 1px 6px; padding: 7px 8px; border-radius: 7px; display: flex; align-items: center; gap: 7px; color: var(--text-soft); }
+  .side-session.active { background: rgba(0, 0, 0, .055); color: var(--text-strong); }
+  .side-session .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--text-weaker); flex: none; }
+  .side-session.active .dot { background: var(--accent); box-shadow: 0 0 0 3px rgba(3, 76, 255, .1); }
+  .side-session .copy { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 0; }
+  .side-session .title { font-size: 12px; line-height: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side-session .sub { font-size: 10.5px; line-height: 14px; color: var(--text-weaker); }
+  .side-session .meta { font-size: 10.5px; color: var(--text-weaker); margin-left: auto; align-self: flex-start; padding-top: 1px; }
+  .sidebar-spacer { flex: 1; }
+  .sidebar-footer { border-top: 1px solid var(--border-weak); padding: 8px 10px; display: flex; align-items: center; gap: 8px; color: var(--text-weak); font-size: 12px; }
+  .avatar-sm { width: 20px; height: 20px; border-radius: 99px; background: #e7e9ef; display: grid; place-items: center; font-size: 10px; color: #4b5568; flex: none; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+  .titlebar { height: 40px; flex: none; border-bottom: 1px solid var(--border-weak); display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #fbfbfb; }
+  .crumb { color: var(--text-weak); font-size: 12px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .crumb strong { color: var(--text); font-weight: 500; }
+  .titlebar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+  .session-tabs { height: 38px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 14px; border-bottom: 1px solid var(--border-weak); background: #fbfbfb; }
+  .session-tab { height: 27px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--text-weak); font-size: 12px; }
+  .session-tab:hover { background: var(--surface); color: var(--text-soft); }
+  .session-tab.active { background: #fff; border-color: var(--border); color: var(--text-strong); font-weight: 550; box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
+  .session-tabs .spacer { flex: 1; }
+  .tabs-meta { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-weak); }
+  .icon { width: 14px; height: 14px; flex: none; display: inline-block; vertical-align: -2px; }
+
+  .screen { flex: 1; min-height: 0; overflow: auto; position: relative; }
+
+  /* ── Shared tokens ─────────────────────────────────────────────────────────── */
+
+  .u-title-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .u-title-row h1 { margin: 0; color: var(--text-strong); font-size: 15px; font-weight: 650; letter-spacing: -.015em; line-height: 22px; }
+  .u-badge { height: 20px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: 5px; font-size: 10.5px; line-height: 16px; border: 1px solid transparent; white-space: nowrap; }
+  .u-badge.accent { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+  .u-badge.neutral { background: var(--surface); border-color: var(--border-weak); color: var(--text-weak); }
+
+  .u-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid transparent; font-size: 11.5px; line-height: 16px; white-space: nowrap; }
+  .u-chip.sm { height: 19px; padding: 0 6px; font-size: 10.5px; border-radius: 5px; }
+  .u-chip.neutral { background: var(--surface); color: var(--text-soft); border-color: var(--border-weak); }
+  .u-chip.green { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+  .u-chip.blue { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+
+  .u-status-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border-weak); background: var(--surface); color: var(--text-soft); font-size: 10.5px; white-space: nowrap; }
+  .u-status-pill[data-tone="green"] { background: var(--green-soft); border-color: var(--green-border); color: var(--green); }
+
+  .u-btn { height: 27px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-strong); color: var(--text-strong); font-size: 11.5px; white-space: nowrap; transition: background .12s, border-color .12s; }
+  .u-btn:hover { background: var(--bg-weak); border-color: var(--border-strong); }
+  .u-btn.sm { height: 24px; padding: 0 7px; font-size: 10.5px; border-radius: 6px; }
+  .u-btn.ghost { background: transparent; border-color: transparent; color: var(--text-soft); }
+  .u-btn.ghost:hover { background: var(--surface-hover); color: var(--text-strong); border-color: transparent; }
+  .u-btn.primary { background: #171717; border-color: #171717; color: #fcfcfc; }
+  .u-btn.primary:hover { background: #2b2b2b; border-color: #2b2b2b; }
+  .u-btn svg { flex: none; }
+
+  .u-kind { height: 18px; display: inline-flex; align-items: center; padding: 0 5px; border-radius: 4px; border: 1px solid transparent; font-size: 9.5px; line-height: 15px; white-space: nowrap; flex: none; }
+  .u-kind[data-kind="fork"] { background: var(--purple-soft); border-color: var(--purple-border); color: var(--purple); }
+  .u-kind[data-kind="fresh"] { background: var(--teal-soft); border-color: var(--teal-border); color: var(--teal); }
+  .u-kind[data-kind="lead"] { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+
+  .u-glyph { width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; flex: none; border: 1px solid transparent; }
+  .u-glyph svg { width: 14px; height: 14px; display: block; }
+  .u-glyph.lg { width: 32px; height: 32px; border-radius: 9px; }
+  .u-glyph.lg svg { width: 16px; height: 16px; }
+  .u-glyph[data-kind="fork"] { background: var(--purple-soft); border-color: var(--purple-border); color: var(--purple); }
+  .u-glyph[data-kind="fresh"] { background: var(--teal-soft); border-color: var(--teal-border); color: var(--teal); }
+  .u-glyph[data-kind="lead"] { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+
+  .u-dot { width: 6px; height: 6px; border-radius: 99px; display: inline-block; flex: none; background: var(--text-weaker); }
+  .u-dot[data-status="running"] { background: var(--accent); }
+  .u-dot[data-status="handoff"] { background: var(--purple); }
+  .u-dot[data-status="waiting"] { background: var(--warn); }
+  .u-dot[data-status="returned"] { background: var(--green); }
+  .u-dot[data-status="failed"] { background: var(--coral); }
+  .u-dot[data-status="idle"] { background: #b6b6b6; }
+  @media (prefers-reduced-motion: no-preference) {
+    .u-dot[data-status="running"] { animation: u-pulse 1.9s ease-in-out infinite; }
+    .u-dot[data-status="waiting"] { animation: u-pulse 1.9s ease-in-out infinite; }
+    @keyframes u-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  }
+
+  .u-status-chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; border: 1px solid transparent; font-size: 10px; line-height: 15px; white-space: nowrap; flex: none; }
+  .u-status-chip[data-status="running"] { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+  .u-status-chip[data-status="handoff"] { background: var(--purple-soft); border-color: var(--purple-border); color: var(--purple); }
+  .u-status-chip[data-status="waiting"] { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+  .u-status-chip[data-status="returned"] { background: var(--green-soft); border-color: var(--green-border); color: var(--green); }
+  .u-status-chip[data-status="failed"] { background: var(--coral-soft); border-color: var(--coral-border); color: var(--coral); }
+
+  .u-mini-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 4px; border: 1px solid transparent; font-size: 9.5px; line-height: 15px; white-space: nowrap; flex: none; }
+  .u-mini-tag[data-tone="warn"] { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+  .u-mini-tag[data-tone="fail"] { background: var(--coral-soft); border-color: var(--coral-border); color: var(--coral); }
+  .u-mini-tag[data-tone="green"] { background: var(--green-soft); border-color: var(--green-border); color: var(--green); }
+  .u-mini-tag[data-tone="purple"] { background: var(--purple-soft); border-color: var(--purple-border); color: var(--purple); }
+
+  .u-section-title { display: flex; align-items: center; gap: 6px; font-size: 10px; line-height: 15px; color: var(--text-weak); letter-spacing: .02em; }
+  .u-section-title em { margin-left: auto; font-style: normal; color: var(--text-weaker); font-size: 9.5px; }
+
+  .u-milestones { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .u-milestones li { display: grid; grid-template-columns: 10px 40px minmax(0, 1fr); column-gap: 5px; font-size: 10.5px; line-height: 15px; color: var(--text-soft); min-width: 0; padding-bottom: 5px; }
+  .u-milestones li:last-child { padding-bottom: 0; }
+  .u-ms-rail { position: relative; display: flex; justify-content: center; }
+  .u-ms-rail i { margin-top: 5px; width: 6px; height: 6px; border-radius: 99px; background: var(--text-weaker); border: 1px solid #fff; box-shadow: 0 0 0 1px var(--border); flex: none; z-index: 1; }
+  .u-ms-rail::after { content: ""; position: absolute; top: 11px; bottom: -4px; width: 1px; background: var(--border); }
+  .u-milestones li:last-child .u-ms-rail::after { display: none; }
+  .u-milestones li[data-tone="blue"] .u-ms-rail i { background: var(--accent); box-shadow: 0 0 0 1px var(--accent-border); }
+  .u-milestones li[data-tone="waiting"] .u-ms-rail i { background: var(--warn); box-shadow: 0 0 0 1px var(--warn-border); }
+  .u-milestones li[data-tone="returned"] .u-ms-rail i { background: var(--green); box-shadow: 0 0 0 1px var(--green-border); }
+  .u-milestones li[data-tone="failed"] .u-ms-rail i { background: var(--coral); box-shadow: 0 0 0 1px var(--coral-border); }
+  .u-milestones li[data-tone="fresh"] .u-ms-rail i { background: var(--teal); box-shadow: 0 0 0 1px var(--teal-border); }
+  .u-ms-time { font-family: var(--mono); font-size: 9.5px; color: var(--text-weaker); white-space: nowrap; }
+  .u-ms-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .u-milestones.compact li { padding-bottom: 4px; font-size: 10px; line-height: 14px; }
+
+  .u-handoff { border: 1px solid var(--green-border); background: color-mix(in srgb, var(--green-soft) 42%, #fff); border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .u-handoff-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+  .u-handoff-state { display: inline-flex; align-items: center; gap: 4px; color: var(--green); font-size: 10px; font-weight: 600; white-space: nowrap; }
+  .u-handoff-size { color: var(--text-weak); font-size: 9.5px; white-space: nowrap; }
+  .u-handoff-summary { margin: 0; color: var(--text-soft); font-size: 10.5px; line-height: 15px; }
+  .u-handoff-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .u-artifact { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--border-weak); background: rgba(255, 255, 255, .75); color: var(--text-soft); font-family: var(--mono); font-size: 9px; line-height: 15px; white-space: nowrap; }
+  .u-handoff-note, .u-handoff-risk { font-size: 9.5px; line-height: 14px; color: var(--text-weak); }
+  .u-handoff-note::before { content: "证据 · "; color: var(--text-weaker); }
+  .u-handoff-risk::before { content: "风险 · "; color: var(--text-weaker); }
+
+  .u-return-empty { border: 1px dashed var(--border); background: var(--bg-strong); border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .u-return-empty b { color: var(--text-soft); font-size: 10.5px; font-weight: 600; }
+  .u-return-empty p { margin: 0; color: var(--text-weak); font-size: 10px; line-height: 15px; }
+
+  .u-alert-box { border: 1px solid var(--warn-border); background: color-mix(in srgb, var(--warn-soft) 72%, #fff); border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; gap: 3px; }
+  .u-alert-box[data-tone="fail"] { border-color: var(--coral-border); background: color-mix(in srgb, var(--coral-soft) 74%, #fff); }
+  .u-alert-head { display: flex; align-items: center; gap: 5px; color: var(--warn); font-size: 10px; font-weight: 600; }
+  .u-alert-box[data-tone="fail"] .u-alert-head { color: var(--coral); }
+  .u-alert-box p { margin: 0; color: var(--text-soft); font-size: 10.5px; line-height: 15px; }
+  .u-alert-note { color: var(--text-weak); font-size: 9.5px; line-height: 14px; }
+
+  .u-raw { border: 1px dashed var(--border); background: #fbfbfb; border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; gap: 5px; }
+  .u-raw-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 9.5px; color: var(--text-weak); line-height: 14px; }
+  .u-raw-head b { color: var(--text-soft); font-size: 10px; font-weight: 600; }
+  .u-raw-head em { margin-left: auto; font-style: normal; color: var(--text-weaker); }
+  .u-raw ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+  .u-raw li { font-family: var(--mono); font-size: 9.5px; line-height: 14px; color: var(--text-soft); padding-left: 10px; position: relative; word-break: break-word; }
+  .u-raw li::before { content: "›"; position: absolute; left: 0; color: var(--text-weaker); }
+  .u-raw-foot { color: var(--text-weaker); font-size: 9px; line-height: 13px; }
+
+  /* ── Variant A · 值班列表 ─────────────────────────────────────────────────── */
+
+  .va-page { padding: 12px 16px 78px; display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
+  .va-head { display: flex; align-items: flex-start; gap: 12px; }
+  .va-sub { margin: 2px 0 0; color: var(--text-weak); font-size: 11.5px; line-height: 17px; }
+  .va-head-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; padding-top: 2px; }
+  .va-head-right .u-btn.ghost { border: 1px solid transparent; }
+  .va-shield { display: grid; grid-template-columns: minmax(0, 1fr) 360px; background: var(--panel); border: 1px solid var(--border); border-radius: 11px; overflow: hidden; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); flex: none; }
+  .va-shield-main { display: flex; align-items: center; gap: 10px; padding: 11px 14px; min-width: 0; }
+  .va-shield-icon { width: 32px; height: 32px; flex: none; border-radius: 9px; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); display: grid; place-items: center; }
+  .va-shield-copy { min-width: 0; }
+  .va-shield-kicker { color: var(--text-weak); font-size: 10.5px; line-height: 15px; }
+  .va-shield-value { color: var(--text-strong); font-size: 12.5px; line-height: 18px; font-weight: 600; }
+  .va-shield-value b { font-weight: 680; }
+  .va-shield-value small { color: var(--text-weak); font-weight: 450; font-size: 11px; }
+  .va-shield-stat { flex: none; padding-left: 14px; border-left: 1px solid var(--border-weak); display: flex; flex-direction: column; }
+  .va-shield-stat b { color: var(--text-strong); font: 650 14px/19px var(--mono); letter-spacing: -.02em; }
+  .va-shield-stat span { color: var(--text-weak); font-size: 10.5px; line-height: 15px; }
+  .va-shield-note { margin-left: auto; max-width: 212px; color: var(--text-weak); font-size: 10.5px; line-height: 15px; text-align: right; flex: none; }
+  .va-attention { border-left: 1px solid var(--border-weak); background: color-mix(in srgb, var(--warn-soft) 68%, #fff); padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; justify-content: center; min-width: 0; }
+  .va-attention.is-clear { background: color-mix(in srgb, var(--green-soft) 48%, #fff); }
+  .va-attention-head { display: flex; align-items: center; gap: 6px; color: var(--text-weak); font-size: 10.5px; line-height: 15px; min-width: 0; }
+  .va-attention-head b { color: var(--text-strong); font-weight: 620; }
+  .va-attention-head .count { font-family: var(--mono); font-size: 10px; color: var(--warn); }
+  .va-attention-hint { margin-left: auto; color: var(--text-weaker); font-size: 9.5px; white-space: nowrap; }
+  .va-attention-item { display: flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 1px 0; text-align: left; min-width: 0; font-size: 11px; line-height: 16px; color: var(--text-soft); }
+  .va-attention-item:hover { color: var(--text-strong); }
+  .va-attention-item b { color: var(--text-strong); font-weight: 600; flex: none; }
+  .va-attention-item .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .va-attention-item .arrow { flex: none; color: var(--text-weaker); font-size: 11px; }
+  .va-attention-clear { color: var(--text-weak); font-size: 10.5px; line-height: 15px; }
+  .va-clear-dot { width: 6px; height: 6px; border-radius: 99px; background: var(--green); flex: none; }
+
+  .va-toolbar { display: flex; align-items: center; gap: 6px; padding: 0 2px; min-height: 24px; }
+  .va-filter { height: 24px; border: 1px solid transparent; background: transparent; border-radius: 6px; padding: 0 8px; font-size: 11px; color: var(--text-weak); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .va-filter:hover { background: var(--surface); color: var(--text-soft); }
+  .va-filter.active { background: #fff; border-color: var(--border); color: var(--text-strong); box-shadow: 0 1px 2px rgba(0, 0, 0, .03); }
+  .va-filter .n { font-family: var(--mono); font-size: 10px; color: var(--text-weak); }
+  .va-filter.active .n { color: var(--text-soft); }
+  .va-toolbar-hint { margin-left: auto; color: var(--text-weak); font-size: 10.5px; }
+
+  .va-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 382px; gap: 10px; align-items: start; }
+  .va-list { background: var(--panel); border: 1px solid var(--border); border-radius: 11px; overflow: hidden; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); min-width: 0; }
+  .va-group-label { height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: rgba(0, 0, 0, .018); border-bottom: 1px solid var(--border-weak); color: var(--text-weak); font-size: 10px; line-height: 14px; letter-spacing: .03em; }
+  .va-group-label:not(:first-child) { border-top: 1px solid var(--border-weak); }
+  .va-group-label .count { font-family: var(--mono); font-size: 9.5px; color: var(--text-weak); }
+  .va-group-label .hint { margin-left: auto; color: var(--text-weaker); letter-spacing: 0; font-size: 9.5px; }
+  .va-row { position: relative; width: 100%; border: 0; border-bottom: 1px solid var(--border-weak); background: transparent; display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; text-align: left; min-width: 0; transition: background .12s; }
+  .va-row:hover { background: rgba(0, 0, 0, .022); }
+  .va-row[data-selected="true"] { background: color-mix(in srgb, var(--accent-soft) 58%, #fff); }
+  .va-row[data-selected="true"]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+  .va-row[data-attention="true"] { background: color-mix(in srgb, var(--warn-soft) 42%, #fff); }
+  .va-row[data-attention="true"]:hover { background: color-mix(in srgb, var(--warn-soft) 58%, #fff); }
+  .va-row[data-attention="true"][data-selected="true"] { background: linear-gradient(90deg, color-mix(in srgb, var(--warn-soft) 68%, #fff), color-mix(in srgb, var(--accent-soft) 46%, #fff)); }
+  .va-row[data-status="failed"] { background: color-mix(in srgb, var(--coral-soft) 42%, #fff); }
+  .va-row[data-status="failed"]:hover { background: color-mix(in srgb, var(--coral-soft) 58%, #fff); }
+  .va-row[data-status="failed"][data-selected="true"] { background: linear-gradient(90deg, color-mix(in srgb, var(--coral-soft) 62%, #fff), color-mix(in srgb, var(--accent-soft) 42%, #fff)); }
+  .va-row .u-glyph { margin-top: 1px; }
+  .va-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .va-row-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .va-row-name { color: var(--text-strong); font-size: 12.5px; font-weight: 620; line-height: 18px; flex: none; }
+  .va-row-objective { color: var(--text-weak); font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .va-row-live { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 11.5px; line-height: 16px; color: var(--text-soft); }
+  .va-row-live .action { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .va-row-live[data-status="waiting"] { color: var(--warn); }
+  .va-row-live[data-status="failed"] { color: var(--coral); }
+  .va-row-live[data-status="returned"] { color: var(--text-soft); }
+  .va-row-ago { margin-left: auto; flex: none; padding-left: 8px; color: var(--text-weaker); font-size: 10px; white-space: nowrap; }
+  .va-row-meta { display: flex; align-items: center; gap: 5px; color: var(--text-weaker); font-size: 10px; line-height: 14px; min-width: 0; white-space: nowrap; overflow: hidden; }
+  .va-row-meta .txt { overflow: hidden; text-overflow: ellipsis; }
+  .va-row-side { flex: none; min-width: 102px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 1px; }
+  .va-row-elapsed { font-family: var(--mono); color: var(--text-weak); font-size: 10px; line-height: 14px; }
+  .va-row-ctx { color: var(--text-weak); font-size: 9.5px; line-height: 13px; white-space: nowrap; }
+  .va-row-ctx.in { color: var(--green); }
+  .va-empty { padding: 26px 14px; text-align: center; color: var(--text-weak); font-size: 11.5px; }
+  .va-archive-toggle { width: 100%; border: 0; background: transparent; padding: 8px 12px; display: flex; align-items: center; gap: 6px; color: var(--text-weak); font-size: 10.5px; text-align: left; }
+  .va-archive-toggle:hover { background: rgba(0, 0, 0, .02); color: var(--text-soft); }
+  .va-archive-toggle .chev { margin-left: auto; color: var(--text-weaker); font-size: 9.5px; }
+  .va-archived { border-top: 1px solid var(--border-weak); background: rgba(0, 0, 0, .014); }
+  .va-arch-row { display: flex; align-items: center; gap: 7px; padding: 7px 12px; border-bottom: 1px solid var(--border-weak); color: var(--text-weak); font-size: 10.5px; line-height: 15px; min-width: 0; }
+  .va-arch-row:last-child { border-bottom: 0; }
+  .va-arch-row .u-glyph { width: 20px; height: 20px; border-radius: 6px; }
+  .va-arch-row .u-glyph svg { width: 11px; height: 11px; }
+  .va-arch-row b { color: var(--text-soft); font-weight: 560; flex: none; }
+  .va-arch-row .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .va-arch-row .end { flex: none; color: var(--text-weaker); font-size: 9.5px; }
+
+  .va-inspector { background: var(--panel); border: 1px solid var(--border); border-radius: 11px; padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; min-width: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); }
+  .va-insp-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  .va-insp-kicker { color: var(--text-soft); font-size: 10.5px; font-weight: 600; line-height: 15px; letter-spacing: .02em; }
+  .va-insp-readonly { display: inline-flex; align-items: center; gap: 4px; color: var(--text-weak); font-size: 9.5px; line-height: 14px; white-space: nowrap; }
+  .va-insp-identity { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
+  .va-insp-identity-copy { min-width: 0; flex: 1; }
+  .va-insp-name-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
+  .va-insp-name { color: var(--text-strong); font-size: 14px; font-weight: 650; line-height: 20px; margin-right: 1px; }
+  .va-insp-objective { margin-top: 1px; color: var(--text-soft); font-size: 11.5px; line-height: 17px; }
+  .va-insp-meta { margin-top: 3px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; color: var(--text-weak); font-size: 10px; line-height: 14px; }
+  .va-source { display: flex; align-items: flex-start; gap: 7px; padding: 7px 8px; border: 1px solid var(--border-weak); border-radius: 8px; background: var(--bg-strong); min-width: 0; }
+  .va-source[data-kind="fork"] { border-color: var(--purple-border); background: color-mix(in srgb, var(--purple-soft) 46%, #fff); }
+  .va-source[data-kind="fresh"] { border-color: var(--teal-border); background: color-mix(in srgb, var(--teal-soft) 48%, #fff); }
+  .va-source-icon { flex: none; margin-top: 1px; }
+  .va-source-icon[data-kind="fork"] { color: var(--purple); }
+  .va-source-icon[data-kind="fresh"] { color: var(--teal); }
+  .va-source-icon svg { width: 13px; height: 13px; display: block; }
+  .va-source b { display: block; color: var(--text-soft); font-size: 10.5px; font-weight: 620; line-height: 15px; }
+  .va-source p { margin: 2px 0 0; color: var(--text-weak); font-size: 10px; line-height: 15px; }
+
+  .va-insp-section { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .va-impact { display: flex; align-items: flex-start; gap: 7px; border-top: 1px solid var(--border-weak); padding-top: 8px; color: var(--text-weak); }
+  .va-impact-icon { flex: none; margin-top: 1px; color: var(--accent); }
+  .va-impact-icon svg { width: 13px; height: 13px; display: block; }
+  .va-impact b { display: block; color: var(--text-soft); font-size: 10.5px; font-weight: 580; line-height: 15px; }
+  .va-impact span { display: block; margin-top: 1px; font-size: 9.5px; line-height: 14px; color: var(--text-weak); }
+  .va-insp-actions { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+  .va-insp-actions .u-btn.primary { justify-content: space-between; }
+
+  /* ── Variant B · 进度时间带 ───────────────────────────────────────────────── */
+
+  .vb-page { padding: 12px 16px 78px; display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
+  .vb-head { display: flex; align-items: flex-start; gap: 12px; }
+  .vb-sub { margin: 2px 0 0; color: var(--text-weak); font-size: 11.5px; line-height: 17px; }
+  .vb-head-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; padding-top: 3px; }
+  .vb-quiet { display: inline-flex; align-items: center; gap: 5px; color: var(--text-weak); font-size: 10.5px; white-space: nowrap; }
+  .vb-strip { display: grid; grid-template-columns: minmax(0, 1fr) 388px; gap: 10px; align-items: stretch; }
+  .vb-gate { display: flex; align-items: center; gap: 9px; padding: 9px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 11px; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); min-width: 0; }
+  .vb-gate-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+  .vb-gate-main { min-width: 0; flex: 1; }
+  .vb-gate-title { display: flex; align-items: center; gap: 6px; color: var(--text-strong); font-size: 11.5px; font-weight: 620; line-height: 16px; }
+  .vb-gate-title span { color: var(--green); font-size: 9.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; }
+  .vb-gate-title span::before { content: ""; width: 5px; height: 5px; border-radius: 99px; background: var(--green); display: inline-block; }
+  .vb-gate-line { margin-top: 1px; color: var(--text-soft); font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vb-gate-line b { color: var(--text-strong); font-weight: 620; }
+  .vb-gate-note { flex: none; max-width: 150px; color: var(--text-weak); font-size: 9.5px; line-height: 14px; text-align: right; white-space: nowrap; }
+  .vb-needs { border: 1px solid var(--warn-border); background: color-mix(in srgb, var(--warn-soft) 68%, #fff); border-radius: 11px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; justify-content: center; min-width: 0; }
+  .vb-needs.is-clear { border-color: var(--green-border); background: color-mix(in srgb, var(--green-soft) 48%, #fff); }
+  .vb-needs-head { display: flex; align-items: center; gap: 6px; color: var(--text-weak); font-size: 10.5px; line-height: 15px; }
+  .vb-needs-head b { color: var(--text-strong); font-weight: 620; }
+  .vb-needs-head .count { font-family: var(--mono); font-size: 10px; color: var(--warn); }
+  .vb-needs-empty { color: var(--text-weak); font-size: 10.5px; line-height: 15px; }
+  .vb-need-item { display: flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 1px 0; text-align: left; min-width: 0; color: var(--text-soft); font-size: 10.5px; line-height: 15px; }
+  .vb-need-item:hover { color: var(--text-strong); }
+  .vb-need-item b { color: var(--text-strong); font-weight: 600; flex: none; }
+  .vb-need-item .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .vb-need-item .arrow { color: var(--text-weaker); flex: none; }
+
+  .vb-board { background: var(--panel); border: 1px solid var(--border); border-radius: 11px; overflow: hidden; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); min-width: 0; }
+  .vb-board-scroll { overflow-x: auto; }
+  .vb-board-inner { min-width: 860px; }
+  .vb-axis-row { display: grid; grid-template-columns: 282px minmax(0, 1fr); height: 26px; align-items: stretch; background: rgba(0, 0, 0, .016); border-bottom: 1px solid var(--border-weak); }
+  .vb-axis-label { display: flex; align-items: center; padding: 0 12px; color: var(--text-weak); font-size: 10px; letter-spacing: .03em; }
+  .vb-axis-ticks { position: relative; margin-right: 14px; }
+  .vb-axis-ticks span { position: absolute; top: 50%; transform: translate(-50%, -50%); font-family: var(--mono); font-size: 9.5px; color: var(--text-weaker); white-space: nowrap; }
+  .vb-axis-ticks span.first { transform: translate(0, -50%); }
+  .vb-axis-ticks span.last { transform: translate(-100%, -50%); color: var(--text-weak); }
+  .vb-main-lane, .vb-lane { display: grid; grid-template-columns: 282px minmax(0, 1fr); align-items: stretch; width: 100%; min-width: 0; border: 0; border-bottom: 1px solid var(--border-weak); background: transparent; text-align: left; }
+  .vb-main-lane { background: color-mix(in srgb, var(--accent-soft) 27%, #fff); }
+  .vb-lane { position: relative; cursor: pointer; transition: background .12s; }
+  .vb-lane:hover { background: rgba(0, 0, 0, .018); }
+  .vb-lane[data-selected="true"] { background: color-mix(in srgb, var(--accent-soft) 55%, #fff); }
+  .vb-lane[data-selected="true"]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--accent); z-index: 2; }
+  .vb-lane[data-attention="true"] { background: color-mix(in srgb, var(--warn-soft) 34%, #fff); }
+  .vb-lane[data-attention="true"]:hover { background: color-mix(in srgb, var(--warn-soft) 50%, #fff); }
+  .vb-lane[data-status="failed"] { background: color-mix(in srgb, var(--coral-soft) 34%, #fff); }
+  .vb-lane[data-status="failed"]:hover { background: color-mix(in srgb, var(--coral-soft) 48%, #fff); }
+  .vb-lane[data-selected="true"][data-attention="true"] { background: linear-gradient(90deg, color-mix(in srgb, var(--warn-soft) 58%, #fff), color-mix(in srgb, var(--accent-soft) 45%, #fff)); }
+  .vb-lane[data-selected="true"][data-status="failed"] { background: linear-gradient(90deg, color-mix(in srgb, var(--coral-soft) 56%, #fff), color-mix(in srgb, var(--accent-soft) 42%, #fff)); }
+  .vb-lane-label { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-right: 1px solid var(--border-weak); min-width: 0; }
+  .vb-lane-copy { min-width: 0; flex: 1; display: block; }
+  .vb-lane-title { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--text-strong); font-size: 12px; font-weight: 620; line-height: 17px; }
+  .vb-lane-name { flex: none; }
+  .vb-lane-elapsed { margin-left: auto; flex: none; padding-left: 4px; color: var(--text-weak); font-family: var(--mono); font-size: 9.5px; font-weight: 450; }
+  .vb-lane-objective { display: block; margin-top: 1px; color: var(--text-weak); font-size: 10.5px; line-height: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vb-lane-now { display: flex; align-items: center; gap: 4px; margin-top: 2px; min-width: 0; color: var(--text-soft); font-size: 10.5px; line-height: 15px; }
+  .vb-lane-now .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .vb-lane-now .ago { flex: none; padding-left: 4px; color: var(--text-weaker); font-size: 9.5px; white-space: nowrap; }
+  .vb-lane-now[data-status="waiting"] { color: var(--warn); }
+  .vb-lane-now[data-status="failed"] { color: var(--coral); }
+  .vb-lane-track { position: relative; min-height: 64px; margin-right: 14px; background-image: linear-gradient(to right, var(--border-weak) 1px, transparent 1px); background-size: 25% 100%; }
+  .vb-event { position: absolute; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 99px; border: 1px solid var(--border); background: #fff; color: var(--text-soft); font-size: 9.5px; line-height: 15px; white-space: nowrap; box-shadow: 0 1px 1px rgba(0, 0, 0, .025); }
+  .vb-event i { width: 5px; height: 5px; border-radius: 99px; background: var(--text-weaker); flex: none; }
+  .vb-event[data-align="start"] { transform: translate(0, -50%); }
+  .vb-event[data-align="mid"] { transform: translate(-50%, -50%); }
+  .vb-event[data-align="end"] { transform: translate(-100%, -50%); }
+  .vb-event[data-tone="purple"] { background: var(--purple-soft); border-color: var(--purple-border); color: var(--purple); }
+  .vb-event[data-tone="purple"] i { background: var(--purple); }
+  .vb-event[data-tone="blue"] { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+  .vb-event[data-tone="blue"] i { background: var(--accent); }
+  .vb-event[data-tone="green"] { background: var(--green-soft); border-color: var(--green-border); color: var(--green); }
+  .vb-event[data-tone="green"] i { background: var(--green); }
+  .vb-event[data-tone="amber"] { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+  .vb-event[data-tone="amber"] i { background: var(--warn); }
+  .vb-event[data-tone="coral"] { background: var(--coral-soft); border-color: var(--coral-border); color: var(--coral); }
+  .vb-event[data-tone="coral"] i { background: var(--coral); }
+  .vb-event[data-tone="fresh"] { background: var(--teal-soft); border-color: var(--teal-border); color: var(--teal); }
+  .vb-event[data-tone="fresh"] i { background: var(--teal); }
+  .vb-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 12px; color: var(--text-weak); font-size: 10px; line-height: 15px; background: rgba(0, 0, 0, .013); }
+  .vb-foot .grow { flex: 1; }
+  .vb-legend { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .vb-legend i { width: 5px; height: 5px; border-radius: 99px; display: inline-block; }
+
+  .vb-drawer { background: var(--panel); border: 1px solid var(--border); border-radius: 11px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); min-width: 0; }
+  .vb-drawer-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .vb-drawer-title { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+  .vb-drawer-title b { color: var(--text-strong); font-size: 12.5px; font-weight: 650; line-height: 18px; flex: none; }
+  .vb-drawer-objective { color: var(--text-weak); font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .vb-drawer-right { display: flex; align-items: center; gap: 6px; flex: none; }
+  .vb-drawer-right .elapsed { font-family: var(--mono); font-size: 10px; color: var(--text-weak); }
+  .vb-drawer-grid { display: grid; grid-template-columns: 1.02fr 1.08fr 1.18fr; gap: 12px; align-items: start; }
+  .vb-drawer-col { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .vb-drawer-p { margin: 0; color: var(--text-soft); font-size: 11px; line-height: 16px; }
+  .vb-drawer-source { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; padding: 2px 5px; border-radius: 4px; border: 1px solid var(--border-weak); background: var(--bg-strong); color: var(--text-weak); font-size: 9.5px; line-height: 14px; white-space: nowrap; }
+  .vb-drawer-source[data-kind="fork"] { border-color: var(--purple-border); background: color-mix(in srgb, var(--purple-soft) 44%, #fff); color: var(--purple); }
+  .vb-drawer-source[data-kind="fresh"] { border-color: var(--teal-border); background: color-mix(in srgb, var(--teal-soft) 46%, #fff); color: var(--teal); }
+  .vb-drawer-impact { color: var(--text-weak); font-size: 9.5px; line-height: 14px; }
+  .vb-drawer-raw { grid-column: 1 / -1; }
+
+  /* ── Variant B v2 · 分叉轨道 ──────────────────────────────────────────────── */
+
+  .vt-page { padding: 12px 16px 78px; display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
+  .vt-head { display: flex; align-items: flex-start; gap: 12px; }
+  .vt-sub { margin: 2px 0 0; color: var(--text-weak); font-size: 11.5px; line-height: 17px; }
+  .vt-head-right { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; padding-top: 2px; }
+  .vt-count-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--border-weak); border-radius: 6px; background: rgba(255, 255, 255, .72); color: var(--text-soft); font-size: 10.5px; white-space: nowrap; }
+  .vt-count-chip i { width: 6px; height: 6px; border-radius: 99px; background: var(--text-weaker); flex: none; }
+  .vt-count-chip[data-tone="blue"] { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+  .vt-count-chip[data-tone="blue"] i { background: var(--accent); }
+  .vt-count-chip[data-tone="amber"] { border-color: var(--warn-border); background: var(--warn-soft); color: var(--warn); }
+  .vt-count-chip[data-tone="amber"] i { background: var(--warn); }
+  .vt-count-chip[data-tone="green"] { border-color: var(--green-border); background: var(--green-soft); color: var(--green); }
+  .vt-count-chip[data-tone="green"] i { background: var(--green); }
+
+  .vt-hero { display: grid; grid-template-columns: minmax(0, 1fr) 356px; gap: 10px; align-items: stretch; }
+  .vt-shield { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 10px 14px 11px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .08); background: radial-gradient(120% 150% at 100% 0%, rgba(114, 82, 199, .38), transparent 46%), radial-gradient(90% 130% at 0% 100%, rgba(3, 76, 255, .3), transparent 50%), linear-gradient(135deg, #0d1526 0%, #111827 55%, #17142b 100%); color: #fff; box-shadow: 0 6px 20px rgba(15, 23, 42, .18); min-width: 0; }
+  .vt-shield::after { content: ""; position: absolute; inset: 0; background-image: linear-gradient(rgba(255, 255, 255, .035) 1px, transparent 1px); background-size: 100% 22px; pointer-events: none; opacity: .55; }
+  .vt-shield > * { position: relative; z-index: 1; }
+  .vt-shield-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .vt-shield-icon { width: 27px; height: 27px; border-radius: 8px; display: grid; place-items: center; background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .16); color: #cfe0ff; flex: none; }
+  .vt-shield-icon svg { width: 14px; height: 14px; }
+  .vt-shield-title { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+  .vt-shield-title b { color: #fff; font-size: 12.5px; font-weight: 650; line-height: 18px; letter-spacing: .01em; white-space: nowrap; }
+  .vt-shield-title span { color: rgba(255, 255, 255, .48); font-size: 10px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vt-shield-quiet { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 7px; border-radius: 99px; border: 1px solid rgba(92, 220, 130, .28); background: rgba(28, 143, 51, .18); color: #9ee8b2; font-size: 9.5px; line-height: 15px; white-space: nowrap; }
+  .vt-shield-quiet::before { content: ""; width: 5px; height: 5px; border-radius: 99px; background: #57d57c; box-shadow: 0 0 6px rgba(87, 213, 124, .8); display: inline-block; }
+  .vt-shield-stats { display: flex; align-items: stretch; gap: 12px; min-width: 0; }
+  .vt-stat { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: none; }
+  .vt-stat b { color: #fff; font: 680 27px/29px var(--sans); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+  .vt-stat > span { display: flex; flex-direction: column; color: rgba(255, 255, 255, .78); font-size: 10.5px; line-height: 14px; white-space: nowrap; }
+  .vt-stat em { font-style: normal; color: rgba(255, 255, 255, .46); font-size: 9.5px; line-height: 13px; }
+  .vt-stat-sep { width: 1px; flex: none; margin: 4px 0; background: rgba(255, 255, 255, .14); }
+  .vt-intake { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 4px; min-width: 0; }
+  .vt-intake-label { display: inline-flex; align-items: center; gap: 4px; color: rgba(255, 255, 255, .48); font-size: 9px; line-height: 12px; letter-spacing: .05em; white-space: nowrap; }
+  .vt-intake-label::before { content: ""; width: 5px; height: 5px; border-radius: 99px; background: #62d38a; box-shadow: 0 0 6px rgba(98, 211, 138, .55); display: inline-block; }
+  .vt-packets { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+  .vt-packet { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .09); color: rgba(255, 255, 255, .86); font-size: 9px; line-height: 13px; white-space: nowrap; }
+  .vt-packet i { width: 5px; height: 5px; border-radius: 99px; flex: none; }
+  .vt-packet[data-kind="question"] i { background: #f1c25c; }
+  .vt-packet[data-kind="handoff"] i { background: #62d38a; }
+
+  .vt-attn { border: 1px solid var(--warn-border); border-radius: 12px; padding: 9px 11px; background: linear-gradient(180deg, #fff8e8 0%, #fffdf8 100%); display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); }
+  .vt-attn.is-clear { border-color: var(--green-border); background: linear-gradient(180deg, #f1fbf2 0%, #fcfefc 100%); }
+  .vt-attn-head { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-weak); font-size: 10px; line-height: 14px; }
+  .vt-attn-head b { color: var(--text-strong); font-size: 10.5px; font-weight: 650; }
+  .vt-attn-head .count { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 99px; background: var(--warn); color: #fff; font-family: var(--mono); font-size: 9.5px; font-weight: 600; }
+  .vt-attn-hint { margin-left: auto; color: var(--text-weaker); font-size: 9.5px; white-space: nowrap; }
+  .vt-attn-item { display: flex; flex-direction: column; gap: 1px; border: 0; background: transparent; padding: 1px 0; text-align: left; min-width: 0; }
+  .vt-attn-item:hover .vt-attn-q { color: var(--text-strong); }
+  .vt-attn-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .vt-attn-row b { color: var(--text-strong); font-size: 11px; font-weight: 620; flex: none; }
+  .vt-attn-time { margin-left: auto; color: var(--text-weaker); font-size: 9px; white-space: nowrap; }
+  .vt-attn-row .arrow { color: var(--text-weaker); font-size: 11px; flex: none; }
+  .vt-attn-q { color: var(--text-soft); font-size: 11.5px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vt-attn-note { color: var(--text-weak); font-size: 9px; line-height: 13px; }
+  .vt-attn-clear-title { display: flex; align-items: center; gap: 5px; color: var(--text-strong); font-size: 11px; font-weight: 600; }
+  .vt-attn-clear-text { color: var(--text-weak); font-size: 10.5px; line-height: 15px; }
+
+  .vt-console { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); display: flex; flex-direction: column; min-width: 0; }
+  .vt-console-head { height: 34px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--border-weak); background: linear-gradient(180deg, rgba(255, 255, 255, .95), rgba(248, 248, 248, .92)); }
+  .vt-console-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .vt-console-title b { color: var(--text-strong); font-size: 12.5px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+  .vt-console-title span { color: var(--text-weak); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vt-legend { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; color: var(--text-weak); font-size: 9.5px; white-space: nowrap; }
+  .vt-legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .vt-legend i { width: 10px; height: 4px; border-radius: 99px; display: inline-block; flex: none; }
+  .vt-scroll { overflow-x: auto; }
+  .vt-board { min-width: 940px; }
+  .vt-axis-row, .vt-main-lane, .vt-lane { display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+  .vt-axis-row { height: 25px; align-items: stretch; border-bottom: 1px solid var(--border-weak); background: rgba(0, 0, 0, .018); }
+  .vt-axis-label { display: flex; align-items: center; padding: 0 12px; border-right: 1px solid var(--border-weak); color: var(--text-weak); font-size: 9.5px; line-height: 14px; letter-spacing: .04em; }
+  .vt-axis-track { position: relative; margin-right: 16px; }
+  .vt-axis-track span { position: absolute; top: 50%; transform: translate(-50%, -50%); color: var(--text-weaker); font-family: var(--mono); font-size: 9px; line-height: 14px; white-space: nowrap; }
+  .vt-axis-track span.first { transform: translate(0, -50%); }
+  .vt-axis-track span.now { transform: translate(-100%, -50%); display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: 5px; background: #171717; color: #fff; font-family: var(--mono); font-size: 9px; line-height: 17px; box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
+
+  .vt-main-lane { height: 76px; align-items: stretch; border-bottom: 1px solid var(--border-weak); background: linear-gradient(90deg, rgba(3, 76, 255, .055), rgba(114, 82, 199, .05) 55%, rgba(3, 76, 255, .026)); }
+  .vt-lane-label { display: flex; align-items: flex-start; gap: 8px; padding: 7px 12px; border-right: 1px solid var(--border-weak); min-width: 0; }
+  .vt-main-lane .vt-lane-label { align-items: center; padding: 8px 12px; }
+  .vt-lane-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .vt-lane-title { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--text-strong); font-size: 12px; line-height: 17px; font-weight: 620; }
+  .vt-lane-name { flex: none; }
+  .vt-lane-elapsed { margin-left: auto; flex: none; padding-left: 4px; color: var(--text-weak); font-family: var(--mono); font-size: 9.5px; font-weight: 450; }
+  .vt-lead-role { margin-left: auto; flex: none; padding-left: 4px; color: var(--text-weaker); font-family: var(--mono); font-size: 9.5px; font-weight: 450; }
+  .vt-lane-objective { color: var(--text-weak); font-size: 10.5px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vt-lane-now { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-soft); font-size: 10.5px; line-height: 15px; }
+  .vt-lane-now .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .vt-lane-now .ago { flex: none; padding-left: 4px; color: var(--text-weaker); font-size: 9.5px; white-space: nowrap; }
+  .vt-lane-now[data-status="waiting"] { color: var(--warn); }
+  .vt-lane-now[data-status="failed"] { color: var(--coral); }
+
+  .vt-lane { position: relative; width: 100%; height: 66px; border: 0; border-bottom: 1px solid var(--border-weak); background: transparent; padding: 0; text-align: left; transition: background .12s; }
+  .vt-lane:last-child { border-bottom: 0; }
+  .vt-lane:hover { background: rgba(0, 0, 0, .018); }
+  .vt-lane[data-attention="true"] { background: color-mix(in srgb, var(--warn-soft) 40%, #fff); }
+  .vt-lane[data-attention="true"]:hover { background: color-mix(in srgb, var(--warn-soft) 56%, #fff); }
+  .vt-lane[data-status="failed"] { background: color-mix(in srgb, var(--coral-soft) 40%, #fff); }
+  .vt-lane[data-status="failed"]:hover { background: color-mix(in srgb, var(--coral-soft) 55%, #fff); }
+  .vt-lane[data-selected="true"] { background: color-mix(in srgb, var(--accent-soft) 56%, #fff); }
+  .vt-lane[data-selected="true"]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); z-index: 7; }
+  .vt-lane[data-selected="true"][data-attention="true"] { background: linear-gradient(90deg, color-mix(in srgb, var(--warn-soft) 68%, #fff), color-mix(in srgb, var(--accent-soft) 45%, #fff)); }
+  .vt-lane[data-selected="true"][data-status="failed"] { background: linear-gradient(90deg, color-mix(in srgb, var(--coral-soft) 62%, #fff), color-mix(in srgb, var(--accent-soft) 40%, #fff)); }
+
+  .vt-track { position: relative; margin-right: 16px; min-width: 0; background-image: linear-gradient(to right, rgba(15, 23, 42, .055) 1px, transparent 1px); background-size: 25% 100%; }
+  .vt-track::before { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 1px; z-index: 1; background: linear-gradient(180deg, rgba(3, 76, 255, .14), rgba(3, 76, 255, .58) 45%, rgba(3, 76, 255, .24)); box-shadow: 0 0 10px rgba(3, 76, 255, .24); pointer-events: none; }
+  .vt-track::after { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 42px; z-index: 0; background: linear-gradient(90deg, transparent, rgba(3, 76, 255, .06)); pointer-events: none; }
+  .vt-rail { position: absolute; left: 0; right: 0; top: 40px; height: 10px; transform: translateY(-50%); border-radius: 99px; z-index: 2; }
+  .vt-rail-main { overflow: hidden; background: linear-gradient(90deg, #1e293b 0%, #0f172a 46%, #1d1a4b 100%); box-shadow: 0 2px 7px rgba(15, 23, 42, .24), inset 0 1px 0 rgba(255, 255, 255, .14); }
+  .vt-rail-main::after { content: ""; position: absolute; top: 0; bottom: 0; left: -25%; width: 22%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .24), transparent); animation: vt-shimmer 5.5s ease-in-out infinite; }
+  .vt-rail-fork { position: absolute; top: 40px; width: 7px; height: 7px; transform: translate(-50%, -50%) rotate(45deg); border-radius: 2px; background: var(--purple); border: 1.5px solid #fff; box-shadow: 0 0 0 3px rgba(114, 82, 199, .16); z-index: 3; }
+
+  .vt-ghost { position: absolute; top: 40px; height: 0; z-index: 1; display: flex; align-items: center; justify-content: center; border-top: 1.5px dashed rgba(114, 82, 199, .4); pointer-events: none; }
+  .vt-ghost[data-kind="fresh"] { border-top-color: rgba(25, 118, 110, .4); }
+  .vt-ghost i { display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: 99px; background: color-mix(in srgb, var(--purple-soft) 64%, #fff); color: var(--purple); font-style: normal; font-size: 8.5px; line-height: 13px; letter-spacing: .02em; white-space: nowrap; opacity: .82; }
+  .vt-ghost[data-kind="fresh"] i { background: color-mix(in srgb, var(--teal-soft) 70%, #fff); color: var(--teal); }
+
+  .vt-band { position: absolute; top: 40px; height: 12px; transform: translateY(-50%); border-radius: 99px; z-index: 2; background-size: 200% 100%; box-shadow: 0 2px 9px rgba(0, 0, 0, .13); }
+  .vt-band[data-kind="fork"][data-status="running"] { background-image: linear-gradient(90deg, #8f78ee 0%, #7252c7 30%, #4a63e8 66%, #034cff 100%); animation: vt-flow 4.5s linear infinite; box-shadow: 0 2px 10px rgba(114, 82, 199, .34); }
+  .vt-band[data-kind="fresh"][data-status="running"] { background-image: linear-gradient(90deg, #55c7bb 0%, #1c968d 32%, #2b80ca 68%, #034cff 100%); animation: vt-flow 4.5s linear infinite; box-shadow: 0 2px 10px rgba(25, 118, 110, .28); }
+  .vt-band[data-status="handoff"] { background-image: linear-gradient(90deg, #7252c7 0%, #6c6fe0 48%, #a282ff 100%); animation: vt-flow 2.6s linear infinite; box-shadow: 0 2px 10px rgba(114, 82, 199, .34); }
+  .vt-band[data-status="waiting"] { background-image: linear-gradient(90deg, #e5ae42 0%, #d18a10 50%, #e2a12c 100%); animation: vt-flow 7s linear infinite; box-shadow: 0 2px 10px rgba(154, 107, 0, .25); }
+  .vt-band[data-status="failed"] { background-image: linear-gradient(90deg, #39a89e 0%, #b86b5b 56%, #c3412d 100%); box-shadow: 0 2px 10px rgba(195, 65, 45, .24); }
+  .vt-band[data-status="returned"] { background-image: linear-gradient(90deg, #8f78ee 0%, #6c6fe0 34%, #3b9c73 74%, #1c8f33 100%); box-shadow: 0 2px 10px rgba(28, 143, 51, .22); }
+  @keyframes vt-flow { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
+  @keyframes vt-shimmer { 0% { left: -25%; } 60%, 100% { left: 108%; } }
+  @keyframes vt-ping { 0% { transform: scale(.62); opacity: .58; } 80%, 100% { transform: scale(1.55); opacity: 0; } }
+
+  .vt-ev-label { position: absolute; top: 4px; z-index: 4; display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border: 1px solid var(--border-weak); border-radius: 99px; background: rgba(255, 255, 255, .9); color: var(--text-soft); font-size: 9px; line-height: 13px; white-space: nowrap; box-shadow: 0 1px 1px rgba(0, 0, 0, .025); }
+  .vt-ev-label[data-align="mid"] { transform: translateX(-50%); }
+  .vt-ev-label[data-align="start"] { transform: translateX(0); }
+  .vt-ev-label[data-align="end"] { transform: translateX(-100%); }
+  .vt-ev-label[data-row="down"] { top: 52px; }
+  .vt-ev-label[data-strong="true"][data-tone="purple"] { border-color: var(--purple-border); background: var(--purple-soft); color: var(--purple); }
+  .vt-ev-label[data-strong="true"][data-tone="blue"] { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+  .vt-ev-label[data-strong="true"][data-tone="amber"] { border-color: var(--warn-border); background: var(--warn-soft); color: var(--warn); }
+  .vt-ev-label[data-strong="true"][data-tone="green"] { border-color: var(--green-border); background: var(--green-soft); color: var(--green); }
+  .vt-ev-label[data-strong="true"][data-tone="coral"] { border-color: var(--coral-border); background: var(--coral-soft); color: var(--coral); }
+  .vt-ev-label[data-strong="true"][data-tone="teal"],
+  .vt-ev-label[data-strong="true"][data-tone="fresh"] { border-color: var(--teal-border); background: var(--teal-soft); color: var(--teal); }
+
+  .vt-ev-node { position: absolute; top: 40px; width: 12px; height: 12px; transform: translate(-50%, -50%); z-index: 5; border-radius: 99px; background: #fff; border: 3px solid var(--text-weaker); box-shadow: 0 0 0 1px #fff, 0 1px 2px rgba(0, 0, 0, .16); }
+  .vt-ev-node[data-last="true"] { width: 15px; height: 15px; border-width: 3.5px; }
+  .vt-ev-node[data-tone="purple"] { border-color: var(--purple); }
+  .vt-ev-node[data-tone="blue"] { border-color: var(--accent); }
+  .vt-ev-node[data-tone="amber"] { border-color: var(--warn); }
+  .vt-ev-node[data-tone="green"] { border-color: var(--green); }
+  .vt-ev-node[data-tone="coral"] { border-color: var(--coral); }
+  .vt-ev-node[data-tone="teal"], .vt-ev-node[data-tone="fresh"] { border-color: var(--teal); }
+  .vt-ev-node[data-tone="neutral"] { border-color: #9a9a9a; }
+  .vt-main-track .vt-ev-node { width: 13px; height: 13px; border-width: 3px; }
+  .vt-main-track .vt-ev-node[data-tone="purple"] { background: var(--purple); border-color: #fff; box-shadow: 0 0 0 2px rgba(114, 82, 199, .32), 0 1px 3px rgba(0, 0, 0, .25); }
+  .vt-main-track .vt-ev-node[data-tone="green"] { background: var(--green); border-color: #fff; box-shadow: 0 0 0 2px rgba(28, 143, 51, .28), 0 1px 3px rgba(0, 0, 0, .25); }
+  .vt-main-track .vt-ev-node[data-tone="amber"] { background: var(--warn); border-color: #fff; box-shadow: 0 0 0 2px rgba(154, 107, 0, .28), 0 1px 3px rgba(0, 0, 0, .25); }
+
+  .vt-beacon { position: absolute; top: 40px; width: 20px; height: 20px; transform: translate(-50%, -50%); z-index: 6; border-radius: 99px; background: #fff; border: 4px solid var(--accent); color: var(--accent); box-shadow: 0 0 0 4px rgba(3, 76, 255, .13), 0 0 14px rgba(3, 76, 255, .38); }
+  .vt-beacon[data-kind="fresh"] { border-color: var(--teal); color: var(--teal); box-shadow: 0 0 0 4px rgba(25, 118, 110, .14), 0 0 14px rgba(25, 118, 110, .34); }
+  .vt-beacon[data-status="handoff"] { border-color: var(--purple); color: var(--purple); box-shadow: 0 0 0 4px rgba(114, 82, 199, .15), 0 0 14px rgba(114, 82, 199, .38); }
+  .vt-beacon[data-status="waiting"] { border-color: var(--warn); color: var(--warn); box-shadow: 0 0 0 4px rgba(154, 107, 0, .15), 0 0 14px rgba(154, 107, 0, .38); }
+  .vt-beacon::after { content: ""; position: absolute; inset: -8px; border-radius: 99px; border: 1px solid currentColor; opacity: 0; animation: vt-ping 2.2s ease-out infinite; }
+  .vt-beacon[data-status="waiting"]::after { animation-duration: 3.1s; }
+  .vt-beacon[data-status="handoff"]::after { animation-duration: 1.4s; }
+
+  .vt-cap { position: absolute; top: 40px; width: 22px; height: 22px; transform: translate(-50%, -50%); z-index: 6; display: grid; place-items: center; border-radius: 99px; background: var(--green); color: #fff; box-shadow: 0 0 0 4px rgba(28, 143, 51, .15), 0 3px 8px rgba(28, 143, 51, .3); }
+  .vt-cap[data-tone="failed"] { background: var(--coral); box-shadow: 0 0 0 4px rgba(195, 65, 45, .15), 0 3px 8px rgba(195, 65, 45, .3); }
+  .vt-cap svg { width: 12px; height: 12px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .vt-band, .vt-rail-main::after, .vt-beacon::after { animation: none !important; }
+  }
+
+  .vt-lens { position: relative; overflow: hidden; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px 10px 15px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); min-width: 0; }
+  .vt-lens::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, var(--purple), var(--accent)); }
+  .vt-lens[data-kind="fresh"]::before { background: linear-gradient(180deg, #55c7bb, #2b80ca); }
+  .vt-lens[data-status="waiting"]::before { background: linear-gradient(180deg, #e5ae42, #d18a10); }
+  .vt-lens[data-status="failed"]::before { background: linear-gradient(180deg, #39a89e, #c3412d); }
+  .vt-lens[data-status="returned"]::before { background: linear-gradient(180deg, var(--purple), var(--green)); }
+  .vt-lens-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .vt-lens-title { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+  .vt-lens-title b { flex: none; color: var(--text-strong); font-size: 12.5px; font-weight: 650; line-height: 18px; }
+  .vt-lens-objective { color: var(--text-weak); font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .vt-lens-right { display: flex; align-items: center; gap: 6px; flex: none; }
+  .vt-lens-right .elapsed { color: var(--text-weak); font-family: var(--mono); font-size: 10px; }
+  .vt-lens-grid { display: grid; grid-template-columns: 1.02fr 1.06fr 1.18fr; gap: 12px; align-items: start; }
+  .vt-lens-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .vt-lens-p { margin: 0; color: var(--text-soft); font-size: 11px; line-height: 16px; }
+  .vt-lens-source { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; padding: 2px 5px; border-radius: 4px; border: 1px solid var(--border-weak); background: var(--bg-strong); color: var(--text-weak); font-size: 9.5px; line-height: 14px; white-space: nowrap; }
+  .vt-lens-source[data-kind="fork"] { border-color: var(--purple-border); background: color-mix(in srgb, var(--purple-soft) 44%, #fff); color: var(--purple); }
+  .vt-lens-source[data-kind="fresh"] { border-color: var(--teal-border); background: color-mix(in srgb, var(--teal-soft) 46%, #fff); color: var(--teal); }
+  .vt-lens-impact { color: var(--text-weak); font-size: 9.5px; line-height: 14px; }
+  .vt-lens-raw { grid-column: 1 / -1; }
+
+  @media (max-width: 1020px) {
+    .vt-hero { grid-template-columns: 1fr; }
+    .vt-lens-grid { grid-template-columns: 1fr; }
+    .vt-lens-raw { grid-column: auto; }
+  }
+  @media (max-width: 760px) {
+    .vt-board { min-width: 800px; }
+    .vt-axis-row, .vt-main-lane, .vt-lane { grid-template-columns: 240px minmax(0, 1fr); }
+    .vt-legend { display: none; }
+  }
+
+  /* ── Variant C · 注意力边界 ───────────────────────────────────────────────── */
+
+  .vc-page { padding: 12px 16px 78px; display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
+  .vc-head { display: flex; align-items: flex-start; gap: 12px; }
+  .vc-sub { margin: 2px 0 0; color: var(--text-weak); font-size: 11.5px; line-height: 17px; }
+  .vc-head-right { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; padding-top: 4px; color: var(--text-weak); font-size: 10.5px; white-space: nowrap; }
+  .vc-head-right .warn { color: var(--warn); font-weight: 600; }
+  .vc-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 306px minmax(0, 1fr); gap: 10px; align-items: start; }
+  .vc-shield { position: sticky; top: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--accent-soft) 38%, #fff), #fff 148px); border: 1px solid var(--accent-border); border-radius: 11px; padding: 12px; display: flex; flex-direction: column; gap: 11px; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); min-width: 0; }
+  .vc-shield-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .vc-shield-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 9px; border: 1px solid var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+  .vc-shield-title { color: var(--text-strong); font-size: 12.5px; font-weight: 650; line-height: 17px; }
+  .vc-shield-sub { color: var(--text-weak); font-size: 10px; line-height: 14px; }
+  .vc-shield-badge { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 5px; border: 1px solid var(--green-border); background: var(--green-soft); color: var(--green); font-size: 9.5px; white-space: nowrap; flex: none; }
+  .vc-shield-badge::before { content: ""; width: 5px; height: 5px; border-radius: 99px; background: var(--green); display: inline-block; }
+  .vc-shield-metric { display: flex; align-items: baseline; gap: 9px; padding-bottom: 1px; }
+  .vc-shield-metric b { color: var(--text-strong); font: 650 31px/32px var(--sans); letter-spacing: -.035em; }
+  .vc-shield-metric span { color: var(--text-soft); font-size: 11px; line-height: 16px; }
+  .vc-shield-metric em { display: block; color: var(--text-weak); font-style: normal; font-size: 10.5px; line-height: 15px; }
+  .vc-shield-section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .vc-receipts { display: flex; flex-direction: column; gap: 5px; }
+  .vc-receipt { display: flex; gap: 7px; padding: 6px 7px; border: 1px solid var(--border-weak); border-radius: 8px; background: rgba(255, 255, 255, .72); min-width: 0; }
+  .vc-receipt-time { flex: none; padding-top: 1px; color: var(--text-weaker); font-family: var(--mono); font-size: 9px; line-height: 13px; }
+  .vc-receipt-copy { min-width: 0; flex: 1; }
+  .vc-receipt-top { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .vc-receipt-top b { color: var(--text-soft); font-size: 10px; font-weight: 620; line-height: 15px; flex: none; }
+  .vc-receipt-text { color: var(--text-soft); font-size: 10.5px; line-height: 15px; margin-top: 1px; }
+  .vc-receipt-meta { color: var(--text-weaker); font-size: 9px; line-height: 13px; margin-top: 1px; }
+  .vc-blocked { display: flex; flex-direction: column; gap: 5px; padding: 7px 8px; border: 1px dashed var(--border); border-radius: 8px; background: var(--bg-strong); }
+  .vc-blocked-top { display: flex; align-items: baseline; gap: 6px; }
+  .vc-blocked-top b { color: var(--text-strong); font: 650 15px/19px var(--mono); letter-spacing: -.02em; }
+  .vc-blocked-top span { color: var(--text-weak); font-size: 10px; line-height: 14px; }
+  .vc-stack { display: flex; gap: 1px; height: 7px; border-radius: 99px; overflow: hidden; background: var(--bg-weak); }
+  .vc-stack span { display: block; height: 100%; border-radius: 99px; }
+  .vc-stack span[data-kind="fork"] { background: var(--purple); opacity: .72; }
+  .vc-stack span[data-kind="fresh"] { background: var(--teal); }
+  .vc-stack-legend { display: flex; align-items: center; gap: 5px; color: var(--text-weaker); font-size: 9px; line-height: 13px; flex-wrap: wrap; }
+  .vc-stack-legend i { width: 5px; height: 5px; border-radius: 2px; display: inline-block; margin-right: 2px; }
+  .vc-shield-foot { display: flex; align-items: center; gap: 5px; padding-top: 8px; border-top: 1px solid var(--border-weak); color: var(--text-weak); font-size: 9.5px; line-height: 14px; }
+  .vc-shield-foot svg { flex: none; }
+
+  .vc-branches { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+  .vc-attention { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--warn-border); border-radius: 10px; background: color-mix(in srgb, var(--warn-soft) 68%, #fff); }
+  .vc-attention.is-clear { border-color: var(--green-border); background: color-mix(in srgb, var(--green-soft) 46%, #fff); justify-content: flex-start; }
+  .vc-attention.is-clear b { color: var(--text-strong); font-size: 11px; font-weight: 600; }
+  .vc-attention.is-clear span:last-child { color: var(--text-weak); font-size: 10.5px; }
+  .vc-attention-head { display: flex; align-items: center; gap: 6px; flex: none; color: var(--text-weak); font-size: 10.5px; line-height: 15px; }
+  .vc-attention-items { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .vc-attention-item { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 25px; padding: 0 7px; border: 1px solid var(--warn-border); border-radius: 6px; background: rgba(255, 255, 255, .68); color: var(--text-soft); font-size: 10.5px; line-height: 15px; }
+  .vc-attention-item[data-tone="fail"] { border-color: var(--coral-border); background: color-mix(in srgb, var(--coral-soft) 55%, #fff); }
+  .vc-attention-item:hover { background: #fff; }
+  .vc-attention-item b { color: var(--text-strong); font-weight: 600; flex: none; }
+  .vc-attention-item .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .vc-attention-item .arrow { color: var(--text-weaker); flex: none; }
+
+  .vc-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .vc-group-head { display: flex; align-items: center; gap: 6px; padding: 0 2px; min-width: 0; color: var(--text-soft); font-size: 11px; line-height: 16px; }
+  .vc-group-head b { color: var(--text-strong); font-weight: 620; flex: none; }
+  .vc-group-head em { color: var(--text-weak); font-style: normal; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .vc-group-head .count { margin-left: auto; flex: none; color: var(--text-weak); font-family: var(--mono); font-size: 10px; }
+  .vc-group-dot { width: 7px; height: 7px; border-radius: 99px; flex: none; }
+  .vc-group-dot.fork { background: var(--purple); }
+  .vc-group-dot.fresh { background: var(--teal); }
+  .vc-trunk { position: relative; margin-left: 3px; padding-left: 14px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .vc-trunk.fork { border-left-color: var(--purple-border); }
+  .vc-trunk.fresh { border-left-color: var(--teal-border); }
+  .vc-item { position: relative; display: flex; flex-direction: column; min-width: 0; }
+  .vc-item::before { content: ""; position: absolute; left: -14px; top: 21px; width: 9px; height: 1px; background: var(--border); }
+  .vc-item[data-kind="fork"]::before { background: var(--purple-border); }
+  .vc-item[data-kind="fresh"]::before { background: var(--teal-border); }
+  .vc-branch-main { width: 100%; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; text-align: left; min-width: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, .02); transition: border-color .12s, box-shadow .12s, background .12s; }
+  .vc-branch-main:hover { border-color: var(--border-strong); }
+  .vc-branch-main[data-selected="true"] { border-color: var(--accent-border); border-bottom-left-radius: 0; border-bottom-right-radius: 0; box-shadow: 0 0 0 2px rgba(3, 76, 255, .07); }
+  .vc-branch-main[data-attention="true"] { border-color: var(--warn-border); background: color-mix(in srgb, var(--warn-soft) 34%, #fff); }
+  .vc-branch-main[data-status="failed"] { border-color: var(--coral-border); background: color-mix(in srgb, var(--coral-soft) 38%, #fff); }
+  .vc-branch-main[data-selected="true"][data-status="failed"] { box-shadow: 0 0 0 2px rgba(195, 65, 45, .08); }
+  .vc-branch-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .vc-branch-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .vc-branch-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .vc-branch-name { flex: none; color: var(--text-strong); font-size: 12.5px; font-weight: 620; line-height: 18px; }
+  .vc-branch-obj { color: var(--text-weak); font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .vc-branch-live { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-soft); font-size: 11px; line-height: 16px; }
+  .vc-branch-live .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .vc-branch-live .ago { flex: none; padding-left: 4px; color: var(--text-weaker); font-size: 9.5px; white-space: nowrap; }
+  .vc-branch-live[data-status="waiting"] { color: var(--warn); }
+  .vc-branch-live[data-status="failed"] { color: var(--coral); }
+  .vc-branch-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .vc-branch-elapsed { color: var(--text-weak); font-family: var(--mono); font-size: 10px; line-height: 14px; }
+  .vc-branch-lower { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0; padding-top: 6px; border-top: 1px solid var(--border-weak); }
+  .vc-phase { display: inline-flex; align-items: center; flex: none; }
+  .vc-phase-step { display: inline-flex; align-items: center; gap: 4px; color: var(--text-weaker); font-size: 9.5px; line-height: 14px; white-space: nowrap; }
+  .vc-phase-step i { width: 6px; height: 6px; border-radius: 99px; background: var(--border); border: 1px solid var(--border); display: inline-block; }
+  .vc-phase-step[data-state="done"] { color: var(--text-soft); }
+  .vc-phase-step[data-state="done"] i { background: var(--green); border-color: var(--green); }
+  .vc-phase-step[data-state="active"] { color: var(--accent); font-weight: 600; }
+  .vc-phase-step[data-state="active"] i { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 3px rgba(3, 76, 255, .1); }
+  .vc-phase-step[data-state="attention"] { color: var(--warn); font-weight: 600; }
+  .vc-phase-step[data-state="attention"] i { background: var(--warn); border-color: var(--warn); box-shadow: 0 0 0 3px rgba(154, 107, 0, .1); }
+  .vc-phase-step[data-state="failed"] { color: var(--coral); font-weight: 600; }
+  .vc-phase-step[data-state="failed"] i { background: var(--coral); border-color: var(--coral); box-shadow: 0 0 0 3px rgba(195, 65, 45, .1); }
+  .vc-phase-link { width: 14px; height: 1px; margin: 0 4px; background: var(--border); flex: none; }
+  .vc-context-chip { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-weak); font-size: 9.5px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vc-context-chip b { color: var(--text-soft); font-weight: 550; }
+  .vc-return-chip { margin-left: auto; flex: none; color: var(--text-weaker); font-size: 9.5px; line-height: 14px; white-space: nowrap; }
+  .vc-return-chip.in { color: var(--green); font-weight: 550; }
+  .vc-row-question { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 6px; border: 1px solid var(--warn-border); border-radius: 6px; background: rgba(255, 255, 255, .68); color: var(--warn); font-size: 10.5px; line-height: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vc-row-question[data-tone="fail"] { border-color: var(--coral-border); color: var(--coral); background: rgba(255, 255, 255, .62); }
+  .vc-branch-main[data-attention="true"] .vc-row-question,
+  .vc-branch-main[data-status="failed"] .vc-row-question { display: none; }
+
+  .vc-detail { display: grid; grid-template-columns: 1fr 1.02fr 1.12fr; gap: 12px; align-items: start; padding: 10px 11px 9px; border: 1px solid var(--accent-border); border-top: 0; border-radius: 0 0 10px 10px; background: color-mix(in srgb, var(--accent-soft) 26%, #fff); min-width: 0; }
+  .vc-detail-col { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .vc-detail-p { margin: 0; color: var(--text-soft); font-size: 11px; line-height: 16px; }
+  .vc-detail-source { margin: 0; color: var(--text-weak); font-size: 10px; line-height: 15px; }
+  .vc-detail-impact { color: var(--text-weak); font-size: 9.5px; line-height: 14px; }
+  .vc-detail-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding-top: 2px; }
+  .vc-detail-actions .u-btn.primary { gap: 5px; }
+  .vc-detail-raw { grid-column: 1 / -1; }
+  .vc-archive-toggle { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: 27px; padding: 0 9px; border: 1px dashed var(--border); border-radius: 7px; background: transparent; color: var(--text-weak); font-size: 10.5px; }
+  .vc-archive-toggle:hover { background: var(--surface); color: var(--text-soft); }
+  .vc-archive-toggle .chev { color: var(--text-weaker); font-size: 9.5px; }
+  .vc-archived { display: flex; flex-direction: column; gap: 5px; margin-top: 1px; }
+  .vc-arch-row { display: flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid var(--border-weak); border-radius: 8px; background: rgba(0, 0, 0, .016); color: var(--text-weak); font-size: 10px; line-height: 15px; min-width: 0; }
+  .vc-arch-row .u-glyph { width: 20px; height: 20px; border-radius: 6px; }
+  .vc-arch-row .u-glyph svg { width: 11px; height: 11px; }
+  .vc-arch-row b { color: var(--text-soft); font-weight: 560; flex: none; }
+  .vc-arch-row .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .vc-arch-row .end { flex: none; color: var(--text-weaker); font-size: 9.5px; white-space: nowrap; }
+
+  /* ── Prototype switcher & toast (obviously not part of the product UI) ─────── */
+
+  .proto-bar { position: fixed; left: 50%; bottom: 13px; transform: translateX(-50%); z-index: 100; display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 24px); padding: 6px 8px; border-radius: 13px; background: #171717; color: #f5f5f5; box-shadow: 0 12px 34px rgba(0, 0, 0, .28), 0 0 0 1px rgba(255, 255, 255, .08); font-size: 11px; }
+  .pb-arrow { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border: 0; border-radius: 7px; background: rgba(255, 255, 255, .1); color: #fff; font-size: 16px; line-height: 1; padding: 0 0 2px; }
+  .pb-arrow:hover { background: rgba(255, 255, 255, .2); }
+  .pb-arrow:focus-visible, .pb-demo:focus-visible { outline: 2px solid #8fb0ff; outline-offset: 1px; }
+  .pb-variant { min-width: 164px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 14px; }
+  .pb-variant b { color: #fff; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .pb-variant span { color: rgba(255, 255, 255, .55); font-size: 9.5px; white-space: nowrap; }
+  .pb-divider { width: 1px; height: 22px; flex: none; margin: 0 2px; background: rgba(255, 255, 255, .16); }
+  .pb-demo { height: 25px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 7px; background: rgba(255, 255, 255, .08); color: #f0f0f0; font-size: 10.5px; white-space: nowrap; }
+  .pb-demo:hover { background: rgba(255, 255, 255, .17); }
+  .pb-demo:disabled { opacity: .45; cursor: default; }
+  .pb-demo:disabled:hover { background: rgba(255, 255, 255, .08); }
+  .pb-demo.is-active { background: var(--accent); border-color: #4a7dff; color: #fff; }
+  .pb-demo svg { width: 10px; height: 10px; flex: none; }
+  .pb-note { display: inline-flex; align-items: center; gap: 5px; padding: 0 3px 0 2px; color: rgba(255, 255, 255, .5); font-size: 10px; white-space: nowrap; }
+  .pb-note i { width: 5px; height: 5px; border-radius: 99px; background: #f7a072; flex: none; }
+
+  .toast { position: fixed; left: 50%; bottom: 72px; z-index: 110; max-width: min(560px, calc(100vw - 32px)); transform: translate(-50%, 6px); padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text-strong); box-shadow: 0 8px 24px rgba(0, 0, 0, .12); font-size: 11.5px; line-height: 16px; text-align: center; opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 1180px) {
+    .sidebar { display: none; }
+  }
+  @media (max-width: 1020px) {
+    .va-grid, .vc-layout { grid-template-columns: 1fr; }
+    .vc-shield { position: static; }
+    .vb-strip { grid-template-columns: 1fr; }
+    .va-shield { grid-template-columns: 1fr; }
+    .va-attention { border-left: 0; border-top: 1px solid var(--border-weak); }
+    .va-shield-note, .vb-gate-note { display: none; }
+    .vb-drawer-grid, .vc-detail { grid-template-columns: 1fr; }
+    .vb-drawer-raw, .vc-detail-raw { grid-column: auto; }
+    .pb-note { display: none; }
+  }
+  @media (max-width: 760px) {
+    .session-tabs .tabs-meta { display: none; }
+    .vb-board-inner { min-width: 760px; }
+    .vb-axis-row, .vb-main-lane, .vb-lane { grid-template-columns: 224px minmax(0, 1fr); }
+    .proto-bar { flex-wrap: wrap; justify-content: center; row-gap: 5px; }
+    .pb-variant { min-width: 132px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <span class="brand-name">One Person Teams</span>
+    </div>
+    <div class="workspace-switch">
+      <span class="workspace-dot"></span>
+      <span class="name">one-person-teams</span>
+      <svg class="icon" style="margin-left:auto;color:var(--text-weaker)" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>
+    </div>
+    <div class="sidebar-section-label"><span>会话</span><span class="mono" style="font-size:10px">4</span></div>
+    <div class="side-session active">
+      <span class="dot"></span>
+      <div class="copy">
+        <span class="title">影分身 Tab UI 设计</span>
+        <span class="sub">one-person-teams · main</span>
+      </div>
+      <span class="meta">现在</span>
+    </div>
+    <div class="side-session">
+      <span class="dot"></span>
+      <div class="copy">
+        <span class="title">影分身工作台重构</span>
+        <span class="sub">one-person-teams · main</span>
+      </div>
+      <span class="meta">10:08</span>
+    </div>
+    <div class="side-session">
+      <span class="dot"></span>
+      <div class="copy">
+        <span class="title">上下文压缩水位线排查</span>
+        <span class="sub">one-person-teams · main</span>
+      </div>
+      <span class="meta">周一</span>
+    </div>
+    <div class="side-session">
+      <span class="dot" style="background:var(--green)"></span>
+      <div class="copy">
+        <span class="title">发布脚本清理</span>
+        <span class="sub">one-person-teams · fix/release</span>
+      </div>
+      <span class="meta">昨天</span>
+    </div>
+    <div class="sidebar-spacer"></div>
+    <div class="sidebar-footer">
+      <span class="avatar-sm">本</span>
+      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">本地工作区</span>
+      <svg class="icon" style="color:var(--text-weaker)" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/></svg>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="titlebar">
+      <div class="crumb">
+        <span>one-person-teams</span><span class="sep">/</span><strong>影分身 Tab UI 设计</strong>
+        <span class="u-chip blue sm" style="margin-left:6px">main</span>
+      </div>
+      <div class="titlebar-right">
+        <span class="u-chip neutral"><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3.5" width="11" height="9" rx="2"/><path d="M5 6.5h6M5 9.5h4"/></svg>Claude Opus 5.5</span>
+        <span class="u-chip neutral" title="原型：仅展示设计">原型</span>
+      </div>
+    </div>
+
+    <div class="session-tabs">
+      <button class="session-tab" type="button">对话</button>
+      <button class="session-tab" type="button">轨迹</button>
+      <button class="session-tab active" type="button" aria-current="page">
+        <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="4" cy="4" r="1.6"/><circle cx="12" cy="4" r="1.6"/><circle cx="8" cy="12" r="1.6"/><path d="M5.2 5.1 7.1 10.5M10.8 5.1 8.9 10.5M5.6 4h4.8"/></svg>
+        影分身
+      </button>
+      <div class="spacer"></div>
+      <div class="tabs-meta">
+        <span class="u-chip green sm"><span class="u-dot" data-status="returned" style="width:5px;height:5px"></span>影分身模式已开启</span>
+        <span class="mono">ses_7f2a91</span>
+      </div>
+    </div>
+
+    <div id="screen" class="screen" aria-live="off"></div>
+  </main>
+</div>
+
+<div class="proto-bar" id="proto-bar" role="region" aria-label="原型切换与演示控制">
+  <button class="pb-arrow" id="pb-prev" type="button" title="上一个变体（←）" aria-label="上一个变体">‹</button>
+  <div class="pb-variant"><b id="pb-label">A · 值班列表</b><span id="pb-sub">一屏扫描 + 右侧拉近</span></div>
+  <button class="pb-arrow" id="pb-next" type="button" title="下一个变体（→）" aria-label="下一个变体">›</button>
+  <span class="pb-divider"></span>
+  <button class="pb-demo" id="pb-play" type="button">模拟推进</button>
+  <button class="pb-demo" id="pb-alert" type="button">制造异常</button>
+  <button class="pb-demo" id="pb-reset" type="button">重置</button>
+  <span class="pb-divider"></span>
+  <span class="pb-note"><i></i>原型 · 仅评审</span>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ── Icons ───────────────────────────────────────────────────────────────────
+
+  const ICONS = {
+    fork: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="3.8" r="1.8"/><circle cx="11" cy="12.2" r="1.8"/><path d="M5 5.6v2.3A4.1 4.1 0 0 0 9.1 12h.1"/></svg>',
+    fresh: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 2.1 9.5 6.5 13.9 8 9.5 9.5 8 13.9 6.5 9.5 2.1 8 6.5 6.5Z"/></svg>',
+    lead: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="4.8"/><circle cx="8" cy="8" r="1.3" fill="currentColor" stroke="none"/></svg>',
+    shield: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M8 1.8 13 3.7v4.1c0 3.05-2.05 5.35-5 6.4-2.95-1.05-5-3.35-5-6.4V3.7z"/><path d="m5.6 7.9 1.7 1.7 3.1-3.4" stroke-linecap="round"/></svg>',
+    arrow: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg>',
+    refresh: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12.8 8a4.8 4.8 0 1 1-1.4-3.4M12.8 3v2.4h-2.4"/></svg>',
+    eye: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.7 8s2.3-4 6.3-4 6.3 4 6.3 4-2.3 4-6.3 4-6.3-4-6.3-4Z"/><circle cx="8" cy="8" r="1.7"/></svg>',
+    check: '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.3 8.3 3 3 6.4-6.6"/></svg>',
+    play: '<svg viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.7 9.7 6 3 10.3z"/></svg>',
+    pause: '<svg viewBox="0 0 12 12" fill="currentColor"><rect x="2.5" y="1.8" width="2.4" height="8.4" rx=".6"/><rect x="7.1" y="1.8" width="2.4" height="8.4" rx=".6"/></svg>',
+    alert: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M6 1.7 11 10.2H1z" stroke-linejoin="round"/><path d="M6 4.8v2.6M6 8.9v.1"/></svg>',
+  };
+
+  const VARIANTS = [
+    { id: 'A', name: '值班列表', note: '一屏扫描 + 右侧拉近' },
+    { id: 'B', name: '分叉轨道', note: '分叉起点 · 实时脉冲 · 回传闸门' },
+    { id: 'C', name: '注意力边界', note: '主上下文护盾 + 分支状态' },
+  ];
+
+  const KIND = {
+    fork: { label: 'Fork 分身', title: '继承主会话前缀的影分身' },
+    fresh: { label: 'Fresh 视角', title: '不继承主会话上下文的独立视角' },
+    lead: { label: '主个体', title: '主会话' },
+  };
+
+  const STATUS = {
+    running: { label: '执行中' },
+    handoff: { label: '整理回传' },
+    waiting: { label: '等你回答' },
+    returned: { label: '已回传' },
+    failed: { label: '失败' },
+  };
+
+  const ARCHIVED = [
+    { id: 'snapshot', name: '快照核对', kind: 'fork', objective: '核对成员与回传快照字段', outcome: '已并入主会话', receipts: '已回传 1 条 · 已核验' },
+    { id: 'old-prototype', name: '旧原型归档', kind: 'fork', objective: '把旧工作台原型标记为历史资料', outcome: '已停止 · 主会话接管', receipts: '未回传' },
+  ];
+
+  const UI_STEPS = [
+    { current: '正在写入原型页面并自检三种结构布局', steps: 18, since: '12 秒前', event: '写原型', eventTone: 'blue' },
+    { current: '生成三套结构的布局与样式', steps: 19, since: '刚刚', event: '生成布局', eventTone: 'blue' },
+    { current: '对齐宿主页签条与视觉 token', steps: 20, since: '刚刚', event: '对齐外壳', eventTone: 'blue' },
+    { current: '自检 1440 / 1280 宽度与滚动', steps: 21, since: '刚刚', event: '自检宽度', eventTone: 'blue' },
+    { current: '整理回传摘要：3 个变体与评审入口', steps: 22, since: '刚刚', event: '整理回传', eventTone: 'purple', stage: 2 },
+    { current: '已回传 1 条摘要（196 字）与 3 个变体', steps: 23, since: '刚刚', event: '回传 196 字', eventTone: 'green', stage: 2 },
+  ];
+
+  // ── State ──────────────────────────────────────────────────────────────────
+
+  const initialVariant = (() => {
+    try {
+      const value = new URLSearchParams(location.search).get('variant');
+      return VARIANTS.some((v) => v.id === value) ? value : 'A';
+    } catch {
+      return 'A';
+    }
+  })();
+
+  const state = {
+    variant: initialVariant,
+    selected: 'ui',
+    filter: 'all',
+    archivedOpen: false,
+    rawOpen: false,
+    playing: false,
+    demoStep: 0,
+    tick: 0,
+    alert: false,
+    uiDone: false,
+  };
+
+  // ── Formatting & small view helpers ────────────────────────────────────────
+
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  function formatElapsed(totalSeconds) {
+    const sec = Math.max(0, Math.floor(totalSeconds));
+    return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+  }
+
+  function formatTokens(tokens) {
+    return '约 ' + (tokens / 1000).toFixed(1) + 'k tokens';
+  }
+
+  function glyph(kind, extra) {
+    return '<span class="u-glyph' + (extra ? ' ' + extra : '') + '" data-kind="' + kind + '">' + ICONS[kind] + '</span>';
+  }
+
+  function kindBadge(kind) {
+    return '<span class="u-kind" data-kind="' + kind + '" title="' + esc(KIND[kind].title) + '">' + esc(KIND[kind].label) + '</span>';
+  }
+
+  function statusChip(branch) {
+    return '<span class="u-status-chip" data-status="' + branch.status + '"><i class="u-dot" data-status="' + branch.status + '"></i>' + esc(STATUS[branch.status].label) + '</span>';
+  }
+
+  function needsAttention(branch) {
+    return branch.status === 'waiting' || branch.status === 'failed';
+  }
+
+  function isActive(branch) {
+    return branch.status === 'running' || branch.status === 'handoff';
+  }
+
+  function alertInfo(branch) {
+    if (branch.question) {
+      return { tone: 'warn', label: '等你回答', text: branch.question, note: '已作为 1 条回传送达主会话；主会话可以先继续其它工作。' };
+    }
+    if (branch.fail) {
+      return { tone: 'fail', label: '失败 · 等待主个体接管', text: branch.fail, note: '异常不会自动展开原始对话；由主个体决定是否接管或重试。' };
+    }
+    return undefined;
+  }
+
+  function milestonesHTML(items, limit) {
+    const list = typeof limit === 'number' ? items.slice(-limit) : items;
+    return '<ol class="u-milestones">' + list.map((item) =>
+      '<li data-tone="' + (item.tone || 'neutral') + '"><span class="u-ms-rail"><i></i></span><span class="u-ms-time">' + esc(item.at) + '</span><span class="u-ms-text">' + esc(item.text) + '</span></li>'
+    ).join('') + '</ol>';
+  }
+
+  function handoffHTML(branch, compact) {
+    const h = branch.handoff;
+    if (!h) return '';
+    return '<div class="u-handoff">' +
+      '<div class="u-handoff-top"><span class="u-handoff-state">' + ICONS.check + ' 已回传主会话 · 待核验</span><span class="u-handoff-size">' + h.chars + ' 字 · ' + formatTokens(h.tokens) + '</span></div>' +
+      '<p class="u-handoff-summary">' + esc(h.summary) + '</p>' +
+      '<div class="u-handoff-tags">' + h.artifacts.map((a) => '<span class="u-artifact">' + esc(a) + '</span>').join('') + '</div>' +
+      (compact ? '' : '<div class="u-handoff-note">' + esc(h.evidence) + '</div><div class="u-handoff-risk">' + esc(h.risk) + '</div>') +
+      '</div>';
+  }
+
+  function alertBoxHTML(branch) {
+    const info = alertInfo(branch);
+    if (!info) return '';
+    return '<div class="u-alert-box" data-tone="' + info.tone + '">' +
+      '<div class="u-alert-head"><i class="u-dot" data-status="' + branch.status + '"></i>' + esc(info.label) + '</div>' +
+      '<p>' + esc(info.text) + '</p>' +
+      '<div class="u-alert-note">' + esc(info.note) + '</div>' +
+      '</div>';
+  }
+
+  function rawBlock(branch) {
+    return '<div class="u-raw">' +
+      '<div class="u-raw-head"><b>原始过程</b><span>' + branch.processSteps + ' 步中的最近 ' + branch.raw.length + ' 步</span><em>不进入主上下文</em></div>' +
+      '<ol>' + branch.raw.map((line) => '<li>' + esc(line) + '</li>').join('') + '</ol>' +
+      '<div class="u-raw-foot">原型示意：实现中会在独立分支会话中打开，不会把内容注入主会话。</div>' +
+      '</div>';
+  }
+
+  function phaseRailHTML(branch) {
+    const labels = branch.kind === 'fresh' ? ['新建', '执行', '回传'] : ['分叉', '执行', '回传'];
+    return '<span class="vc-phase">' + labels.map((label, index) => {
+      let stateName = 'todo';
+      if (branch.status === 'returned') stateName = 'done';
+      else if (index < branch.stage) stateName = 'done';
+      else if (index === branch.stage) {
+        if (branch.status === 'waiting') stateName = 'attention';
+        else if (branch.status === 'failed') stateName = 'failed';
+        else stateName = 'active';
+      }
+      return '<span class="vc-phase-step" data-state="' + stateName + '"><i></i>' + label + '</span>' +
+        (index < labels.length - 1 ? '<span class="vc-phase-link"></span>' : '');
+    }).join('') + '</span>';
+  }
+
+  // ── Model (all in-memory demo data) ────────────────────────────────────────
+
+  function buildModel() {
+    const step = Math.min(state.demoStep, 5);
+    const uiStep = UI_STEPS[step];
+    const uiDone = state.uiDone;
+    const uiStage = uiDone ? 2 : (uiStep.stage || 1);
+    const uiStatus = uiDone ? 'returned' : (uiStage === 2 ? 'handoff' : 'running');
+
+    const ui = {
+      id: 'ui',
+      name: '界面原型',
+      kind: 'fork',
+      status: uiStatus,
+      stage: uiStage,
+      objective: '重做影分身 Tab 的信息层级',
+      current: uiStep.current,
+      lastAt: uiStep.since,
+      elapsed: 252 + state.tick * 9,
+      processSteps: uiStep.steps,
+      mainReceipts: uiDone ? 1 : 0,
+      model: 'Claude Sonnet 5',
+      sourceShort: '继承至 #m14',
+      sourceDetail: '从主会话消息 #m14「影分身模式的新目标」分叉，继承此前的全部前缀；任务说明追加在分叉点之后。',
+      milestones: [
+        { at: '12:44', text: '读取现有影分身工作台与旧原型约定' },
+        { at: '12:46', text: '确定三套结构变体：值班列表 / 时间带 / 注意力边界' },
+        ...(step >= 1 ? [{ at: '12:48', text: '生成三套布局与交互', tone: 'blue' }] : []),
+        ...(step >= 3 ? [{ at: '12:49', text: '完成 1440 / 1280 宽度自检', tone: 'blue' }] : []),
+        ...(uiDone ? [{ at: '12:50', text: '回传 196 字摘要与 3 个变体', tone: 'returned' }] : []),
+      ],
+      handoff: uiDone ? {
+        chars: 196,
+        tokens: 274,
+        summary: '三套结构原型已写入 docs/prototypes/shadow-clone/index.html，含底部变体切换与模拟进度。',
+        artifacts: ['index.html', '变体 A / B / C', '评审说明'],
+        evidence: '默认视图不展示原始过程；下钻需要显式点击。',
+        risk: '变体 C 在 1280px 下左栏偏挤，建议评审时重点看。',
+      } : undefined,
+      raw: [
+        '读取 apps/gui-plugins/src/shadow-clone/workbench.tsx',
+        '读取 docs/prototypes/team-mode/team-workbench.html',
+        ...(step >= 1 ? ['写入 docs/prototypes/shadow-clone/index.html · 变体 A'] : []),
+        ...(step >= 1 ? ['写入 docs/prototypes/shadow-clone/index.html · 变体 B / C'] : []),
+        ...(step >= 3 ? ['运行宽度自检：1440 / 1280 · 通过'] : []),
+        ...(step >= 4 ? ['整理回传摘要 · 196 字 + 3 个产物'] : []),
+      ],
+      events: [
+        { ago: 5.0, label: '分叉', tone: 'purple' },
+        { ago: 3.8, label: '读工作台', tone: 'neutral' },
+        { ago: uiDone ? 0.12 : Math.max(0.35, 2.2 - step * 0.28), label: uiStep.event, tone: uiStep.eventTone },
+      ],
+    };
+
+    const projection = {
+      id: 'projection',
+      name: '进度投影',
+      kind: 'fork',
+      status: 'waiting',
+      stage: 1,
+      objective: '定义“盯住子 Agent 进度”需要投影哪些信号',
+      current: '等你回答：原始步骤是否默认展开？',
+      lastAt: '2 分钟前',
+      elapsed: 168 + state.tick * 9,
+      processSteps: 15,
+      mainReceipts: 1,
+      model: 'Claude Sonnet 5',
+      sourceShort: '继承至 #m14',
+      sourceDetail: '从主会话消息 #m14「影分身模式的新目标」分叉，继承此前的全部前缀；任务说明追加在分叉点之后。',
+      question: '是否把原始步骤默认展开给主会话？',
+      milestones: [
+        { at: '12:43', text: '从主会话分叉，继承至 #m14' },
+        { at: '12:45', text: '梳理已有进度信号：状态、Token、最近消息、完成通知' },
+        { at: '12:46', text: '向你提问：原始步骤是否默认展开？', tone: 'waiting' },
+      ],
+      raw: [
+        '读取 plugins/shadow-clone/src/types.ts 与 workbench.ts',
+        '列出可用进度信号：status / outcome / tokens / last message',
+        '通过 send_message 向主会话提问 · 已送达',
+      ],
+      events: [
+        { ago: 4.6, label: '分叉', tone: 'purple' },
+        { ago: 3.2, label: '梳理信号', tone: 'neutral' },
+        { ago: 1.9, label: '向你提问', tone: 'amber' },
+      ],
+    };
+
+    const reviewFailed = state.alert;
+    const review = {
+      id: 'review',
+      name: '独立评审',
+      kind: 'fresh',
+      status: reviewFailed ? 'failed' : 'running',
+      stage: 1,
+      objective: '以干净视角审查三套原型是否真的保护注意力',
+      current: reviewFailed ? '失败：截图输出目录不存在，已停止等待接管' : (step >= 2 ? '验证默认视图与下钻路径是否泄露过程' : '对照三套变体寻找注意力泄漏点'),
+      lastAt: reviewFailed ? '刚刚' : (step >= 2 ? '刚刚' : '18 秒前'),
+      elapsed: 95 + state.tick * 9,
+      processSteps: step >= 2 ? 10 : 9,
+      mainReceipts: 0,
+      model: 'Claude Haiku 4.5',
+      sourceShort: '全新上下文',
+      sourceDetail: 'fresh 子 Agent 从空上下文开始，不继承主会话的判断、约束与假设。',
+      fail: reviewFailed ? '截图输出目录不存在，无法继续独立评审。' : undefined,
+      milestones: [
+        { at: '12:45', text: '新建独立上下文，不继承主会话假设', tone: 'fresh' },
+        { at: '12:47', text: '阅读三套变体布局，检查默认视图' },
+        ...(step >= 2 && !reviewFailed ? [{ at: '12:49', text: '验证下钻成本与干扰源', tone: 'blue' }] : []),
+        ...(reviewFailed ? [{ at: '刚刚', text: '失败：截图输出目录不存在', tone: 'failed' }] : []),
+      ],
+      raw: [
+        '新建独立上下文 · 不读取主会话历史',
+        '读取三套变体原型，检查默认视图',
+        ...(step >= 2 && !reviewFailed ? ['验证从列表到原始过程的点击次数'] : []),
+        ...(reviewFailed ? ['启动截图检查 · 输出目录不存在 · 退出码 1'] : []),
+      ],
+      events: [
+        { ago: 2.6, label: '新建独立视角', tone: 'fresh' },
+        { ago: 1.6, label: '读三套变体', tone: 'neutral' },
+        reviewFailed ? { ago: 0.08, label: '失败', tone: 'coral' } : { ago: 0.6, label: '查注意力泄漏', tone: 'teal' },
+      ],
+    };
+
+    const regression = {
+      id: 'regression',
+      name: '回归截图',
+      kind: 'fork',
+      status: 'returned',
+      stage: 2,
+      objective: '生成三套变体截图并检查溢出与滚动',
+      current: '已回传 1 条摘要（218 字）与 2 个产物',
+      lastAt: '12:41',
+      elapsed: 200,
+      processSteps: 26,
+      mainReceipts: 1,
+      model: 'Claude Sonnet 5',
+      sourceShort: '继承至 #m13',
+      sourceDetail: '从主会话消息 #m13「原型验收标准」分叉，继承此前的全部前缀。',
+      milestones: [
+        { at: '12:38', text: '从主会话分叉，继承至 #m13' },
+        { at: '12:39', text: '生成三套变体截图' },
+        { at: '12:40', text: '检查 1440 / 1280 宽度及滚动' },
+        { at: '12:41', text: '回传 218 字摘要与 2 个产物', tone: 'returned' },
+      ],
+      handoff: {
+        chars: 218,
+        tokens: 296,
+        summary: '三套变体在 1440px 下布局完整、无横向溢出；1280px 下变体 C 左栏略挤。',
+        artifacts: ['review-a.png', 'review-b.png'],
+        evidence: '1440 / 1280 两档截图齐全；底部原型条不遮挡主操作。',
+        risk: '1280px 下变体 C 需要压缩左栏。',
+      },
+      raw: [
+        '读取 docs/prototypes/shadow-clone/index.html',
+        '启动 headless Chrome 截图：1440 / 1280',
+        '检查横向溢出与滚动容器',
+        '写入 docs/prototypes/shadow-clone/review-*.png',
+        '回传 218 字摘要 + 2 个产物',
+      ],
+      events: [
+        { ago: 6.4, label: '分叉', tone: 'purple' },
+        { ago: 5.2, label: '跑截图', tone: 'neutral' },
+        { ago: 3.6, label: '查溢出', tone: 'neutral' },
+        { ago: 0.9, label: '回传 218 字', tone: 'green' },
+      ],
+    };
+
+    const branches = [ui, projection, review, regression];
+    const branchById = new Map(branches.map((b) => [b.id, b]));
+
+    const receipts = [];
+    if (uiDone) {
+      receipts.push({
+        id: 'ui', from: '界面原型', kind: 'handoff', time: '刚刚',
+        summary: '回传：三套 Tab 原型已就绪，待评审',
+        meta: '196 字 + 3 个变体 · 待主会话核验',
+        chars: 196, tokens: 274,
+      });
+    }
+    receipts.push(
+      { id: 'projection', from: '进度投影', kind: 'question', time: '12:46', summary: '提问：原始步骤是否默认展开？', meta: '46 字 · 已送达主会话', chars: 46, tokens: 64 },
+      { id: 'regression', from: '回归截图', kind: 'handoff', time: '12:41', summary: '回传：三套变体截图与差异清单', meta: '218 字 + 2 个产物 · 待主会话核验', chars: 218, tokens: 296 },
+    );
+
+    const attention = branches.filter(needsAttention).map((b) => ({
+      id: b.id,
+      name: b.name,
+      label: STATUS[b.status].label,
+      text: b.question || b.fail || b.current,
+      status: b.status,
+      lastAt: b.lastAt,
+    }));
+
+    return {
+      branches,
+      branchById,
+      receipts,
+      attention,
+      mainTokens: receipts.reduce((sum, r) => sum + r.tokens, 0),
+      mainChars: receipts.reduce((sum, r) => sum + r.chars, 0),
+      processSteps: branches.reduce((sum, b) => sum + b.processSteps, 0),
+      counts: {
+        active: branches.filter(isActive).length,
+        attention: attention.length,
+        returned: branches.filter((b) => b.status === 'returned').length,
+        all: branches.length,
+      },
+      mainLine: attention.length > 0
+        ? '需要你处理 ' + attention.length + ' 件；其余分身继续推进'
+        : '等待分身推进；当前无需介入',
+    };
+  }
+
+  // ── Variant A · 值班列表 ───────────────────────────────────────────────────
+
+  function renderA(model) {
+    const selected = model.branchById.get(state.selected) || model.branchById.get('ui') || model.branches[0];
+    const selectedId = selected.id;
+    const filter = state.filter;
+
+    const groupDefs = [
+      { id: 'attention', label: '需要你', hint: '等你回答或失败的才会抬头', rows: model.branches.filter(needsAttention) },
+      { id: 'active', label: '进行中', hint: '过程留在分支，不打断主会话', rows: model.branches.filter(isActive) },
+      { id: 'returned', label: '已回传', hint: '只带回摘要与产物，等待核验', rows: model.branches.filter((b) => b.status === 'returned') },
+    ];
+    const groups = groupDefs
+      .filter((g) => filter === 'all' || filter === g.id)
+      .map((g) => ({ ...g, rows: g.rows }))
+      .filter((g) => g.rows.length > 0);
+
+    const attentionHTML = model.attention.length > 0
+      ? '<div class="va-attention">' +
+          '<div class="va-attention-head"><span>需要主个体</span><span class="count">' + model.attention.length + '</span><span class="va-attention-hint">只在这里抬头</span></div>' +
+          model.attention.map((a) =>
+            '<button type="button" class="va-attention-item" data-action="select" data-id="' + a.id + '">' +
+            '<span class="u-mini-tag" data-tone="' + (a.status === 'failed' ? 'fail' : 'warn') + '">' + esc(a.label) + '</span>' +
+            '<b>' + esc(a.name) + '</b><span class="txt">' + esc(a.text) + '</span><span class="arrow">→</span></button>'
+          ).join('') +
+        '</div>'
+      : '<div class="va-attention is-clear">' +
+          '<div class="va-attention-head"><span class="va-clear-dot"></span><b>没有需要你处理的事</b></div>' +
+          '<span class="va-attention-clear">分身继续运行，主上下文保持安静。</span>' +
+        '</div>';
+
+    const filters = [
+      { id: 'all', label: '全部', count: model.counts.all },
+      { id: 'active', label: '进行中', count: model.counts.active },
+      { id: 'attention', label: '需要你', count: model.counts.attention },
+      { id: 'returned', label: '已回传', count: model.counts.returned },
+    ];
+
+    const rowHTML = (b) => {
+      const att = needsAttention(b);
+      const receiptText = b.handoff
+        ? '已回传 ' + b.handoff.chars + ' 字'
+        : b.question
+          ? '1 条提问已送达主会话'
+          : b.fail
+            ? '失败通知未展开原始过程'
+            : '未回传主会话';
+      return '<button type="button" class="va-row" data-action="select" data-id="' + b.id + '" data-selected="' + (state.selected === b.id ? 'true' : 'false') + '" data-attention="' + (att ? 'true' : 'false') + '" data-status="' + b.status + '">' +
+        glyph(b.kind) +
+        '<span class="va-row-main">' +
+          '<span class="va-row-top"><span class="va-row-name">' + esc(b.name) + '</span>' + kindBadge(b.kind) + '<span class="va-row-objective">' + esc(b.objective) + '</span></span>' +
+          '<span class="va-row-live" data-status="' + b.status + '"><i class="u-dot" data-status="' + b.status + '"></i><span class="action">' + esc(b.current) + '</span><span class="va-row-ago">' + esc(b.lastAt) + '</span></span>' +
+          '<span class="va-row-meta"><span>过程 ' + b.processSteps + ' 步</span><span class="sep">·</span><span class="txt">' + esc(receiptText) + '</span></span>' +
+        '</span>' +
+        '<span class="va-row-side">' + statusChip(b) +
+          '<span class="va-row-elapsed">' + formatElapsed(b.elapsed) + '</span>' +
+          '<span class="va-row-ctx' + (b.mainReceipts > 0 ? ' in' : '') + '">' + (b.mainReceipts > 0 ? b.mainReceipts + ' 条进入主上下文' : '未进入主上下文') + '</span>' +
+        '</span>' +
+      '</button>';
+    };
+
+    const listHTML = groups.length > 0
+      ? groups.map((g) =>
+          '<div class="va-group-label"><span>' + g.label + '</span><span class="count">' + g.rows.length + '</span><span class="hint">' + g.hint + '</span></div>' +
+          g.rows.map(rowHTML).join('')
+        ).join('')
+      : '<div class="va-empty">当前没有这一类分身。</div>';
+
+    const archivedHTML = '<button type="button" class="va-archive-toggle" data-action="toggle-archived" aria-expanded="' + (state.archivedOpen ? 'true' : 'false') + '">' +
+      '<span>已归档的分身 ' + ARCHIVED.length + '</span><span class="chev">' + (state.archivedOpen ? '收起' : '展开') + '</span></button>' +
+      (state.archivedOpen
+        ? '<div class="va-archived">' + ARCHIVED.map((a) =>
+            '<div class="va-arch-row">' + glyph(a.kind) + '<b>' + esc(a.name) + '</b><span class="txt">' + esc(a.objective) + '</span><span class="end">' + esc(a.outcome) + ' · ' + esc(a.receipts) + '</span></div>'
+          ).join('') + '</div>'
+        : '');
+
+    const info = alertInfo(selected);
+    const returnHTML = selected.handoff
+      ? handoffHTML(selected, false)
+      : info
+        ? alertBoxHTML(selected)
+        : '<div class="u-return-empty"><b>尚未回传</b><p>完成时只把事实、产物与证据带回主会话；分支过程不会进入主上下文。</p></div>';
+
+    const impactTitle = selected.mainReceipts > 0
+      ? '已进入主上下文：' + selected.mainReceipts + ' 条回传' + (selected.handoff ? '（' + selected.handoff.chars + ' 字）' : selected.question ? '（1 个提问）' : '')
+      : '本分支尚未进入主上下文';
+
+    const inspectorHTML = '<aside class="va-inspector" aria-label="拉近镜头">' +
+      '<div class="va-insp-top"><span class="va-insp-kicker">拉近镜头</span><span class="va-insp-readonly">' + ICONS.eye + ' 只读观察 · 不写入主上下文</span></div>' +
+      '<div class="va-insp-identity">' + glyph(selected.kind, 'lg') +
+        '<div class="va-insp-identity-copy">' +
+          '<div class="va-insp-name-row"><span class="va-insp-name">' + esc(selected.name) + '</span>' + kindBadge(selected.kind) + statusChip(selected) + '</div>' +
+          '<div class="va-insp-objective">' + esc(selected.objective) + '</div>' +
+          '<div class="va-insp-meta"><span>已运行 ' + formatElapsed(selected.elapsed) + '</span><span class="sep">·</span><span>' + esc(selected.model || '—') + '</span><span class="sep">·</span><span>过程 ' + selected.processSteps + ' 步</span></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="va-source" data-kind="' + selected.kind + '">' +
+        '<span class="va-source-icon" data-kind="' + selected.kind + '">' + (selected.kind === 'fork' ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="5" cy="3.8" r="1.8"/><circle cx="11" cy="12.2" r="1.8"/><path d="M5 5.6v2.3A4.1 4.1 0 0 0 9.1 12h.1"/></svg>' : '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 2.1 9.5 6.5 13.9 8 9.5 9.5 8 13.9 6.5 9.5 2.1 8 6.5 6.5Z"/></svg>') + '</span>' +
+        '<div><b>' + (selected.kind === 'fork' ? 'Fork 分身 · 继承主会话前缀' : 'Fresh 独立视角 · 全新上下文') + '</b><p>' + esc(selected.sourceDetail) + '</p></div>' +
+      '</div>' +
+      '<div class="va-insp-section"><div class="u-section-title">最近进展 <em>仅蒸馏里程碑</em></div>' + milestonesHTML(selected.milestones, 4) + '</div>' +
+      '<div class="va-insp-section"><div class="u-section-title">回传主会话 <em>' + (selected.handoff ? '已送达 · 待核验' : '尚未回传') + '</em></div>' + returnHTML + '</div>' +
+      '<div class="va-impact"><span class="va-impact-icon">' + ICONS.shield + '</span><div><b>' + esc(impactTitle) + '</b><span>过程 ' + selected.processSteps + ' 步留在分支；查看详情不会写入主会话。</span></div></div>' +
+      '<div class="va-insp-actions">' +
+        '<button type="button" class="u-btn primary" data-action="open-session" data-id="' + selectedId + '">打开完整会话 ' + ICONS.arrow + '</button>' +
+        '<button type="button" class="u-btn" data-action="toggle-raw">' + (state.rawOpen ? '收起原始过程' : '原始过程') + '</button>' +
+      '</div>' +
+      (state.rawOpen ? rawBlock(selected) : '') +
+      '</aside>';
+
+    return '<div class="va-page">' +
+      '<header class="va-head">' +
+        '<div><div class="u-title-row"><h1>影分身</h1><span class="u-badge accent">影分身模式</span></div>' +
+        '<p class="va-sub">主会话只管规划与验收；过程留在分身体内，只有蒸馏结果回来。</p></div>' +
+        '<div class="va-head-right">' +
+          '<span class="u-status-pill"><i class="u-dot" data-status="running"></i>' + model.counts.active + ' 个分身执行中</span>' +
+          '<button type="button" class="u-btn ghost sm" data-action="refresh">' + ICONS.refresh + ' 刷新</button>' +
+        '</div>' +
+      '</header>' +
+      '<section class="va-shield" aria-label="主上下文概览">' +
+        '<div class="va-shield-main">' +
+          '<span class="va-shield-icon">' + ICONS.shield + '</span>' +
+          '<div class="va-shield-copy"><div class="va-shield-kicker">主上下文 · 保持安静</div>' +
+            '<div class="va-shield-value"><b>' + model.receipts.length + ' 条回传</b> 进入主会话 <small>· ' + formatTokens(model.mainTokens) + '</small></div></div>' +
+          '<div class="va-shield-stat"><b>' + model.processSteps + ' 步</b><span>过程留在分身体内</span></div>' +
+          '<div class="va-shield-note">只有提问、回传与完成通知会跨过边界。</div>' +
+        '</div>' +
+        attentionHTML +
+      '</section>' +
+      '<div class="va-toolbar">' +
+        '<div class="va-filters" role="group" aria-label="筛选分身">' +
+          filters.map((f) =>
+            '<button type="button" class="va-filter' + (filter === f.id ? ' active' : '') + '" data-action="filter" data-filter="' + f.id + '" aria-pressed="' + (filter === f.id ? 'true' : 'false') + '">' + f.label + ' <span class="n">' + f.count + '</span></button>'
+          ).join('') +
+        '</div>' +
+        '<span class="va-toolbar-hint">按注意力排序 · 过程默认折叠</span>' +
+      '</div>' +
+      '<div class="va-grid">' +
+        '<section class="va-list" aria-label="分身列表">' + listHTML + archivedHTML + '</section>' +
+        inspectorHTML +
+      '</div>' +
+    '</div>';
+  }
+
+  // ── Variant B · 进度时间带 ─────────────────────────────────────────────────
+
+  function eventsHTML(events) {
+    return events.map((event) => {
+      const left = Math.max(1.5, Math.min(98.5, 100 - (event.ago / 8) * 100));
+      const align = left > 84 ? 'end' : left < 16 ? 'start' : 'mid';
+      const y = typeof event.y === 'number' ? event.y : 50;
+      return '<span class="vb-event" data-tone="' + (event.tone || 'neutral') + '" data-align="' + align + '" style="left:' + left.toFixed(2) + '%;top:' + y + '%"><i></i>' + esc(event.label) + '</span>';
+    }).join('');
+  }
+
+  function axisTicksHTML() {
+    const labels = ['−8m', '−6m', '−4m', '−2m', '现在'];
+    return labels.map((label, index) => {
+      const cls = index === 0 ? 'first' : index === labels.length - 1 ? 'last' : '';
+      return '<span class="' + cls + '" style="left:' + (index * 25) + '%">' + label + '</span>';
+    }).join('');
+  }
+
+  function renderB(model) {
+    const selected = model.branchById.get(state.selected) || model.branchById.get('ui') || model.branches[0];
+
+    const needsHTML = model.attention.length > 0
+      ? '<div class="vb-needs">' +
+          '<div class="vb-needs-head"><b>需要主个体</b><span class="count">' + model.attention.length + '</span><span style="margin-left:auto;color:var(--text-weaker)">只在这里抬头</span></div>' +
+          model.attention.map((a) =>
+            '<button type="button" class="vb-need-item" data-action="select" data-id="' + a.id + '">' +
+            '<span class="u-mini-tag" data-tone="' + (a.status === 'failed' ? 'fail' : 'warn') + '">' + esc(a.label) + '</span>' +
+            '<b>' + esc(a.name) + '</b><span class="txt">' + esc(a.text) + '</span><span class="arrow">→</span></button>'
+          ).join('') +
+        '</div>'
+      : '<div class="vb-needs is-clear"><div class="vb-needs-head"><span class="u-dot" data-status="returned"></span><b>没有需要主个体处理的事</b></div><div class="vb-needs-empty">分身继续推进，主上下文保持安静。</div></div>';
+
+    const mainEvents = [
+      { ago: 5.4, label: '分叉 ×3', tone: 'purple', y: 30 },
+      { ago: 1.9, label: '收到提问', tone: 'amber', y: 30 },
+      { ago: 0.9, label: '收到 218 字回传', tone: 'green', y: 72 },
+      ...(state.uiDone ? [{ ago: 0.08, label: '收到 196 字回传', tone: 'green', y: 30 }] : []),
+    ];
+
+    const laneHTML = (b) => {
+      const att = needsAttention(b);
+      return '<button type="button" class="vb-lane" data-action="select" data-id="' + b.id + '" data-selected="' + (state.selected === b.id ? 'true' : 'false') + '" data-attention="' + (att ? 'true' : 'false') + '" data-status="' + b.status + '">' +
+        '<span class="vb-lane-label">' + glyph(b.kind) +
+          '<span class="vb-lane-copy">' +
+            '<span class="vb-lane-title"><span class="vb-lane-name">' + esc(b.name) + '</span>' + kindBadge(b.kind) + '<span class="vb-lane-elapsed">' + formatElapsed(b.elapsed) + '</span></span>' +
+            '<span class="vb-lane-objective">' + esc(b.objective) + '</span>' +
+            '<span class="vb-lane-now" data-status="' + b.status + '"><i class="u-dot" data-status="' + b.status + '"></i><span class="txt">' + esc(b.current) + '</span><span class="ago">' + esc(b.lastAt) + '</span></span>' +
+          '</span>' +
+        '</span>' +
+        '<span class="vb-lane-track">' + eventsHTML(b.events) + '</span>' +
+      '</button>';
+    };
+
+    const rawInfo = alertInfo(selected);
+    let returnHTML;
+    if (selected.handoff) {
+      returnHTML = handoffHTML(selected, true) + '<div class="vb-drawer-impact">过程 ' + selected.processSteps + ' 步留在分支；主上下文只收到这条回传。</div>';
+    } else if (rawInfo) {
+      returnHTML = alertBoxHTML(selected) + '<div class="vb-drawer-impact">过程 ' + selected.processSteps + ' 步留在分支；查看详情不会写入主会话。</div>';
+    } else {
+      returnHTML = '<div class="u-return-empty"><b>尚未回传</b><p>完成时只带回事实、产物与证据；过程 ' + selected.processSteps + ' 步留在分支。</p></div><div class="vb-drawer-impact">主上下文目前 0 影响。</div>';
+    }
+
+    const drawerHTML = '<section class="vb-drawer" aria-label="拉近镜头">' +
+      '<div class="vb-drawer-head">' +
+        '<div class="vb-drawer-title">' + glyph(selected.kind, 'lg') + '<b>' + esc(selected.name) + '</b>' + kindBadge(selected.kind) +
+          '<span class="vb-drawer-objective">' + esc(selected.objective) + '</span></div>' +
+        '<div class="vb-drawer-right">' + statusChip(selected) + '<span class="elapsed">' + formatElapsed(selected.elapsed) + '</span>' +
+          '<button type="button" class="u-btn sm" data-action="toggle-raw">' + (state.rawOpen ? '收起原始过程' : '原始过程') + '</button>' +
+          '<button type="button" class="u-btn primary sm" data-action="open-session" data-id="' + selected.id + '">打开完整会话 ' + ICONS.arrow + '</button></div>' +
+      '</div>' +
+      '<div class="vb-drawer-grid">' +
+        '<div class="vb-drawer-col"><div class="u-section-title">交给它的事</div><p class="vb-drawer-p">' + esc(selected.objective) + '</p>' +
+          '<span class="vb-drawer-source" data-kind="' + selected.kind + '">' + (selected.kind === 'fork' ? 'Fork 分身 · ' + esc(selected.sourceShort) : 'Fresh 视角 · 全新上下文') + '</span>' +
+          '<div class="vb-drawer-impact">' + esc(selected.sourceDetail) + '</div></div>' +
+        '<div class="vb-drawer-col"><div class="u-section-title">最近变化 <em>仅里程碑</em></div>' + milestonesHTML(selected.milestones, 3) + '</div>' +
+        '<div class="vb-drawer-col"><div class="u-section-title">回传边界</div>' + returnHTML + '</div>' +
+        (state.rawOpen ? '<div class="vb-drawer-raw">' + rawBlock(selected) + '</div>' : '') +
+      '</div>' +
+    '</section>';
+
+    return '<div class="vb-page">' +
+      '<header class="vb-head">' +
+        '<div><div class="u-title-row"><h1>影分身</h1><span class="u-badge accent">影分身模式</span></div>' +
+        '<p class="vb-sub">把每个分身的推进画在时间带上：看它是否在动、停在哪，以及哪条回传跨过了边界。</p></div>' +
+        '<div class="vb-head-right"><span class="vb-quiet"><i class="u-dot" data-status="running"></i>安静更新 · 不自动展开</span>' +
+          '<button type="button" class="u-btn ghost sm" data-action="refresh">' + ICONS.refresh + ' 刷新</button></div>' +
+      '</header>' +
+      '<section class="vb-strip" aria-label="主上下文闸门与待处理">' +
+        '<div class="vb-gate">' +
+          '<span class="vb-gate-icon">' + ICONS.shield + '</span>' +
+          '<div class="vb-gate-main"><div class="vb-gate-title">主上下文闸门 <span>保持安静</span></div>' +
+            '<div class="vb-gate-line"><b>' + model.receipts.length + ' 条回传</b> 进入主会话 <span class="sep">·</span> ' + formatTokens(model.mainTokens) + ' <span class="sep">·</span> ' + model.processSteps + ' 步过程被挡在分支</div></div>' +
+          '<div class="vb-gate-note">只有回传与提问跨过边界</div>' +
+        '</div>' +
+        needsHTML +
+      '</section>' +
+      '<section class="vb-board" aria-label="进度时间带">' +
+        '<div class="vb-board-scroll"><div class="vb-board-inner">' +
+          '<div class="vb-axis-row"><div class="vb-axis-label">分身 / 主线</div><div class="vb-axis-ticks">' + axisTicksHTML() + '</div></div>' +
+          '<div class="vb-main-lane">' +
+            '<div class="vb-lane-label">' + glyph('lead') +
+              '<div class="vb-lane-copy"><div class="vb-lane-title"><span class="vb-lane-name">主个体</span>' + kindBadge('lead') + '<span class="vb-lane-elapsed">Lead</span></div>' +
+                '<div class="vb-lane-objective">规划、整合与验收；只接收蒸馏后的回传</div>' +
+                '<div class="vb-lane-now" data-status="' + (model.attention.length > 0 ? 'waiting' : 'running') + '"><i class="u-dot" data-status="' + (model.attention.length > 0 ? 'waiting' : 'running') + '"></i><span class="txt">' + esc(model.mainLine) + '</span><span class="ago">现在</span></div></div>' +
+            '</div>' +
+            '<div class="vb-lane-track">' + eventsHTML(mainEvents) + '</div>' +
+          '</div>' +
+          model.branches.map(laneHTML).join('') +
+        '</div></div>' +
+        '<div class="vb-foot"><span>最近 8 分钟 · 圆点是一次可观察进展，不是百分比</span><span class="grow"></span>' +
+          '<span class="vb-legend"><i style="background:var(--accent)"></i>执行中</span>' +
+          '<span class="vb-legend"><i style="background:var(--warn)"></i>需要你</span>' +
+          '<span class="vb-legend"><i style="background:var(--green)"></i>已回传</span></div>' +
+      '</section>' +
+      drawerHTML +
+    '</div>';
+  }
+
+  // ── Variant B v2 · 分叉轨道 ───────────────────────────────────────────────
+
+  function trackPos(ago) {
+    return Math.max(1.5, Math.min(99, 100 - (ago / 8) * 100));
+  }
+
+  function trackAlign(x) {
+    return x > 84 ? 'end' : x < 14 ? 'start' : 'mid';
+  }
+
+  function vtLabel(event, strong) {
+    const x = trackPos(event.ago);
+    const align = trackAlign(x);
+    const row = event.row ? ' data-row="' + event.row + '"' : '';
+    return '<span class="vt-ev-label" data-tone="' + (event.tone || 'neutral') + '" data-align="' + align + '" data-strong="' + (strong ? 'true' : 'false') + '"' + row + ' style="left:' + x.toFixed(2) + '%">' + esc(event.label) + '</span>';
+  }
+
+  function vtNode(event, last) {
+    const x = trackPos(event.ago);
+    return '<span class="vt-ev-node" data-tone="' + (event.tone || 'neutral') + '" data-last="' + (last ? 'true' : 'false') + '" style="left:' + x.toFixed(2) + '%"></span>';
+  }
+
+  function branchTrackHTML(b) {
+    const events = b.events;
+    const startX = trackPos(events[0].ago);
+    const last = events[events.length - 1];
+    const terminal = b.status === 'returned' || b.status === 'failed';
+    const endX = terminal ? trackPos(last.ago) : 100;
+    const width = Math.max(1.5, endX - startX);
+    let marks = '';
+    events.forEach((event, index) => {
+      const isLast = index === events.length - 1;
+      marks += vtLabel(event, isLast);
+      if (!(isLast && terminal)) marks += vtNode(event, isLast);
+    });
+    const ghost = startX > 16
+      ? '<span class="vt-ghost" data-kind="' + b.kind + '" style="left:0.8%;width:' + (startX - 1.8).toFixed(2) + '%"><i>' + (b.kind === 'fork' ? '继承主会话前缀' : '全新上下文 · 不继承') + '</i></span>'
+      : '';
+    const end = terminal
+      ? '<span class="vt-cap" data-tone="' + (b.status === 'returned' ? 'returned' : 'failed') + '" style="left:' + endX.toFixed(2) + '%">' + (b.status === 'returned' ? ICONS.check : ICONS.alert) + '</span>'
+      : '<span class="vt-beacon" data-status="' + b.status + '" data-kind="' + b.kind + '" style="left:100%"></span>';
+    return ghost + '<span class="vt-band" data-status="' + b.status + '" data-kind="' + b.kind + '" style="left:' + startX.toFixed(2) + '%;width:' + width.toFixed(2) + '%"></span>' + marks + end;
+  }
+
+  function renderB2(model) {
+    const selected = model.branchById.get(state.selected) || model.branchById.get('ui') || model.branches[0];
+
+    const attentionHTML = model.attention.length > 0
+      ? '<section class="vt-attn">' +
+          '<div class="vt-attn-head"><b>需要主个体</b><span class="count">' + model.attention.length + '</span><span class="vt-attn-hint">只在这里抬头</span></div>' +
+          model.attention.map((a) =>
+            '<button type="button" class="vt-attn-item" data-action="select" data-id="' + a.id + '">' +
+              '<span class="vt-attn-row"><span class="u-mini-tag" data-tone="' + (a.status === 'failed' ? 'fail' : 'warn') + '">' + esc(a.label) + '</span><b>' + esc(a.name) + '</b><span class="vt-attn-time">' + esc(a.lastAt || '') + '</span><span class="arrow">→</span></span>' +
+              '<span class="vt-attn-q">' + esc(a.text) + '</span>' +
+              (model.attention.length === 1 ? '<span class="vt-attn-note">' + (a.status === 'failed' ? '失败不自动展开原始过程；由主个体决定是否接管' : '问题已送达主会话 · 原始过程仍在分支') + '</span>' : '') +
+            '</button>'
+          ).join('') +
+        '</section>'
+      : '<section class="vt-attn is-clear">' +
+          '<div class="vt-attn-clear-title"><span class="u-dot" data-status="returned"></span>没有需要主个体处理的事</div>' +
+          '<div class="vt-attn-clear-text">分身继续推进，主上下文保持安静。</div>' +
+        '</section>';
+
+    const ticks = ['−8m', '−6m', '−4m', '−2m', '现在'];
+    const axisHTML = '<div class="vt-axis-row"><div class="vt-axis-label">主线 / 分身</div><div class="vt-axis-track">' +
+      ticks.map((label, index) => {
+        const cls = index === 0 ? 'first' : index === ticks.length - 1 ? 'now' : '';
+        return '<span class="' + cls + '" style="left:' + (index * 25) + '%">' + label + '</span>';
+      }).join('') + '</div></div>';
+
+    const mainEvents = [
+      { ago: 6.4, label: '分叉 ×3', tone: 'purple', row: 'up' },
+      { ago: 1.9, label: '收到提问', tone: 'amber', row: 'up' },
+      { ago: 0.9, label: '收到 218 字回传', tone: 'green', row: 'down' },
+      ...(state.uiDone ? [{ ago: 0.12, label: '收到 196 字回传', tone: 'green', row: 'up' }] : []),
+    ];
+    const mainMarks = mainEvents.map((event) => vtLabel(event, true) + vtNode(event, false)).join('');
+    const forkTicks = model.branches
+      .filter((b) => b.kind === 'fork')
+      .map((b) => '<span class="vt-rail-fork" style="left:' + trackPos(b.events[0].ago).toFixed(2) + '%"></span>')
+      .join('');
+
+    const laneHTML = (b) => {
+      const att = needsAttention(b);
+      return '<button type="button" class="vt-lane" data-action="select" data-id="' + b.id + '" data-selected="' + (state.selected === b.id ? 'true' : 'false') + '" data-attention="' + (att ? 'true' : 'false') + '" data-status="' + b.status + '">' +
+        '<span class="vt-lane-label">' + glyph(b.kind) +
+          '<span class="vt-lane-copy">' +
+            '<span class="vt-lane-title"><span class="vt-lane-name">' + esc(b.name) + '</span>' + kindBadge(b.kind) + '<span class="vt-lane-elapsed">' + formatElapsed(b.elapsed) + '</span></span>' +
+            '<span class="vt-lane-objective">' + esc(b.objective) + '</span>' +
+            '<span class="vt-lane-now" data-status="' + b.status + '"><i class="u-dot" data-status="' + b.status + '"></i><span class="txt">' + esc(b.current) + '</span><span class="ago">' + esc(b.lastAt) + '</span></span>' +
+          '</span>' +
+        '</span>' +
+        '<span class="vt-track">' + branchTrackHTML(b) + '</span>' +
+      '</button>';
+    };
+
+    const rawInfo = alertInfo(selected);
+    let returnHTML;
+    if (selected.handoff) {
+      returnHTML = handoffHTML(selected, true) + '<div class="vt-lens-impact">过程 ' + selected.processSteps + ' 步留在分支；主上下文只收到这条回传。</div>';
+    } else if (rawInfo) {
+      returnHTML = alertBoxHTML(selected) + '<div class="vt-lens-impact">过程 ' + selected.processSteps + ' 步留在分支；查看详情不会写入主会话。</div>';
+    } else {
+      returnHTML = '<div class="u-return-empty"><b>尚未回传</b><p>完成时只带回事实、产物与证据；过程 ' + selected.processSteps + ' 步留在分支。</p></div><div class="vt-lens-impact">主上下文目前 0 影响。</div>';
+    }
+
+    const lensHTML = '<section class="vt-lens" data-kind="' + selected.kind + '" data-status="' + selected.status + '" aria-label="拉近镜头">' +
+      '<div class="vt-lens-head">' +
+        '<div class="vt-lens-title">' + glyph(selected.kind, 'lg') + '<b>' + esc(selected.name) + '</b>' + kindBadge(selected.kind) + '<span class="vt-lens-objective">' + esc(selected.objective) + '</span></div>' +
+        '<div class="vt-lens-right">' + statusChip(selected) + '<span class="elapsed">' + formatElapsed(selected.elapsed) + '</span>' +
+          '<button type="button" class="u-btn sm" data-action="toggle-raw">' + (state.rawOpen ? '收起原始过程' : '原始过程') + '</button>' +
+          '<button type="button" class="u-btn primary sm" data-action="open-session" data-id="' + selected.id + '">打开完整会话 ' + ICONS.arrow + '</button></div>' +
+      '</div>' +
+      '<div class="vt-lens-grid">' +
+        '<div class="vt-lens-col"><div class="u-section-title">交给它的事</div><p class="vt-lens-p">' + esc(selected.objective) + '</p>' +
+          '<span class="vt-lens-source" data-kind="' + selected.kind + '">' + (selected.kind === 'fork' ? 'Fork 分身 · ' + esc(selected.sourceShort) : 'Fresh 视角 · 全新上下文') + '</span>' +
+          '<div class="vt-lens-impact">' + esc(selected.sourceDetail) + '</div></div>' +
+        '<div class="vt-lens-col"><div class="u-section-title">最近变化 <em>仅里程碑</em></div>' + milestonesHTML(selected.milestones, 3) + '</div>' +
+        '<div class="vt-lens-col"><div class="u-section-title">回传边界</div>' + returnHTML + '</div>' +
+        (state.rawOpen ? '<div class="vt-lens-raw">' + rawBlock(selected) + '</div>' : '') +
+      '</div>' +
+    '</section>';
+
+    const packets = model.receipts.map((r) =>
+      '<span class="vt-packet" data-kind="' + r.kind + '"><i></i>' + (r.kind === 'question' ? '提问' : '回传') + ' ' + r.chars + ' 字</span>'
+    ).join('');
+
+    return '<div class="vt-page">' +
+      '<header class="vt-head">' +
+        '<div><div class="u-title-row"><h1>影分身</h1><span class="u-badge accent">影分身模式</span></div>' +
+        '<p class="vt-sub">每个分身从分叉点出发；过程留在轨道里，只有蒸馏回传穿过护盾进入主会话。</p></div>' +
+        '<div class="vt-head-right">' +
+          '<span class="vt-count-chip" data-tone="blue"><i></i>' + model.counts.active + ' 执行中</span>' +
+          '<span class="vt-count-chip" data-tone="amber"><i></i>' + model.counts.attention + ' 需要你</span>' +
+          '<span class="vt-count-chip" data-tone="green"><i></i>' + model.counts.returned + ' 已回传</span>' +
+          '<button type="button" class="u-btn ghost sm" data-action="refresh">' + ICONS.refresh + ' 刷新</button>' +
+        '</div>' +
+      '</header>' +
+      '<div class="vt-hero">' +
+        '<section class="vt-shield" aria-label="主上下文护盾">' +
+          '<div class="vt-shield-top"><span class="vt-shield-icon">' + ICONS.shield + '</span>' +
+            '<div class="vt-shield-title"><b>主上下文护盾</b><span>Lead · 规划 / 整合 / 验收</span></div>' +
+            '<span class="vt-shield-quiet">保持安静</span></div>' +
+          '<div class="vt-shield-stats">' +
+            '<div class="vt-stat"><b>' + model.receipts.length + '</b><span>条回传进入主会话<em>' + formatTokens(model.mainTokens) + '</em></span></div>' +
+            '<span class="vt-stat-sep"></span>' +
+            '<div class="vt-stat"><b>' + model.processSteps + '</b><span>步过程留在分支<em>原始对话 0 条进入</em></span></div>' +
+            '<div class="vt-intake"><div class="vt-intake-label">回传闸门</div><div class="vt-packets">' + packets + '</div></div>' +
+          '</div>' +
+        '</section>' +
+        attentionHTML +
+      '</div>' +
+      '<section class="vt-console" aria-label="进度轨道">' +
+        '<div class="vt-console-head"><div class="vt-console-title"><b>进度轨道</b><span>最近 8 分钟 · 节点是可观察进展，不是百分比</span></div>' +
+          '<div class="vt-legend"><span><i style="background:linear-gradient(90deg,#8f78ee,#034cff)"></i>Fork 分叉轨道</span>' +
+            '<span><i style="background:linear-gradient(90deg,#55c7bb,#034cff)"></i>Fresh 全新视角</span>' +
+            '<span><i style="background:#1c8f33"></i>回传</span><span><i style="background:#d18a10"></i>需要你</span></div></div>' +
+        '<div class="vt-scroll"><div class="vt-board">' +
+          axisHTML +
+          '<div class="vt-main-lane">' +
+            '<div class="vt-lane-label">' + glyph('lead') + '<div class="vt-lane-copy">' +
+              '<div class="vt-lane-title"><span class="vt-lane-name">主个体</span>' + kindBadge('lead') + '<span class="vt-lead-role">Lead</span></div>' +
+              '<div class="vt-lane-objective">只接收蒸馏后的回传；过程留在分支轨道</div>' +
+              '<div class="vt-lane-now" data-status="' + (model.attention.length > 0 ? 'waiting' : 'running') + '"><i class="u-dot" data-status="' + (model.attention.length > 0 ? 'waiting' : 'running') + '"></i><span class="txt">' + esc(model.mainLine) + '</span></div>' +
+            '</div></div>' +
+            '<div class="vt-track vt-main-track"><span class="vt-rail vt-rail-main"></span>' + forkTicks + mainMarks + '</div>' +
+          '</div>' +
+          model.branches.map(laneHTML).join('') +
+        '</div></div>' +
+      '</section>' +
+      lensHTML +
+    '</div>';
+  }
+
+  // ── Variant C · 注意力边界 ─────────────────────────────────────────────────
+
+  function renderC(model) {
+    const forkBranches = model.branches.filter((b) => b.kind === 'fork');
+    const freshBranches = model.branches.filter((b) => b.kind === 'fresh');
+    const totalSteps = Math.max(1, model.processSteps);
+
+    const attentionHTML = model.attention.length > 0
+      ? '<div class="vc-attention">' +
+          '<div class="vc-attention-head"><span class="u-mini-tag" data-tone="warn">需要主个体</span><span>' + model.attention.length + ' 件</span></div>' +
+          '<div class="vc-attention-items">' + model.attention.map((a) =>
+            '<button type="button" class="vc-attention-item" data-action="select" data-id="' + a.id + '" data-tone="' + (a.status === 'failed' ? 'fail' : 'warn') + '">' +
+            '<b>' + esc(a.name) + '</b><span class="txt">' + esc(a.text) + '</span><span class="arrow">→</span></button>'
+          ).join('') + '</div>' +
+        '</div>'
+      : '<div class="vc-attention is-clear"><span class="u-dot" data-status="returned"></span><b>没有需要主个体处理的事</b><span>分身继续推进，主上下文保持安静。</span></div>';
+
+    const detailHTML = (b) => {
+      const info = alertInfo(b);
+      let returnHTML;
+      if (b.handoff) {
+        returnHTML = handoffHTML(b, true) + '<div class="vc-detail-impact">过程 ' + b.processSteps + ' 步留在分支；主上下文只收到 1 条回传。</div>';
+      } else if (info) {
+        returnHTML = alertBoxHTML(b) + '<div class="vc-detail-impact">过程 ' + b.processSteps + ' 步留在分支；查看详情不会写入主会话。</div>';
+      } else {
+        returnHTML = '<div class="u-return-empty"><b>尚未回传</b><p>完成时只带回事实、产物与证据；过程 ' + b.processSteps + ' 步留在分支。</p></div><div class="vc-detail-impact">主上下文目前 0 影响。</div>';
+      }
+      return '<div class="vc-detail">' +
+        '<div class="vc-detail-col"><div class="u-section-title">交给它的事</div><p class="vc-detail-p">' + esc(b.objective) + '</p><p class="vc-detail-source">' + esc(b.sourceDetail) + '</p></div>' +
+        '<div class="vc-detail-col"><div class="u-section-title">最近进展 <em>仅里程碑</em></div>' + milestonesHTML(b.milestones, 4) + '</div>' +
+        '<div class="vc-detail-col"><div class="u-section-title">回传边界</div>' + returnHTML +
+          '<div class="vc-detail-actions">' +
+            '<button type="button" class="u-btn primary sm" data-action="open-session" data-id="' + b.id + '">打开完整会话 ' + ICONS.arrow + '</button>' +
+            '<button type="button" class="u-btn sm" data-action="toggle-raw">' + (state.rawOpen ? '收起原始过程' : '原始过程') + '</button>' +
+          '</div>' +
+        '</div>' +
+        (state.rawOpen ? '<div class="vc-detail-raw">' + rawBlock(b) + '</div>' : '') +
+      '</div>';
+    };
+
+    const branchHTML = (b) => {
+      const att = needsAttention(b);
+      const selected = state.selected === b.id;
+      const info = alertInfo(b);
+      const returnLabel = b.handoff
+        ? '→ 已回传 ' + b.handoff.chars + ' 字 · 待核验'
+        : b.question
+          ? '→ 提问进入主会话'
+          : b.fail
+            ? '→ 失败未展开过程'
+            : '未回传';
+      return '<div class="vc-item" data-kind="' + b.kind + '">' +
+        '<button type="button" class="vc-branch-main" data-action="select" data-id="' + b.id + '" data-selected="' + (selected ? 'true' : 'false') + '" data-attention="' + (att ? 'true' : 'false') + '" data-status="' + b.status + '">' +
+          '<span class="vc-branch-row">' + glyph(b.kind) +
+            '<span class="vc-branch-copy">' +
+              '<span class="vc-branch-top"><span class="vc-branch-name">' + esc(b.name) + '</span>' + kindBadge(b.kind) + '<span class="vc-branch-obj">' + esc(b.objective) + '</span></span>' +
+              '<span class="vc-branch-live" data-status="' + b.status + '"><i class="u-dot" data-status="' + b.status + '"></i><span class="txt">' + esc(b.current) + '</span><span class="ago">' + esc(b.lastAt) + '</span></span>' +
+            '</span>' +
+            '<span class="vc-branch-side">' + statusChip(b) + '<span class="vc-branch-elapsed">' + formatElapsed(b.elapsed) + '</span></span>' +
+          '</span>' +
+          '<span class="vc-branch-lower">' + phaseRailHTML(b) +
+            '<span class="vc-context-chip"><b>' + (b.kind === 'fork' ? esc(b.sourceShort) : '全新上下文') + '</b><span>·</span><span>过程 ' + b.processSteps + ' 步留在分支</span></span>' +
+            '<span class="vc-return-chip' + (b.handoff ? ' in' : '') + '">' + returnLabel + '</span>' +
+          '</span>' +
+          (info ? '<span class="vc-row-question" data-tone="' + (b.status === 'failed' ? 'fail' : 'warn') + '">' + (b.status === 'failed' ? '失败' : '等你回答') + '：' + esc(info.text) + '</span>' : '') +
+        '</button>' +
+        (selected ? detailHTML(b) : '') +
+      '</div>';
+    };
+
+    const receiptHTML = model.receipts.map((r) =>
+      '<div class="vc-receipt">' +
+        '<span class="vc-receipt-time">' + esc(r.time) + '</span>' +
+        '<div class="vc-receipt-copy">' +
+          '<div class="vc-receipt-top"><b>' + esc(r.from) + '</b><span class="u-mini-tag" data-tone="' + (r.kind === 'question' ? 'warn' : 'green') + '">' + (r.kind === 'question' ? '提问' : '回传') + '</span></div>' +
+          '<div class="vc-receipt-text">' + esc(r.summary) + '</div>' +
+          '<div class="vc-receipt-meta">' + esc(r.meta) + '</div>' +
+        '</div>' +
+      '</div>'
+    ).join('');
+
+    const stackHTML = model.branches.map((b) =>
+      '<span data-kind="' + b.kind + '" style="width:' + ((b.processSteps / totalSteps) * 100).toFixed(2) + '%" title="' + esc(b.name + ' · ' + b.processSteps + ' 步') + '"></span>'
+    ).join('');
+
+    const archiveHTML = '<button type="button" class="vc-archive-toggle" data-action="toggle-archived" aria-expanded="' + (state.archivedOpen ? 'true' : 'false') + '">' +
+      '<span>已归档的分身 ' + ARCHIVED.length + '</span><span class="chev">' + (state.archivedOpen ? '收起' : '展开') + '</span></button>' +
+      (state.archivedOpen
+        ? '<div class="vc-archived">' + ARCHIVED.map((a) =>
+            '<div class="vc-arch-row">' + glyph(a.kind) + '<b>' + esc(a.name) + '</b><span class="txt">' + esc(a.objective) + '</span><span class="end">' + esc(a.outcome) + ' · ' + esc(a.receipts) + '</span></div>'
+          ).join('') + '</div>'
+        : '');
+
+    return '<div class="vc-page">' +
+      '<header class="vc-head">' +
+        '<div><div class="u-title-row"><h1>影分身</h1><span class="u-badge accent">注意力边界</span></div>' +
+        '<p class="vc-sub">先确认主上下文没有被打扰，再看每个分身的进度与归途。</p></div>' +
+        '<div class="vc-head-right"><span>' + model.counts.active + ' 执行中</span><span class="sep">·</span><span class="' + (model.counts.attention > 0 ? 'warn' : '') + '">' + model.counts.attention + ' 需要你</span><span class="sep">·</span><span>' + model.counts.returned + ' 已回传</span></div>' +
+      '</header>' +
+      '<div class="vc-layout">' +
+        '<aside class="vc-shield" aria-label="主上下文护盾">' +
+          '<div class="vc-shield-head"><span class="vc-shield-icon">' + ICONS.shield + '</span>' +
+            '<div><div class="vc-shield-title">主上下文</div><div class="vc-shield-sub">主个体 · 规划 / 整合 / 验收</div></div>' +
+            '<span class="vc-shield-badge">保持安静</span></div>' +
+          '<div class="vc-shield-metric"><b>' + model.receipts.length + '</b><div><span>条回传进入主会话</span><em>' + formatTokens(model.mainTokens) + ' · 共 ' + model.mainChars + ' 字</em></div></div>' +
+          '<div class="vc-shield-section"><div class="u-section-title">唯一跨过边界的内容 <em>只读预览</em></div><div class="vc-receipts">' + receiptHTML + '</div></div>' +
+          '<div class="vc-shield-section"><div class="u-section-title">被挡在边界外</div>' +
+            '<div class="vc-blocked"><div class="vc-blocked-top"><b>' + model.processSteps + ' 步</b><span>阅读、试错、工具调用与日志</span></div>' +
+              '<div class="vc-stack">' + stackHTML + '</div>' +
+              '<div class="vc-stack-legend"><span><i style="background:var(--purple);opacity:.72"></i>Fork 分身</span><span><i style="background:var(--teal)"></i>Fresh 视角</span><span>· 各自隔离</span></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="vc-shield-foot">' + ICONS.eye + ' 查看本页不会把内容写入主会话。</div>' +
+        '</aside>' +
+        '<section class="vc-branches" aria-label="分身进度">' +
+          attentionHTML +
+          '<div class="vc-group">' +
+            '<div class="vc-group-head"><i class="vc-group-dot fork"></i><b>从主会话分叉</b><em>Fork 影分身 · 继承前缀与已定决策</em><span class="count">' + forkBranches.length + '</span></div>' +
+            '<div class="vc-trunk fork">' + forkBranches.map(branchHTML).join('') + '</div>' +
+          '</div>' +
+          '<div class="vc-group">' +
+            '<div class="vc-group-head"><i class="vc-group-dot fresh"></i><b>全新视角</b><em>Fresh 子 Agent · 不继承任何上下文</em><span class="count">' + freshBranches.length + '</span></div>' +
+            '<div class="vc-trunk fresh">' + freshBranches.map(branchHTML).join('') + '</div>' +
+          '</div>' +
+          archiveHTML +
+        '</section>' +
+      '</div>' +
+    '</div>';
+  }
+
+  // ── Shell rendering, events, prototype controls ────────────────────────────
+
+  const screen = document.getElementById('screen');
+  const toastEl = document.getElementById('toast');
+  const pbLabel = document.getElementById('pb-label');
+  const pbSub = document.getElementById('pb-sub');
+  const pbPlay = document.getElementById('pb-play');
+  const pbAlert = document.getElementById('pb-alert');
+  let toastTimer = 0;
+  let lastVariant = state.variant;
+
+  function toast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 2400);
+  }
+
+  function updateBar() {
+    const variant = VARIANTS.find((v) => v.id === state.variant) || VARIANTS[0];
+    pbLabel.textContent = variant.id + ' · ' + variant.name;
+    pbSub.textContent = variant.note;
+    pbPlay.classList.toggle('is-active', state.playing);
+    if (state.playing) {
+      pbPlay.innerHTML = ICONS.pause + '暂停演示';
+    } else if (state.demoStep >= 5) {
+      pbPlay.innerHTML = ICONS.play + '重播演示';
+    } else {
+      pbPlay.innerHTML = ICONS.play + '模拟推进';
+    }
+    pbAlert.disabled = state.alert;
+    pbAlert.innerHTML = state.alert ? ICONS.alert + '异常已注入' : ICONS.alert + '制造异常';
+  }
+
+  function render() {
+    const model = buildModel();
+    const scrollTop = screen.scrollTop;
+    let html;
+    if (state.variant === 'B') html = renderB2(model);
+    else if (state.variant === 'C') html = renderC(model);
+    else html = renderA(model);
+    screen.innerHTML = html;
+    if (state.variant !== lastVariant) {
+      screen.scrollTop = 0;
+      lastVariant = state.variant;
+    } else {
+      screen.scrollTop = scrollTop;
+    }
+    updateBar();
+  }
+
+  function findVariantIndex() {
+    return Math.max(0, VARIANTS.findIndex((v) => v.id === state.variant));
+  }
+
+  function setVariant(id) {
+    if (!VARIANTS.some((v) => v.id === id) || state.variant === id) return;
+    state.variant = id;
+    state.rawOpen = false;
+    state.filter = 'all';
+    try {
+      const url = new URL(location.href);
+      url.searchParams.set('variant', id);
+      history.replaceState(null, '', url.toString());
+    } catch {
+      // file:// in some browsers may refuse history updates; the prototype still switches in memory.
+    }
+    render();
+  }
+
+  function changeVariant(delta) {
+    const index = findVariantIndex();
+    const next = VARIANTS[(index + delta + VARIANTS.length) % VARIANTS.length];
+    setVariant(next.id);
+  }
+
+  function resetDemo(showToast) {
+    state.demoStep = 0;
+    state.tick = 0;
+    state.alert = false;
+    state.uiDone = false;
+    state.playing = false;
+    state.rawOpen = false;
+    state.filter = 'all';
+    render();
+    if (showToast) toast('演示状态已重置。');
+  }
+
+  screen.addEventListener('click', (event) => {
+    const target = event.target.closest('[data-action]');
+    if (!target || !screen.contains(target)) return;
+    const action = target.getAttribute('data-action');
+    const id = target.getAttribute('data-id');
+    if (action === 'select' && id) {
+      if (state.selected !== id) {
+        state.selected = id;
+        state.rawOpen = false;
+      }
+      render();
+      return;
+    }
+    if (action === 'filter') {
+      const nextFilter = target.getAttribute('data-filter') || 'all';
+      state.filter = nextFilter;
+      if (nextFilter !== 'all') {
+        const model = buildModel();
+        const matcher = nextFilter === 'attention' ? needsAttention : nextFilter === 'active' ? isActive : (b) => b.status === 'returned';
+        const visible = model.branches.filter(matcher);
+        if (visible.length > 0 && !visible.some((b) => b.id === state.selected)) {
+          state.selected = visible[0].id;
+          state.rawOpen = false;
+        }
+      }
+      render();
+      return;
+    }
+    if (action === 'toggle-archived') {
+      state.archivedOpen = !state.archivedOpen;
+      render();
+      return;
+    }
+    if (action === 'toggle-raw') {
+      state.rawOpen = !state.rawOpen;
+      render();
+      return;
+    }
+    if (action === 'open-session') {
+      const model = buildModel();
+      const branch = model.branchById.get(id || state.selected);
+      toast('原型：打开' + (branch ? '「' + branch.name + '」的' : '') + '分支会话；不改变主会话上下文。');
+      return;
+    }
+    if (action === 'refresh') {
+      toast('原型：由快照 + changed 事件驱动；此处不连接真实服务。');
+    }
+  });
+
+  document.getElementById('pb-prev').addEventListener('click', () => changeVariant(-1));
+  document.getElementById('pb-next').addEventListener('click', () => changeVariant(1));
+
+  pbPlay.addEventListener('click', () => {
+    if (state.playing) {
+      state.playing = false;
+      render();
+      return;
+    }
+    if (state.demoStep >= 5) {
+      state.demoStep = 0;
+      state.tick = 0;
+      state.alert = false;
+      state.uiDone = false;
+      state.rawOpen = false;
+    }
+    state.playing = true;
+    render();
+  });
+
+  pbAlert.addEventListener('click', () => {
+    if (state.alert) return;
+    state.alert = true;
+    state.rawOpen = false;
+    toast('已注入异常：独立评审失败，主个体需要决定是否接管。');
+    render();
+  });
+
+  document.getElementById('pb-reset').addEventListener('click', () => resetDemo(true));
+
+  window.addEventListener('keydown', (event) => {
+    const active = document.activeElement;
+    const tag = active && active.tagName ? active.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (active && active.isContentEditable)) return;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      changeVariant(-1);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      changeVariant(1);
+    }
+  });
+
+  window.setInterval(() => {
+    if (!state.playing) return;
+    state.tick += 1;
+    if (state.demoStep < 5) state.demoStep += 1;
+    if (state.demoStep >= 5) {
+      state.uiDone = true;
+      state.playing = false;
+      toast('界面原型已回传 1 条摘要；主上下文只多了一条回传。');
+    }
+    render();
+  }, 1800);
+
+  render();
+})();
+</script>
+</body>
+</html>

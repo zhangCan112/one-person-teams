@@ -1,0 +1,1125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Agent 团队工作台原型 · One Person Teams</title>
+<style>
+  :root {
+    --bg: #f8f8f8;
+    --bg-weak: #f3f3f3;
+    --bg-strong: #fcfcfc;
+    --panel: #ffffff;
+    --surface: rgba(0, 0, 0, .034);
+    --surface-hover: rgba(0, 0, 0, .059);
+    --border: #e5e5e5;
+    --border-weak: #ededed;
+    --border-strong: rgba(0, 0, 0, .16);
+    --text: #6f6f6f;
+    --text-soft: #5f5f5f;
+    --text-weak: #8f8f8f;
+    --text-weaker: #b9b9b9;
+    --text-strong: #171717;
+    --accent: #034cff;
+    --accent-soft: #ecf3ff;
+    --accent-border: #c6d8ff;
+    --green: #1c8f33;
+    --green-soft: #eef9ee;
+    --green-border: #bfe2c2;
+    --warn: #9a6b00;
+    --warn-soft: #fdf7e5;
+    --warn-border: #e8d6a6;
+    --coral: #c3412d;
+    --coral-soft: #fff2ef;
+    --coral-border: #f2c3b9;
+    --purple: #7252c7;
+    --purple-soft: #f3efff;
+    --purple-border: #ddd2f7;
+    --teal: #19766e;
+    --teal-soft: #eaf8f6;
+    --amber: #a86213;
+    --amber-soft: #fdf3e7;
+    --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
+    --sans: Inter, "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  ::selection { background: #dbe8ff; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, .15); border-radius: 99px; }
+  .mono { font-family: var(--mono); }
+  .row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .col { display: flex; flex-direction: column; min-width: 0; }
+  .grow { flex: 1; min-width: 0; }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon { width: 14px; height: 14px; flex: none; display: inline-block; vertical-align: -2px; }
+
+  .app { display: flex; height: 100vh; overflow: hidden; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 224px;
+    flex: none;
+    border-right: 1px solid var(--border-weak);
+    background: #fbfbfb;
+    display: flex;
+    flex-direction: column;
+  }
+  .brand { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border-weak); }
+  .brand-mark { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, #f7a072, #9dbefe 55%, #c9aeff); box-shadow: 0 0 0 1px rgba(0, 0, 0, .06) inset; }
+  .brand-name { color: var(--text-strong); font-weight: 600; font-size: 12.5px; letter-spacing: -.01em; }
+  .workspace-switch { margin: 10px 10px 4px; padding: 7px 8px; border: 1px solid var(--border-weak); border-radius: 8px; background: var(--surface); display: flex; align-items: center; gap: 8px; }
+  .workspace-dot { width: 8px; height: 8px; border-radius: 3px; background: #e6a23c; }
+  .workspace-switch .name { color: var(--text-strong); font-weight: 500; font-size: 12px; }
+  .sidebar-section-label { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 6px; font-size: 11px; color: var(--text-weaker); text-transform: uppercase; letter-spacing: .05em; }
+  .side-session { margin: 1px 6px; padding: 7px 8px; border-radius: 7px; display: flex; align-items: center; gap: 7px; color: var(--text-soft); }
+  .side-session.active { background: rgba(0, 0, 0, .055); color: var(--text-strong); }
+  .side-session .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--text-weaker); flex: none; }
+  .side-session.active .dot { background: var(--accent); box-shadow: 0 0 0 3px rgba(3, 76, 255, .1); }
+  .side-session .meta { font-size: 10.5px; color: var(--text-weaker); margin-left: auto; }
+  .sidebar-spacer { flex: 1; }
+  .sidebar-footer { border-top: 1px solid var(--border-weak); padding: 8px 10px; display: flex; align-items: center; gap: 8px; color: var(--text-weak); font-size: 12px; }
+  .avatar-sm { width: 20px; height: 20px; border-radius: 99px; background: #e7e9ef; display: grid; place-items: center; font-size: 10px; color: #4b5568; flex: none; }
+
+  /* Main shell */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+  .titlebar { height: 40px; flex: none; border-bottom: 1px solid var(--border-weak); display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #fbfbfb; }
+  .crumb { color: var(--text-weak); font-size: 12px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .crumb .sep { color: var(--text-weaker); }
+  .crumb strong { color: var(--text); font-weight: 500; }
+  .titlebar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+  .chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid transparent; font-size: 11.5px; line-height: 16px; white-space: nowrap; }
+  .chip.neutral { background: var(--surface); color: var(--text-soft); border-color: var(--border-weak); }
+  .chip.blue { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+  .chip.green { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+  .chip.warn { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+  .chip.coral { background: var(--coral-soft); color: var(--coral); border-color: var(--coral-border); }
+  .chip.purple { background: var(--purple-soft); color: var(--purple); border-color: var(--purple-border); }
+  .chip.sm { height: 19px; padding: 0 6px; font-size: 10.5px; border-radius: 5px; }
+
+  .session-tabs { height: 38px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 14px; border-bottom: 1px solid var(--border-weak); background: #fbfbfb; }
+  .session-tab { height: 27px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--text-weak); font-size: 12px; }
+  .session-tab:hover { background: var(--surface); color: var(--text-soft); }
+  .session-tab.active { background: #fff; border-color: var(--border); color: var(--text-strong); font-weight: 550; box-shadow: 0 1px 2px rgba(0, 0, 0, .04); }
+  .session-tabs .spacer { flex: 1; }
+  .tabs-meta { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-weak); }
+
+  .btn { height: 27px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-strong); color: var(--text-strong); font-size: 12px; transition: background .12s, border-color .12s; white-space: nowrap; }
+  .btn:hover { background: var(--bg-weak); border-color: var(--border-strong); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--text-soft); }
+  .btn.ghost:hover { background: var(--surface-hover); color: var(--text-strong); }
+  .btn.icon-only { width: 27px; padding: 0; }
+  .btn.sm { height: 24px; padding: 0 7px; font-size: 11px; border-radius: 6px; }
+
+  .segmented { display: inline-flex; align-items: center; padding: 2px; gap: 2px; border: 1px solid var(--border); background: var(--bg-strong); border-radius: 8px; }
+  .segmented button { height: 22px; border: 0; border-radius: 6px; background: transparent; padding: 0 9px; font-size: 11.5px; color: var(--text-weak); display: inline-flex; align-items: center; gap: 5px; }
+  .segmented button.active { background: #171717; color: #fcfcfc; font-weight: 550; }
+
+  /* Team page */
+  .team-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; overflow: hidden; }
+  .team-head { flex: none; display: flex; align-items: center; gap: 10px; min-height: 30px; }
+  .team-title { color: var(--text-strong); font-size: 15px; font-weight: 650; letter-spacing: -.015em; line-height: 22px; }
+  .team-sub { color: var(--text-weak); font-size: 11.5px; line-height: 17px; display: flex; align-items: center; gap: 6px; }
+  .team-head-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
+  .live-dot { width: 6px; height: 6px; border-radius: 99px; background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 14%, transparent); flex: none; }
+  .running-dot { width: 6px; height: 6px; border-radius: 99px; background: var(--accent); box-shadow: 0 0 0 3px rgba(3, 76, 255, .12); flex: none; }
+  .running-pulse { animation: pulse 1.8s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+  /* Summary */
+  .summary { flex: none; display: flex; align-items: center; gap: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); }
+  .progress-block { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .progress-top { display: flex; align-items: baseline; gap: 7px; }
+  .section-label { font-size: 11px; color: var(--text-weak); letter-spacing: .02em; }
+  .progress-count { color: var(--text-strong); font-size: 12.5px; font-weight: 600; }
+  .progress-percent { margin-left: auto; color: var(--text-strong); font-size: 12.5px; font-weight: 650; font-family: var(--mono); }
+  .progress-bar { height: 8px; display: flex; gap: 2px; border-radius: 99px; overflow: hidden; background: var(--bg-weak); }
+  .progress-bar span { display: block; height: 100%; border-radius: 99px; }
+  .seg-done { background: #3fa653; width: 44.4%; }
+  .seg-active { background: #4c7cf5; width: 22.2%; }
+  .seg-pending { background: #c9c9c9; width: 22.2%; }
+  .seg-blocked { background: #e18170; width: 11.2%; }
+  .legend { display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--text-soft); }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .legend-dot { width: 6px; height: 6px; border-radius: 99px; display: inline-block; }
+  .summary-divider { width: 1px; align-self: stretch; background: var(--border-weak); flex: none; }
+  .stat-row { display: flex; align-items: center; gap: 22px; flex: none; }
+  .stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .stat-label { font-size: 10.5px; color: var(--text-weak); line-height: 15px; white-space: nowrap; }
+  .stat-value { color: var(--text-strong); font-size: 13px; font-weight: 620; line-height: 18px; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .stat-value small { color: var(--text-weak); font-weight: 400; font-size: 11px; }
+
+  /* Members */
+  .members { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .member-card { background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 8px 9px 7px; display: flex; flex-direction: column; gap: 4px; min-width: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, .02); transition: border-color .12s, box-shadow .12s; }
+  .member-card:hover { border-color: var(--border-strong); }
+  .member-card.selected { border-color: var(--accent-border); box-shadow: 0 0 0 2px rgba(3, 76, 255, .07); }
+  .member-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .m-avatar { width: 23px; height: 23px; border-radius: 7px; display: grid; place-items: center; font-size: 10px; font-weight: 650; flex: none; }
+  .m-avatar.lead { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+  .m-avatar.front { background: var(--purple-soft); color: var(--purple); border: 1px solid var(--purple-border); }
+  .m-avatar.back { background: var(--teal-soft); color: var(--teal); border: 1px solid #c4e7e2; }
+  .m-avatar.review { background: var(--amber-soft); color: var(--amber); border: 1px solid #efd7b6; }
+  .m-name { color: var(--text-strong); font-size: 12px; font-weight: 600; }
+  .kind-badge { height: 17px; display: inline-flex; align-items: center; padding: 0 5px; border-radius: 4px; font-size: 9.5px; line-height: 15px; border: 1px solid transparent; white-space: nowrap; flex: none; }
+  .kind-badge.lead { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+  .kind-badge.fork { background: var(--purple-soft); color: var(--purple); border-color: var(--purple-border); }
+  .kind-badge.sub { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+  .m-status { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--text-weak); flex: none; }
+  .status-dot { width: 6px; height: 6px; border-radius: 99px; display: inline-block; }
+  .status-dot.running { background: var(--accent); }
+  .status-dot.idle { background: #b6b6b6; }
+  .status-dot.done { background: var(--green); }
+  .m-task { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-soft); min-width: 0; }
+  .m-task .task-code { font-family: var(--mono); font-size: 10px; color: var(--text-weak); background: var(--surface); border: 1px solid var(--border-weak); border-radius: 4px; padding: 0 4px; height: 17px; line-height: 15px; flex: none; }
+  .m-task .task-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-meta { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-weak); min-width: 0; white-space: nowrap; overflow: hidden; }
+  .m-meta .sep { color: var(--text-weaker); }
+
+  /* Work grid */
+  .work-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 10px; }
+  .board-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .board-toolbar { flex: none; height: 30px; display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .board-heading { color: var(--text-strong); font-size: 12.5px; font-weight: 620; }
+  .board-count { height: 18px; padding: 0 6px; border-radius: 99px; background: var(--surface); color: var(--text-weak); font-size: 10.5px; display: inline-flex; align-items: center; }
+  .filter-chip { height: 22px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-weak); font-size: 11px; padding: 0 7px; display: inline-flex; align-items: center; gap: 5px; }
+  .filter-chip:hover { background: var(--surface); color: var(--text-soft); }
+  .filter-chip.active { background: #fff; border-color: var(--border); color: var(--text-strong); box-shadow: 0 1px 2px rgba(0, 0, 0, .03); }
+  .filter-chip .count { font-family: var(--mono); font-size: 10px; color: var(--text-weak); }
+  .board-toolbar-right { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--text-weak); font-size: 10.5px; }
+
+  .columns { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .column { min-width: 0; min-height: 0; background: rgba(0, 0, 0, .028); border: 1px solid var(--border-weak); border-radius: 9px; padding: 7px; display: flex; flex-direction: column; gap: 6px; }
+  .column.blocked { background: color-mix(in srgb, var(--coral-soft) 46%, rgba(0, 0, 0, .022)); border-color: color-mix(in srgb, var(--coral-border) 55%, var(--border-weak)); }
+  .column-head { flex: none; height: 21px; display: flex; align-items: center; gap: 6px; padding: 0 2px; }
+  .column-dot { width: 7px; height: 7px; border-radius: 99px; flex: none; }
+  .column-dot.pending { background: #b8b8b8; }
+  .column-dot.blocked { background: var(--coral); }
+  .column-dot.progress { background: var(--accent); }
+  .column-dot.done { background: var(--green); }
+  .column-title { color: var(--text-strong); font-size: 11.5px; font-weight: 600; }
+  .column-count { color: var(--text-weak); font-size: 10.5px; font-family: var(--mono); }
+  .column-hint { margin-left: auto; color: var(--text-weaker); font-size: 10px; white-space: nowrap; }
+  .column-cards { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+
+  .task-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 8px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); cursor: pointer; transition: border-color .12s, box-shadow .12s; }
+  .task-card:hover { border-color: var(--border-strong); box-shadow: 0 2px 6px rgba(0, 0, 0, .05); }
+  .task-card.selected { border-color: #9db8ff; box-shadow: 0 0 0 2px rgba(3, 76, 255, .09), 0 2px 6px rgba(3, 76, 255, .06); }
+  .task-card.blocked-card { border-color: color-mix(in srgb, var(--coral-border) 70%, var(--border)); }
+  .task-card.done-card { padding: 6px 8px; background: #fefefe; }
+  .task-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .task-id { font-family: var(--mono); font-size: 10px; color: var(--text-weak); letter-spacing: -.01em; flex: none; }
+  .task-owner { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--text-soft); min-width: 0; }
+  .task-owner .mini-avatar { width: 15px; height: 15px; border-radius: 4px; display: grid; place-items: center; font-size: 8px; font-weight: 650; flex: none; }
+  .mini-avatar.lead { background: var(--accent-soft); color: var(--accent); }
+  .mini-avatar.front { background: var(--purple-soft); color: var(--purple); }
+  .mini-avatar.back { background: var(--teal-soft); color: var(--teal); }
+  .mini-avatar.review { background: var(--amber-soft); color: var(--amber); }
+  .task-owner .owner-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .owner-unclaimed { color: var(--text-weaker); font-style: normal; }
+  .task-title { color: var(--text-strong); font-size: 11.5px; font-weight: 560; line-height: 16.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .done-card .task-title { color: var(--text-soft); font-weight: 500; -webkit-line-clamp: 1; }
+  .task-meta { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 1px; }
+  .meta-pill { height: 17px; display: inline-flex; align-items: center; gap: 4px; padding: 0 5px; border-radius: 4px; font-size: 9.5px; line-height: 15px; border: 1px solid transparent; white-space: nowrap; flex: none; }
+  .meta-pill.ready { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+  .meta-pill.waiting { background: var(--coral-soft); color: var(--coral); border-color: var(--coral-border); }
+  .meta-pill.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+  .meta-pill.done { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+  .scope-tag { height: 17px; display: inline-flex; align-items: center; padding: 0 5px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border-weak); color: var(--text-weak); font-family: var(--mono); font-size: 9.5px; line-height: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scope-more { color: var(--text-weaker); font-size: 9.5px; flex: none; }
+  .done-time { margin-left: auto; font-size: 9.5px; color: var(--text-weaker); white-space: nowrap; }
+  .empty-note { display: none; }
+
+  /* Right rail */
+  .rail { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 1px 2px rgba(0, 0, 0, .025); }
+  .detail-card { flex: none; padding: 9px 10px; display: flex; flex-direction: column; gap: 5px; }
+  .card-kicker-row { display: flex; align-items: center; gap: 6px; }
+  .card-kicker { font-size: 10.5px; color: var(--text-weak); letter-spacing: .03em; text-transform: uppercase; }
+  .detail-id { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-weak); }
+  .detail-title { color: var(--text-strong); font-size: 13px; font-weight: 650; line-height: 18px; }
+  .detail-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .detail-owner { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--text-soft); }
+  .detail-updated { margin-left: auto; color: var(--text-weaker); font-size: 10px; white-space: nowrap; }
+  .detail-desc { margin: 0; color: var(--text-soft); font-size: 11px; line-height: 16px; }
+  .detail-section { display: flex; flex-direction: column; gap: 3px; }
+  .detail-section-label { font-size: 10px; color: var(--text-weak); letter-spacing: .02em; }
+  .scope-list { display: flex; flex-wrap: wrap; gap: 4px; }
+  .scope-list .scope-tag { height: 19px; font-size: 10px; }
+  .dep-list { display: flex; flex-direction: column; gap: 3px; }
+  .dep-row { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-soft); min-width: 0; }
+  .dep-row .code { font-family: var(--mono); font-size: 10px; color: var(--text-weak); flex: none; }
+  .dep-row .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dep-ok { color: var(--green); }
+  .dep-warn { color: var(--coral); }
+  .dep-downstream { color: var(--text-weak); }
+  .check-row { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--green); }
+  .detail-footer { display: flex; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border-weak); }
+  .detail-footer .btn { width: 100%; justify-content: space-between; color: var(--text-soft); background: var(--bg-strong); }
+
+  .activity-card { flex: 1; min-height: 0; padding: 9px 10px 7px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+  .activity-head { flex: none; display: flex; align-items: center; gap: 6px; }
+  .activity-count { height: 18px; padding: 0 6px; border-radius: 99px; background: var(--surface); color: var(--text-weak); font-size: 10px; display: inline-flex; align-items: center; font-family: var(--mono); }
+  .activity-live { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; color: var(--text-weak); font-size: 10px; }
+  .feed { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; overflow: hidden; }
+  .feed-item { position: relative; display: flex; gap: 7px; padding: 0 0 6px; min-width: 0; }
+  .feed-item:last-child { padding-bottom: 0; }
+  .feed-rail { width: 14px; flex: none; display: flex; justify-content: center; position: relative; }
+  .feed-rail::after { content: ""; position: absolute; top: 14px; bottom: -6px; width: 1px; background: var(--border-weak); }
+  .feed-item:last-child .feed-rail::after { display: none; }
+  .feed-dot { margin-top: 4px; width: 7px; height: 7px; border-radius: 99px; flex: none; box-shadow: 0 0 0 2px #fff; z-index: 1; }
+  .feed-dot.blue { background: var(--accent); }
+  .feed-dot.green { background: var(--green); }
+  .feed-dot.purple { background: var(--purple); }
+  .feed-dot.coral { background: var(--coral); }
+  .feed-dot.gray { background: #b8b8b8; }
+  .feed-body { min-width: 0; flex: 1; }
+  .feed-line { font-size: 10.5px; line-height: 15px; color: var(--text-soft); }
+  .feed-line b { color: var(--text-strong); font-weight: 580; }
+  .feed-line .code { font-family: var(--mono); font-size: 9.5px; color: var(--text-weak); }
+  .feed-time { float: right; margin-left: 6px; font-family: var(--mono); font-size: 9.5px; color: var(--text-weaker); }
+  .feed-sub { margin-top: 1px; font-size: 10px; line-height: 14px; color: var(--text-weak); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .feed-quote { margin-top: 2px; font-size: 10px; line-height: 14px; color: var(--text-weak); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Many-member overflow */
+  .members.many { grid-template-columns: repeat(4, minmax(0, 1fr)) 104px; }
+  .member-more { display: none; align-items: center; justify-content: center; flex-direction: column; gap: 2px; border: 1px dashed var(--border); border-radius: 9px; background: rgba(0, 0, 0, .018); color: var(--text-weak); font-size: 10.5px; line-height: 15px; text-align: center; padding: 6px; }
+  .member-more b { color: var(--text-soft); font-size: 12px; font-weight: 620; }
+  .members.many .member-more { display: flex; }
+
+  /* Nested conversation tree / topology view */
+  .tree-shell { flex: 1; min-height: 0; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px 10px; display: flex; flex-direction: column; gap: 9px; overflow: hidden; }
+  .tree-toolbar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 24px; }
+  .tree-toolbar .filter-chip { height: 21px; font-size: 10.5px; }
+  .tree-toolbar .filter-chip.active { background: var(--bg-weak); }
+  .tree-scope { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; color: var(--text-weak); font-size: 10px; white-space: nowrap; }
+  .tree-search { height: 22px; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; border: 1px solid var(--border-weak); border-radius: 6px; background: var(--bg-strong); color: var(--text-weaker); font-size: 10px; }
+  .tree-root { flex: none; display: flex; align-items: center; gap: 9px; border: 1px solid var(--accent-border); background: color-mix(in srgb, var(--accent-soft) 55%, #fff); border-radius: 9px; padding: 7px 9px; min-width: 0; }
+  .tree-root-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .tree-root-title { display: flex; align-items: center; gap: 5px; color: var(--text-strong); font-size: 11.5px; font-weight: 600; }
+  .tree-root-sub { color: var(--text-weak); font-size: 10px; display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .tree-root-meta { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+  .tree-lanes { flex: 1; min-height: 0; display: flex; align-items: stretch; gap: 9px; overflow: hidden; }
+  .lane { width: 264px; flex: none; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--border-weak); border-radius: 9px; background: #fbfbfb; overflow: hidden; }
+  .lane.fork { border-color: var(--purple-border); }
+  .lane-head { flex: none; background: #fff; border-bottom: 1px solid var(--border-weak); border-left: 3px solid var(--border); padding: 7px 8px 6px 7px; display: flex; flex-direction: column; gap: 4px; }
+  .lane.fork .lane-head { border-left-color: var(--purple); }
+  .lane-head-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .lane-name { color: var(--text-strong); font-size: 11.5px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lane-chevron { margin-left: auto; color: var(--text-weaker); font-size: 10px; flex: none; }
+  .lane-head-task { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--text-soft); min-width: 0; }
+  .lane-head-task .code { font-family: var(--mono); font-size: 9.5px; color: var(--text-weak); flex: none; }
+  .lane-stats { display: flex; align-items: center; gap: 8px; color: var(--text-weak); font-size: 9.5px; }
+  .lane-body { flex: 1; min-height: 0; padding: 6px; display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
+  .tree-node-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .tree-row { border: 1px solid var(--border); border-radius: 7px; background: #fff; padding: 5px 6px; display: flex; flex-direction: column; gap: 3px; min-width: 0; cursor: pointer; box-shadow: 0 1px 1px rgba(0, 0, 0, .02); }
+  .tree-row:hover { border-color: var(--border-strong); }
+  .tree-row.selected { border-color: #9db8ff; box-shadow: 0 0 0 2px rgba(3, 76, 255, .08); }
+  .tree-row-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .tree-caret { width: 9px; flex: none; color: var(--text-weaker); font-size: 8px; display: inline-flex; justify-content: center; }
+  .tree-name { color: var(--text-strong); font-size: 10.5px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree-kind { height: 15px; display: inline-flex; align-items: center; padding: 0 4px; border-radius: 3px; font-size: 8.5px; line-height: 13px; white-space: nowrap; flex: none; border: 1px solid transparent; }
+  .tree-kind.sub { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+  .tree-kind.fork { background: var(--purple-soft); color: var(--purple); border-color: var(--purple-border); }
+  .tree-status { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; font-size: 9px; color: var(--text-weak); white-space: nowrap; flex: none; }
+  .tree-status .status-dot { width: 5px; height: 5px; }
+  .tree-task { display: flex; align-items: center; gap: 4px; font-size: 9.5px; color: var(--text-soft); min-width: 0; }
+  .tree-task .code { font-family: var(--mono); font-size: 9px; color: var(--text-weak); background: var(--surface); border: 1px solid var(--border-weak); border-radius: 3px; padding: 0 3px; flex: none; }
+  .tree-task .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree-meta { display: flex; align-items: center; gap: 4px; font-size: 9px; color: var(--text-weak); white-space: nowrap; overflow: hidden; }
+  .tree-children { margin-left: 8px; padding-left: 9px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+  .tree-collapsed { height: 23px; border: 1px dashed var(--border); border-radius: 6px; background: rgba(0, 0, 0, .015); color: var(--text-weak); font-size: 9.5px; display: flex; align-items: center; gap: 4px; padding: 0 6px; cursor: pointer; }
+  .tree-collapsed:hover { color: var(--text-soft); border-color: var(--border-strong); }
+  .tree-footer { flex: none; display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border-weak); padding-top: 6px; color: var(--text-weak); font-size: 10px; }
+  .tree-footer b { color: var(--text-soft); font-weight: 600; }
+  .tree-footer .grow { text-align: right; }
+  .conv-parent { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 10px; color: var(--text-weak); }
+  .conv-parent .crumb-badge { height: 17px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--border-weak); background: var(--surface); display: inline-flex; align-items: center; font-size: 9.5px; color: var(--text-soft); }
+  .conv-parent .crumb-badge.fork { background: var(--purple-soft); border-color: var(--purple-border); color: var(--purple); }
+  .conv-message { border: 1px solid var(--border-weak); background: var(--bg-strong); border-radius: 7px; padding: 6px 7px; display: flex; flex-direction: column; gap: 3px; }
+  .conv-message-head { display: flex; align-items: center; gap: 5px; font-size: 9.5px; color: var(--text-weak); }
+  .conv-message-head b { color: var(--text-soft); font-weight: 580; }
+  .conv-message-text { font-size: 10px; line-height: 15px; color: var(--text-soft); }
+  .conv-stats { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-weak); flex-wrap: wrap; }
+
+  /* Topology alternate view */
+  .topology-view { flex: 1; min-height: 0; display: none; }
+  .topology-view.active { display: flex; }
+  .board-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .board-view.hidden { display: none; }
+  .topology-canvas { flex: 1; min-height: 0; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; overflow: hidden; position: relative; }
+  .topology-band { flex: none; display: flex; flex-direction: column; gap: 8px; }
+  .band-caption { font-size: 10.5px; color: var(--text-weak); letter-spacing: .03em; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
+  .band-caption::after { content: ""; height: 1px; flex: 1; background: var(--border-weak); }
+  .topo-root-row { display: flex; align-items: center; gap: 8px; }
+  .topo-stem { width: 1px; height: 12px; background: var(--border); margin-left: 24px; position: relative; }
+  .topo-stem::after { content: ""; position: absolute; left: -2px; bottom: -1px; width: 5px; height: 5px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); transform: rotate(45deg); }
+  .topo-children { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
+  .topo-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .topo-group-label { font-size: 10px; color: var(--text-weak); display: inline-flex; align-items: center; gap: 5px; }
+  .topo-group-label .line { width: 12px; height: 1px; background: var(--purple-border); display: inline-block; }
+  .topo-group-label.sub .line { background: var(--border); }
+  .topo-nodes { display: flex; gap: 12px; flex-wrap: wrap; }
+  .topo-node { width: 216px; flex: none; border: 1px solid var(--border); border-radius: 9px; background: #fff; padding: 8px 9px; display: flex; flex-direction: column; gap: 5px; box-shadow: 0 1px 2px rgba(0, 0, 0, .03); }
+  .topo-node.lead-node { border-color: var(--accent-border); box-shadow: 0 0 0 2px rgba(3, 76, 255, .05); }
+  .topo-node.fork-node { border-color: var(--purple-border); }
+  .topo-node-top { display: flex; align-items: center; gap: 6px; }
+  .topo-node-name { color: var(--text-strong); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .topo-node-role { margin-left: auto; font-size: 9.5px; color: var(--text-weak); white-space: nowrap; }
+  .topo-node-task { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-soft); }
+  .topo-node-meta { display: flex; align-items: center; gap: 6px; font-size: 9.5px; color: var(--text-weak); }
+  .topology-placeholder-note { margin-top: auto; color: var(--text-weak); font-size: 11px; line-height: 17px; background: var(--bg); border: 1px dashed var(--border); border-radius: 8px; padding: 9px 10px; }
+
+  @media (max-width: 1100px) {
+    .summary { flex-wrap: wrap; }
+    .summary-divider { display: none; }
+    .members { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <span class="brand-name">One Person Teams</span>
+    </div>
+    <div class="workspace-switch">
+      <span class="workspace-dot"></span>
+      <span class="name">opt-harness</span>
+      <svg class="icon" style="margin-left:auto;color:var(--text-weaker)" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>
+    </div>
+    <div class="sidebar-section-label"><span>会话</span><span class="mono" style="font-size:10px">12</span></div>
+    <div class="side-session active">
+      <span class="dot"></span>
+      <div class="col grow"><span style="font-size:12px;font-weight:500;color:var(--text-strong)" class="ellipsis">Agent 团队工作台重构</span><span style="font-size:10.5px;color:var(--text-weaker)">opt-harness · main</span></div>
+      <span class="meta">现在</span>
+    </div>
+    <div class="side-session">
+      <span class="dot"></span>
+      <div class="col grow"><span style="font-size:12px" class="ellipsis">团队模式：面板规划</span><span style="font-size:10.5px;color:var(--text-weaker)">opt-harness · main</span></div>
+      <span class="meta">10:08</span>
+    </div>
+    <div class="side-session">
+      <span class="dot" style="background:var(--green)"></span>
+      <div class="col grow"><span style="font-size:12px" class="ellipsis">Agent 团队拓扑卡顿修复</span><span style="font-size:10.5px;color:var(--text-weaker)">opt-harness · fix/topo</span></div>
+      <span class="meta">昨天</span>
+    </div>
+    <div class="side-session">
+      <span class="dot"></span>
+      <div class="col grow"><span style="font-size:12px" class="ellipsis">上下文压缩水位线排查</span><span style="font-size:10.5px;color:var(--text-weaker)">opt-harness · main</span></div>
+      <span class="meta">周一</span>
+    </div>
+    <div class="sidebar-spacer"></div>
+    <div class="sidebar-footer">
+      <span class="avatar-sm">本</span>
+      <span class="grow ellipsis">本地工作区</span>
+      <svg class="icon" style="color:var(--text-weaker)" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/></svg>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="titlebar">
+      <div class="crumb">
+        <span>opt-harness</span><span class="sep">/</span><strong>Agent 团队工作台重构</strong>
+        <span class="chip blue" style="margin-left:6px;height:20px">main</span>
+      </div>
+      <div class="titlebar-right">
+        <span class="chip neutral"><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3.5" width="11" height="9" rx="2"/><path d="M5 6.5h6M5 9.5h4"/></svg>Claude Opus 5.5</span>
+        <span class="chip neutral" title="原型：仅展示设计">原型</span>
+      </div>
+    </div>
+
+    <div class="session-tabs">
+      <button class="session-tab">对话</button>
+      <button class="session-tab">轨迹</button>
+      <button class="session-tab active">
+        <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="4" cy="4" r="1.6"/><circle cx="12" cy="4" r="1.6"/><circle cx="8" cy="12" r="1.6"/><path d="M5.2 5.1 7.1 10.5M10.8 5.1 8.9 10.5M5.6 4h4.8"/></svg>
+        Agent 团队
+      </button>
+      <div class="spacer"></div>
+      <div class="tabs-meta">
+        <span class="chip green sm"><span class="live-dot" style="width:5px;height:5px;box-shadow:none"></span>团队模式已开启</span>
+        <span class="mono">ses_7f2a91</span>
+      </div>
+    </div>
+
+    <div class="team-page">
+      <header class="team-head">
+        <div class="col">
+          <div class="row" style="gap:7px">
+            <span class="team-title">团队工作台</span>
+            <span class="chip blue sm">团队模式</span>
+          </div>
+          <div class="team-sub">
+            <span>共享目录</span><span style="color:var(--text-weaker)">·</span>
+            <span id="sub-members">4 位成员</span><span style="color:var(--text-weaker)">·</span>
+            <span>9 个任务</span><span style="color:var(--text-weaker)">·</span>
+            <span>最近更新 12:43</span>
+          </div>
+        </div>
+        <div class="team-head-right">
+          <span class="chip green sm"><span class="running-dot running-pulse" style="width:5px;height:5px;box-shadow:none"></span>运行中</span>
+          <div class="segmented" role="tablist" aria-label="团队视图">
+            <button class="active" id="view-board" role="tab">
+              <svg class="icon" style="width:12px;height:12px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3" width="4" height="10" rx="1"/><rect x="6.8" y="3" width="3" height="7" rx="1"/><rect x="10.1" y="3" width="3.4" height="5" rx="1"/></svg>
+              看板
+            </button>
+            <button id="view-topology" role="tab">
+              <svg class="icon" style="width:12px;height:12px" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="4" cy="4" r="1.5"/><circle cx="12" cy="4" r="1.5"/><circle cx="8" cy="12" r="1.5"/><path d="M5 5l2.4 5.4M11 5 8.6 10.4M5.6 4h4.8"/></svg>
+              拓扑
+            </button>
+          </div>
+          <button class="btn icon-only ghost" title="刷新" aria-label="刷新">
+            <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M12.8 8a4.8 4.8 0 1 1-1.4-3.4M12.8 3v2.4h-2.4"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="summary">
+        <div class="progress-block">
+          <div class="progress-top">
+            <span class="section-label">整体进度</span>
+            <span class="progress-count">4 / 9 已完成</span>
+            <span class="progress-percent">44%</span>
+          </div>
+          <div class="progress-bar" aria-label="任务进度">
+            <span class="seg-done"></span>
+            <span class="seg-active"></span>
+            <span class="seg-pending"></span>
+            <span class="seg-blocked"></span>
+          </div>
+          <div class="legend">
+            <span class="legend-item"><i class="legend-dot" style="background:#3fa653"></i>已完成 4</span>
+            <span class="legend-item"><i class="legend-dot" style="background:#4c7cf5"></i>进行中 2</span>
+            <span class="legend-item"><i class="legend-dot" style="background:#c9c9c9"></i>待处理 2</span>
+            <span class="legend-item" style="color:var(--coral)"><i class="legend-dot" style="background:#e18170"></i>阻塞 1</span>
+          </div>
+        </div>
+        <div class="summary-divider"></div>
+        <div class="stat-row">
+          <div class="stat">
+            <span class="stat-label">团队成员</span>
+            <span class="stat-value"><span id="stat-members">4</span> <small>· 运行中 <span id="stat-running">2</span></small></span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Tokens</span>
+            <span class="stat-value">1.84M</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">费用</span>
+            <span class="stat-value">$4.21 <span class="chip neutral sm" style="height:17px;padding:0 4px;font-size:9.5px">实际</span></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="members" aria-label="团队成员">
+        <div class="member-card">
+          <div class="member-top">
+            <span class="m-avatar lead">L</span>
+            <span class="m-name ellipsis">lead</span>
+            <span class="kind-badge lead">Lead</span>
+            <span class="m-status"><i class="status-dot running"></i>运行中</span>
+          </div>
+          <div class="m-task"><span class="task-code">T-05</span><span class="task-label">合并旧页面并接入模式可见性</span></div>
+          <div class="m-meta"><span>Claude Opus 5.5</span><span class="sep">·</span><span>640k tokens</span><span class="sep">·</span><span>共享目录</span></div>
+        </div>
+        <div class="member-card">
+          <div class="member-top">
+            <span class="m-avatar front">前</span>
+            <span class="m-name ellipsis">前端-agent</span>
+            <span class="kind-badge fork" title="作为 lead 的子会话跟踪">Fork 队友</span>
+            <span class="m-status"><i class="status-dot idle"></i>空闲</span>
+          </div>
+          <div class="m-task"><span class="task-code">T-07</span><span class="task-label">下一步：任务看板与详情面板</span></div>
+          <div class="m-meta"><span>Claude Sonnet 5</span><span class="sep">·</span><span>392k tokens</span><span class="sep">·</span><span>共享目录</span></div>
+        </div>
+        <div class="member-card selected">
+          <div class="member-top">
+            <span class="m-avatar back">后</span>
+            <span class="m-name ellipsis">后端-agent</span>
+            <span class="kind-badge fork" title="作为 lead 的子会话跟踪">Fork 队友</span>
+            <span class="m-status"><i class="status-dot running"></i>运行中</span>
+          </div>
+          <div class="m-task"><span class="task-code">T-06</span><span class="task-label">扩展快照：成员、任务与动态</span></div>
+          <div class="m-meta"><span>Claude Sonnet 5</span><span class="sep">·</span><span>412k tokens</span><span class="sep">·</span><span>共享目录</span></div>
+        </div>
+        <div class="member-card">
+          <div class="member-top">
+            <span class="m-avatar review">R</span>
+            <span class="m-name ellipsis">reviewer</span>
+            <span class="kind-badge sub">子 Agent</span>
+            <span class="m-status"><i class="status-dot idle"></i>空闲</span>
+          </div>
+          <div class="m-task"><span class="task-code">—</span><span class="task-label">最近：审查 T-02 数据契约</span></div>
+          <div class="m-meta"><span>Claude Haiku 4.5</span><span class="sep">·</span><span>88k tokens</span><span class="sep">·</span><span>共享目录</span></div>
+        </div>
+        <button class="member-more" type="button" id="member-more" title="查看全部成员">
+          <b>+18</b>
+          <span>全部成员</span>
+        </button>
+      </section>
+
+      <div class="work-grid">
+        <div class="board-view" id="board-view">
+          <div class="board-toolbar">
+            <span class="board-heading">任务看板</span>
+            <span class="board-count">9</span>
+            <button class="filter-chip active" data-filter="all">全部</button>
+            <button class="filter-chip" data-filter="blocked"><i class="legend-dot" style="background:var(--coral)"></i>仅阻塞 <span class="count">1</span></button>
+            <button class="filter-chip" data-filter="mine">有负责人</button>
+            <div class="board-toolbar-right">
+              <span>点击任务查看详情</span>
+            </div>
+          </div>
+
+          <div class="columns">
+            <article class="column" data-col="pending">
+              <div class="column-head">
+                <span class="column-dot pending"></span>
+                <span class="column-title">待处理</span>
+                <span class="column-count">2</span>
+                <span class="column-hint">就绪可领取</span>
+              </div>
+              <div class="column-cards">
+                <article class="task-card" data-task="T-07" data-col="pending">
+                  <div class="task-top">
+                    <span class="task-id">T-07</span>
+                    <span class="task-owner"><span class="mini-avatar front">前</span><span class="owner-name">前端-agent</span></span>
+                  </div>
+                  <div class="task-title">任务看板与任务详情面板</div>
+                  <div class="task-meta">
+                    <span class="meta-pill ready">就绪</span>
+                    <span class="scope-tag">team-mode/board.tsx</span>
+                  </div>
+                </article>
+                <article class="task-card" data-task="T-08" data-col="pending">
+                  <div class="task-top">
+                    <span class="task-id">T-08</span>
+                    <span class="task-owner"><span class="owner-unclaimed">待领取</span></span>
+                  </div>
+                  <div class="task-title">拓扑视图叠加任务与成员状态</div>
+                  <div class="task-meta">
+                    <span class="meta-pill ready">就绪</span>
+                    <span class="scope-tag">team-mode/topology.ts</span>
+                  </div>
+                </article>
+              </div>
+            </article>
+
+            <article class="column blocked" data-col="blocked">
+              <div class="column-head">
+                <span class="column-dot blocked"></span>
+                <span class="column-title" style="color:var(--coral)">阻塞</span>
+                <span class="column-count">1</span>
+                <span class="column-hint">等待依赖</span>
+              </div>
+              <div class="column-cards">
+                <article class="task-card blocked-card" data-task="T-09" data-col="blocked">
+                  <div class="task-top">
+                    <span class="task-id">T-09</span>
+                    <span class="task-owner"><span class="mini-avatar front">前</span><span class="owner-name">前端-agent</span></span>
+                  </div>
+                  <div class="task-title">协作动态时间线</div>
+                  <div class="task-meta">
+                    <span class="meta-pill waiting">等待 T-06</span>
+                    <span class="scope-tag">team-mode/activity.tsx</span>
+                  </div>
+                </article>
+              </div>
+            </article>
+
+            <article class="column" data-col="progress">
+              <div class="column-head">
+                <span class="column-dot progress"></span>
+                <span class="column-title">进行中</span>
+                <span class="column-count">2</span>
+                <span class="column-hint">正在执行</span>
+              </div>
+              <div class="column-cards">
+                <article class="task-card" data-task="T-05" data-col="progress">
+                  <div class="task-top">
+                    <span class="task-id">T-05</span>
+                    <span class="task-owner"><span class="mini-avatar lead">L</span><span class="owner-name">lead</span></span>
+                  </div>
+                  <div class="task-title">合并旧页面并接入模式可见性</div>
+                  <div class="task-meta">
+                    <span class="meta-pill active"><span class="running-dot running-pulse" style="width:5px;height:5px;box-shadow:none"></span>运行中</span>
+                    <span class="scope-tag">renderer.tsx</span>
+                    <span class="scope-more">+1</span>
+                  </div>
+                </article>
+                <article class="task-card selected" data-task="T-06" data-col="progress">
+                  <div class="task-top">
+                    <span class="task-id">T-06</span>
+                    <span class="task-owner"><span class="mini-avatar back">后</span><span class="owner-name">后端-agent</span></span>
+                  </div>
+                  <div class="task-title">扩展快照：成员、任务与近期动态</div>
+                  <div class="task-meta">
+                    <span class="meta-pill active"><span class="running-dot running-pulse" style="width:5px;height:5px;box-shadow:none"></span>运行中</span>
+                    <span class="scope-tag">rpc.ts</span>
+                    <span class="scope-more">+1</span>
+                  </div>
+                </article>
+              </div>
+            </article>
+
+            <article class="column" data-col="done">
+              <div class="column-head">
+                <span class="column-dot done"></span>
+                <span class="column-title">已完成</span>
+                <span class="column-count">4</span>
+                <span class="column-hint">已验收</span>
+              </div>
+              <div class="column-cards">
+                <article class="task-card done-card" data-task="T-04" data-col="done">
+                  <div class="task-top">
+                    <span class="task-id">T-04</span>
+                    <span class="task-owner"><span class="mini-avatar front">前</span><span class="owner-name">前端-agent</span></span>
+                  </div>
+                  <div class="task-title">迁移 Agent Team 页注册到 team-mode</div>
+                  <div class="task-meta"><span class="meta-pill done">完成</span><span class="done-time">12:41</span></div>
+                </article>
+                <article class="task-card done-card" data-task="T-03" data-col="done">
+                  <div class="task-top">
+                    <span class="task-id">T-03</span>
+                    <span class="task-owner"><span class="mini-avatar lead">L</span><span class="owner-name">lead</span></span>
+                  </div>
+                  <div class="task-title">确定工作台信息架构与视觉规范</div>
+                  <div class="task-meta"><span class="meta-pill done">完成</span><span class="done-time">12:20</span></div>
+                </article>
+                <article class="task-card done-card" data-task="T-02" data-col="done">
+                  <div class="task-top">
+                    <span class="task-id">T-02</span>
+                    <span class="task-owner"><span class="mini-avatar lead">L</span><span class="owner-name">lead</span></span>
+                  </div>
+                  <div class="task-title">核对 Team RPC 与任务板数据契约</div>
+                  <div class="task-meta"><span class="meta-pill done">完成</span><span class="done-time">11:58</span></div>
+                </article>
+                <article class="task-card done-card" data-task="T-01" data-col="done">
+                  <div class="task-top">
+                    <span class="task-id">T-01</span>
+                    <span class="task-owner"><span class="mini-avatar back">后</span><span class="owner-name">后端-agent</span></span>
+                  </div>
+                  <div class="task-title">修复 subagent_fork 服务发现</div>
+                  <div class="task-meta"><span class="meta-pill done">完成</span><span class="done-time">11:35</span></div>
+                </article>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <div class="topology-view" id="topology-view">
+          <div class="tree-shell">
+            <div class="tree-toolbar">
+              <span class="board-heading">会话树</span>
+              <span class="board-count" id="conv-total">22</span>
+              <button class="filter-chip active" data-tree-filter="all">全部</button>
+              <button class="filter-chip" data-tree-filter="running"><i class="legend-dot" style="background:var(--accent)"></i>仅运行中 <span class="count" id="conv-running">5</span></button>
+              <button class="filter-chip" data-tree-filter="open">未完成</button>
+              <span class="tree-scope">层级来自成员表 · 不猜同僚</span>
+              <span class="tree-search">筛选会话…</span>
+            </div>
+
+            <div class="tree-root">
+              <span class="m-avatar lead" style="width:26px;height:26px;font-size:10px">L</span>
+              <div class="tree-root-copy">
+                <div class="tree-root-title">lead <span class="kind-badge lead">Lead</span><span class="chip green sm" style="height:17px;font-size:9px"><span class="running-dot" style="width:4px;height:4px;box-shadow:none"></span>运行中</span></div>
+                <div class="tree-root-sub"><span>根会话</span><span>·</span><span class="mono">ses_7f2a91</span><span>·</span><span>T-05 合并旧页面并接入模式可见性</span></div>
+              </div>
+              <div class="tree-root-meta">
+                <span class="chip neutral sm">22 个会话</span>
+                <span class="chip purple sm">3 个 Fork 分支</span>
+              </div>
+            </div>
+
+            <div class="tree-lanes">
+              <section class="lane fork">
+                <div class="lane-head">
+                  <div class="lane-head-top">
+                    <span class="m-avatar front" style="width:19px;height:19px;font-size:8.5px">前</span>
+                    <span class="lane-name">前端-agent</span>
+                    <span class="kind-badge fork">Fork 队友</span>
+                    <span class="tree-status"><i class="status-dot idle"></i>空闲</span>
+                    <span class="lane-chevron">⌄</span>
+                  </div>
+                  <div class="lane-head-task"><span class="code">T-07</span><span class="ellipsis">任务看板与任务详情面板</span></div>
+                  <div class="lane-stats"><span>9 个会话</span><span>·</span><span>运行中 1</span><span>·</span><span>392k tokens</span></div>
+                </div>
+                <div class="lane-body">
+                  <div class="tree-node-wrap">
+                    <div class="tree-row" data-conversation="board-migration">
+                      <div class="tree-row-top">
+                        <span class="tree-caret">⌄</span>
+                        <span class="tree-name">看板组件迁移</span>
+                        <span class="tree-kind sub">子 Agent</span>
+                        <span class="tree-status"><i class="status-dot running"></i>运行中</span>
+                      </div>
+                      <div class="tree-task"><span class="code">T-07</span><span class="label">看板与详情面板</span></div>
+                      <div class="tree-meta"><span>Claude Sonnet 5</span><span>·</span><span>84k tokens</span><span>·</span><span>$0.42</span></div>
+                    </div>
+                    <div class="tree-children">
+                      <div class="tree-node-wrap">
+                        <div class="tree-row" data-conversation="task-card">
+                          <div class="tree-row-top">
+                            <span class="tree-caret">›</span>
+                            <span class="tree-name">任务卡片样式</span>
+                            <span class="tree-kind sub">子 Agent</span>
+                            <span class="tree-status"><i class="status-dot idle"></i>空闲</span>
+                          </div>
+                          <div class="tree-task"><span class="code">T-07</span><span class="label">写入范围与阻塞徽标</span></div>
+                        </div>
+                      </div>
+                      <div class="tree-node-wrap">
+                        <div class="tree-row" data-conversation="keyboard">
+                          <div class="tree-row-top">
+                            <span class="tree-caret">›</span>
+                            <span class="tree-name">键盘与焦点检查</span>
+                            <span class="tree-kind sub">子 Agent</span>
+                            <span class="tree-status"><i class="status-dot done"></i>已完成</span>
+                          </div>
+                          <div class="tree-task"><span class="code">T-07</span><span class="label">可访问性验收</span></div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="tree-row" data-conversation="filter">
+                      <div class="tree-row-top">
+                        <span class="tree-caret">›</span>
+                        <span class="tree-name">筛选器联调</span>
+                        <span class="tree-kind sub">子 Agent</span>
+                        <span class="tree-status"><i class="status-dot idle"></i>空闲</span>
+                      </div>
+                      <div class="tree-task"><span class="code">T-07</span><span class="label">阻塞 / 负责人过滤</span></div>
+                    </div>
+                    <div class="tree-collapsed">+ 4 个已结束子会话（展开）</div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="lane fork">
+                <div class="lane-head">
+                  <div class="lane-head-top">
+                    <span class="m-avatar back" style="width:19px;height:19px;font-size:8.5px">后</span>
+                    <span class="lane-name">后端-agent</span>
+                    <span class="kind-badge fork">Fork 队友</span>
+                    <span class="tree-status"><i class="status-dot running"></i>运行中</span>
+                    <span class="lane-chevron">⌄</span>
+                  </div>
+                  <div class="lane-head-task"><span class="code">T-06</span><span class="ellipsis">扩展快照：成员、任务与动态</span></div>
+                  <div class="lane-stats"><span>7 个会话</span><span>·</span><span>运行中 2</span><span>·</span><span>412k tokens</span></div>
+                </div>
+                <div class="lane-body">
+                  <div class="tree-row" data-conversation="rpc-test">
+                    <div class="tree-row-top">
+                      <span class="tree-caret">⌄</span>
+                      <span class="tree-name">RPC 契约测试</span>
+                      <span class="tree-kind sub">子 Agent</span>
+                      <span class="tree-status"><i class="status-dot running"></i>运行中</span>
+                    </div>
+                    <div class="tree-task"><span class="code">T-06</span><span class="label">snapshot 成员与动态字段</span></div>
+                    <div class="tree-meta"><span>Claude Haiku 4.5</span><span>·</span><span>36k tokens</span><span>·</span><span>$0.12</span></div>
+                  </div>
+                  <div class="tree-children" style="margin-top:-1px">
+                    <div class="tree-row" data-conversation="codec">
+                      <div class="tree-row-top">
+                        <span class="tree-caret">›</span>
+                        <span class="tree-name">codec 回归</span>
+                        <span class="tree-kind sub">子 Agent</span>
+                        <span class="tree-status"><i class="status-dot idle"></i>空闲</span>
+                      </div>
+                      <div class="tree-task"><span class="code">T-06</span><span class="label">畸形载荷拒绝测试</span></div>
+                    </div>
+                  </div>
+                  <div class="tree-row" data-conversation="member-test">
+                    <div class="tree-row-top">
+                      <span class="tree-caret">›</span>
+                      <span class="tree-name">成员解析测试</span>
+                      <span class="tree-kind sub">子 Agent</span>
+                      <span class="tree-status"><i class="status-dot done"></i>已完成</span>
+                    </div>
+                    <div class="tree-task"><span class="code">T-06</span><span class="label">Fork 归属根会话</span></div>
+                  </div>
+                  <div class="tree-collapsed">+ 3 个已结束子会话（展开）</div>
+                </div>
+              </section>
+
+              <section class="lane">
+                <div class="lane-head">
+                  <div class="lane-head-top">
+                    <span class="m-avatar review" style="width:19px;height:19px;font-size:8.5px">R</span>
+                    <span class="lane-name">reviewer</span>
+                    <span class="kind-badge sub">子 Agent</span>
+                    <span class="tree-status"><i class="status-dot idle"></i>空闲</span>
+                    <span class="lane-chevron">⌄</span>
+                  </div>
+                  <div class="lane-head-task"><span class="ellipsis">最近：审查 T-02 数据契约</span></div>
+                  <div class="lane-stats"><span>5 个会话</span><span>·</span><span>运行中 0</span><span>·</span><span>88k tokens</span></div>
+                </div>
+                <div class="lane-body">
+                  <div class="tree-row" data-conversation="static-check">
+                    <div class="tree-row-top">
+                      <span class="tree-caret">›</span>
+                      <span class="tree-name">静态检查</span>
+                      <span class="tree-kind sub">子 Agent</span>
+                      <span class="tree-status"><i class="status-dot done"></i>已完成</span>
+                    </div>
+                    <div class="tree-task"><span class="code">T-02</span><span class="label">RPC 字段契约</span></div>
+                  </div>
+                  <div class="tree-row" data-conversation="dep-review">
+                    <div class="tree-row-top">
+                      <span class="tree-caret">›</span>
+                      <span class="tree-name">依赖审查</span>
+                      <span class="tree-kind sub">子 Agent</span>
+                      <span class="tree-status"><i class="status-dot done"></i>已完成</span>
+                    </div>
+                    <div class="tree-task"><span class="code">T-02</span><span class="label">任务板 DAG 检查</span></div>
+                  </div>
+                  <div class="tree-collapsed">+ 2 个已结束子会话（展开）</div>
+                </div>
+              </section>
+            </div>
+
+            <div class="tree-footer">
+              <span><b>折叠规则：</b>默认展开运行中与最近分支，已结束的同级子会话折叠为计数</span>
+              <span class="grow">共 22 个会话 · 可见 10 个 · 折叠 12 个</span>
+            </div>
+          </div>
+        </div>
+
+        <aside class="rail">
+          <section class="card detail-card" id="detail-card" style="display:flex">
+            <div class="card-kicker-row">
+              <span class="card-kicker">任务详情</span>
+              <span class="detail-id" id="detail-id">T-06</span>
+            </div>
+            <div class="detail-title" id="detail-title">扩展快照：成员、任务与近期动态</div>
+            <div class="detail-meta">
+              <span class="chip blue sm" id="detail-status">进行中</span>
+              <span class="detail-owner" id="detail-owner"><span class="mini-avatar back">后</span>后端-agent</span>
+              <span class="detail-updated" id="detail-updated">12:43 更新</span>
+            </div>
+            <p class="detail-desc" id="detail-desc">在 TeamModeRpc.snapshot 中补充成员、近期动态与当前任务关联，供工作台与拓扑视图共用。</p>
+            <div class="detail-section">
+              <span class="detail-section-label">写入范围</span>
+              <div class="scope-list" id="detail-scopes">
+                <span class="scope-tag">plugins/team-mode/src/rpc.ts</span>
+                <span class="scope-tag">team-mode/codec.ts</span>
+              </div>
+            </div>
+            <div class="detail-section">
+              <span class="detail-section-label">依赖与下游</span>
+              <div class="dep-list" id="detail-deps">
+                <div class="dep-row dep-ok"><span>✓</span><span>无阻塞依赖</span></div>
+                <div class="dep-row dep-downstream"><span class="code">T-09</span><span class="label">协作动态时间线 · 等待当前任务</span></div>
+              </div>
+            </div>
+            <div class="check-row" id="detail-check">✓ 写入范围无重叠</div>
+            <div class="detail-footer">
+              <button class="btn sm">打开后端-agent 会话 <span>→</span></button>
+            </div>
+          </section>
+
+          <section class="card detail-card" id="conversation-detail" style="display:none">
+            <div class="card-kicker-row">
+              <span class="card-kicker">会话详情</span>
+              <span class="detail-id mono">ses_f01</span>
+            </div>
+            <div class="detail-title" id="conv-title">看板组件迁移</div>
+            <div class="detail-meta">
+              <span class="chip warn sm">子 Agent</span>
+              <span class="chip blue sm"><span class="running-dot running-pulse" style="width:5px;height:5px;box-shadow:none"></span>运行中</span>
+              <span class="detail-updated">12:44 更新</span>
+            </div>
+            <div class="conv-parent" title="归属链：lead（Lead）→ 前端-agent（Fork 队友）→ 当前会话">
+              <span class="crumb-badge">lead · Lead</span>
+              <span>→</span>
+              <span class="crumb-badge fork">前端-agent · Fork</span>
+              <span>→</span>
+              <span class="crumb-badge">当前会话</span>
+            </div>
+            <div class="dep-row"><span class="code">T-07</span><span class="label">任务看板与任务详情面板</span></div>
+            <div class="detail-section">
+              <span class="detail-section-label">最近对话</span>
+              <div class="conv-message">
+                <div class="conv-message-head"><b>看板组件迁移</b><span>12:44</span></div>
+                <div class="conv-message-text">已拆分 BoardColumn 与 TaskCard，正在补任务详情里的阻塞依赖与写入范围提示。</div>
+              </div>
+            </div>
+            <div class="detail-section">
+              <span class="detail-section-label">跟踪信息</span>
+              <div class="conv-stats"><span>Claude Sonnet 5</span><span>·</span><span>84k tokens</span><span>·</span><span>$0.42 参考</span><span>·</span><span>共享目录</span></div>
+            </div>
+            <div class="detail-footer">
+              <button class="btn sm">打开完整对话 <span>→</span></button>
+            </div>
+          </section>
+
+          <section class="card activity-card">
+            <div class="activity-head">
+              <span class="board-heading">协作动态</span>
+              <span class="activity-count">5</span>
+              <span class="activity-live"><span class="live-dot" style="width:5px;height:5px;box-shadow:none"></span>实时</span>
+            </div>
+            <div class="feed">
+              <div class="feed-item">
+                <div class="feed-rail"><span class="feed-dot blue"></span></div>
+                <div class="feed-body">
+                  <div class="feed-line"><span class="feed-time">12:43</span><b>后端-agent</b> 领取了 <span class="code">T-06</span></div>
+                  <div class="feed-sub">扩展快照：成员、任务与近期动态</div>
+                </div>
+              </div>
+              <div class="feed-item">
+                <div class="feed-rail"><span class="feed-dot green"></span></div>
+                <div class="feed-body">
+                  <div class="feed-line"><span class="feed-time">12:41</span><b>lead</b> 完成 <span class="code">T-04</span></div>
+                  <div class="feed-sub">迁移 Agent Team 页注册到 team-mode</div>
+                </div>
+              </div>
+              <div class="feed-item">
+                <div class="feed-rail"><span class="feed-dot purple"></span></div>
+                <div class="feed-body">
+                  <div class="feed-line"><span class="feed-time">12:38</span><b>lead</b> → <b>前端-agent</b> 消息</div>
+                  <div class="feed-quote">“看板按待处理 / 阻塞 / 进行中 / 已完成四列，阻塞作为独立列。”</div>
+                </div>
+              </div>
+              <div class="feed-item">
+                <div class="feed-rail"><span class="feed-dot purple"></span></div>
+                <div class="feed-body">
+                  <div class="feed-line"><span class="feed-time">12:36</span><b>前端-agent</b> Fork 加入团队</div>
+                  <div class="feed-sub">继承会话前缀 · 共享目录</div>
+                </div>
+              </div>
+              <div class="feed-item">
+                <div class="feed-rail"><span class="feed-dot coral"></span></div>
+                <div class="feed-body">
+                  <div class="feed-line"><span class="feed-time">12:31</span><b>lead</b> 创建 <span class="code">T-09</span>，依赖 <span class="code">T-06</span></div>
+                  <div class="feed-sub">协作动态时间线</div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const tasks = {
+    "T-01": { id: "T-01", title: "修复 subagent_fork 服务发现", status: "done", owner: "后端-agent", avatar: "back", updated: "11:35 完成", desc: "改为异步解析官方服务信息并补充 404 错误分类，fork 能力已验收。", scopes: ["plugins/team-mode/src/delegation.ts"], deps: ["无阻塞依赖"], check: "已完成 · 会话中已验证", footer: "打开后端-agent 会话" },
+    "T-02": { id: "T-02", title: "核对 Team RPC 与任务板数据契约", status: "done", owner: "lead", avatar: "lead", updated: "11:58 完成", desc: "确认 snapshot 已有 tasks / mode / worktrees，并标出成员与近期动态的数据缺口。", scopes: ["plugins/team-mode/src/rpc.ts"], deps: ["无阻塞依赖"], check: "已审查 · 数据契约一致", footer: "打开 lead 会话" },
+    "T-03": { id: "T-03", title: "确定工作台信息架构与视觉规范", status: "done", owner: "lead", avatar: "lead", updated: "12:20 完成", desc: "确定进度总览 + 成员条 + 四列看板 + 右侧任务详情/协作动态的布局。", scopes: ["docs/team-mode-ui-design.md"], deps: ["无阻塞依赖"], check: "已完成 · 原型已出图", footer: "打开 lead 会话" },
+    "T-04": { id: "T-04", title: "迁移 Agent Team 页注册到 team-mode", status: "done", owner: "前端-agent", avatar: "front", updated: "12:41 完成", desc: "把原 Agent Team 页签的注册移动到 team-mode 插件，保留拓扑画布实现。", scopes: ["apps/gui-plugins/src/renderer.ts", "team-mode/renderer.tsx"], deps: ["无阻塞依赖"], check: "已合入 · 无重复 tab", footer: "打开前端-agent 会话" },
+    "T-05": { id: "T-05", title: "合并旧页面并接入模式可见性", status: "progress", owner: "lead", avatar: "lead", updated: "12:44 更新", desc: "只在 Team 模式开启的会话显示 Agent 团队页；成员会话复用根会话工作台，非团队会话不注册该 tab。", scopes: ["team-mode/renderer.tsx", "renderer.ts"], deps: ["无阻塞依赖", "下游：T-08 拓扑视图"], check: "写入范围无重叠 · 进行中", footer: "打开 lead 会话" },
+    "T-06": { id: "T-06", title: "扩展快照：成员、任务与近期动态", status: "progress", owner: "后端-agent", avatar: "back", updated: "12:43 更新", desc: "在 TeamModeRpc.snapshot 中补充成员、近期动态与当前任务关联，供工作台与拓扑视图共用。", scopes: ["plugins/team-mode/src/rpc.ts", "team-mode/codec.ts"], deps: ["无阻塞依赖", "下游：T-09 协作动态时间线 · 等待当前任务"], check: "写入范围无重叠", footer: "打开后端-agent 会话" },
+    "T-07": { id: "T-07", title: "任务看板与任务详情面板", status: "pending", owner: "前端-agent", avatar: "front", updated: "12:26 更新", desc: "实现四列看板、任务卡片、选中详情与阻塞/负责人过滤，所有数据只读来自 TeamModeRpc。", scopes: ["team-mode/board.tsx"], deps: ["就绪 · 可开始", "依赖：T-05 可见性接入"], check: "写入范围无重叠", footer: "打开前端-agent 会话" },
+    "T-08": { id: "T-08", title: "拓扑视图叠加任务与成员状态", status: "pending", owner: "待领取", avatar: "", updated: "12:24 更新", desc: "在现有 Agent Team 双层画布上叠加 Team 成员类型、当前任务徽章与阻塞计数。", scopes: ["team-mode/topology.ts"], deps: ["就绪 · 可开始", "依赖：T-05 合并旧页面"], check: "尚未领取", footer: "查看拓扑" },
+    "T-09": { id: "T-09", title: "协作动态时间线", status: "blocked", owner: "前端-agent", avatar: "front", updated: "12:31 更新", desc: "把任务状态变化、消息投递与 Fork/完成通知汇总成可筛选的时间线，按任务或成员高亮。", scopes: ["team-mode/activity.tsx"], deps: ["阻塞：等待 T-06 扩展快照完成", "上游：T-06 正在执行"], check: "等待依赖完成", footer: "打开前端-agent 会话" }
+  };
+  const statusLabel = { done: "已完成", progress: "进行中", pending: "待处理", blocked: "阻塞中" };
+  const statusClass = { done: "green", progress: "blue", pending: "neutral", blocked: "coral" };
+  const avatarClass = { lead: "lead", front: "front", back: "back", review: "review" };
+  const switchView = (view) => {
+    const board = document.getElementById("board-view");
+    const topology = document.getElementById("topology-view");
+    board.classList.toggle("hidden", view !== "board");
+    board.style.display = view === "board" ? "flex" : "none";
+    topology.classList.toggle("active", view === "topology");
+    document.getElementById("view-board").classList.toggle("active", view === "board");
+    document.getElementById("view-topology").classList.toggle("active", view === "topology");
+    document.getElementById("detail-card").style.display = view === "topology" ? "none" : "flex";
+    document.getElementById("conversation-detail").style.display = view === "topology" ? "flex" : "none";
+  };
+  const applyScale = () => {
+    if (!location.search.includes("scale=many")) return;
+    document.querySelector(".members").classList.add("many");
+    document.getElementById("sub-members").textContent = "22 位成员";
+    document.getElementById("stat-members").textContent = "22";
+    document.getElementById("stat-running").textContent = "5";
+  };
+  applyScale();
+  const renderDetail = (task) => {
+    document.getElementById("detail-id").textContent = task.id;
+    document.getElementById("detail-title").textContent = task.title;
+    const status = document.getElementById("detail-status");
+    status.textContent = statusLabel[task.status];
+    status.className = `chip sm chip-${statusClass[task.status]} chip ${statusClass[task.status]}`;
+    const owner = document.getElementById("detail-owner");
+    owner.innerHTML = `${task.avatar ? `<span class="mini-avatar ${avatarClass[task.avatar]}">${task.owner.slice(0, 1)}</span>` : ""}${task.owner}`;
+    document.getElementById("detail-updated").textContent = task.updated;
+    document.getElementById("detail-desc").textContent = task.desc;
+    const scopes = document.getElementById("detail-scopes");
+    scopes.innerHTML = task.scopes.map((scope) => `<span class="scope-tag">${scope}</span>`).join("");
+    const deps = document.getElementById("detail-deps");
+    deps.innerHTML = task.deps.map((dep, index) => {
+      const bad = task.status === "blocked" || dep.includes("等待");
+      const cls = bad ? "dep-warn" : index === 0 ? "dep-ok" : "dep-downstream";
+      const icon = bad ? "!" : index === 0 ? "✓" : "·";
+      return `<div class="dep-row ${cls}"><span>${icon}</span><span class="label">${dep}</span></div>`;
+    }).join("");
+    document.getElementById("detail-check").textContent = (task.status === "blocked" ? "· " : "✓ ") + task.check;
+    document.getElementById("detail-check").style.color = task.status === "blocked" ? "var(--coral)" : task.status === "pending" && task.owner === "待领取" ? "var(--text-weak)" : "var(--green)";
+    document.querySelector(".detail-footer .btn").innerHTML = `${task.footer} <span>→</span>`;
+  };
+  if (location.search.includes("view=topology")) switchView("topology");
+  const selectTask = (id) => {
+    const task = tasks[id];
+    if (!task) return;
+    document.querySelectorAll(".task-card").forEach((card) => card.classList.toggle("selected", card.dataset.task === id));
+    renderDetail(task);
+  };
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const card = target.closest(".task-card");
+    if (card) {
+      selectTask(card.dataset.task);
+      return;
+    }
+    if (target.closest("#view-board")) { switchView("board"); return; }
+    if (target.closest("#view-topology")) { switchView("topology"); return; }
+    const filter = target.closest(".filter-chip");
+    if (filter) {
+      document.querySelectorAll(".filter-chip").forEach((item) => item.classList.toggle("active", item === filter));
+      const mode = filter.dataset.filter;
+      document.querySelectorAll(".task-card").forEach((item) => {
+        const task = tasks[item.dataset.task];
+        const show = mode === "all" || (mode === "blocked" && task.status === "blocked") || (mode === "mine" && task.owner !== "待领取");
+        item.style.display = show ? "" : "none";
+      });
+      return;
+    }
+    const member = target.closest(".member-card");
+    if (member) {
+      document.querySelectorAll(".member-card").forEach((item) => item.classList.toggle("selected", item === member));
+      return;
+    }
+    const treeRow = target.closest(".tree-row");
+    if (treeRow) {
+      document.querySelectorAll(".tree-row").forEach((item) => item.classList.toggle("selected", item === treeRow));
+      const name = treeRow.querySelector(".tree-name")?.textContent ?? "";
+      document.getElementById("conv-title").textContent = name;
+      return;
+    }
+    const collapsed = target.closest(".tree-collapsed");
+    if (collapsed) {
+      collapsed.textContent = collapsed.textContent?.includes("展开") ? "已展开全部子会话（原型）" : "+ 收起子会话";
+    }
+  });
+})();
+</script>
+</body>
+</html>

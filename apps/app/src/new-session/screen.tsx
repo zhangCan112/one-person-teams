@@ -1,5 +1,7 @@
 import { createPromptProjectController } from "@/new-session/project/selector"
 import { useNewSessionLocationDialog } from "@/new-session/location/dialog"
+import { PluginSlot } from "@/runtime/plugin/render"
+import { useServer } from "@/runtime/server/current"
 import { useTabs, type DraftTab } from "@/shell/tabs/tabs"
 import { useLayout } from "@/shell/state/layout"
 import { useSearchParams } from "@solidjs/router"
@@ -17,6 +19,7 @@ export default function NewSessionPage(props: { draftId: string }) {
   const [search, setSearch] = useSearchParams<{ draftId?: string; prompt?: string }>()
   const tabs = useTabs()
   const layout = useLayout()
+  const server = useServer()
 
   const draftTab = createMemo(() =>
     tabs.store.find((tab): tab is DraftTab => tab.type === "draft" && tab.draftID === search.draftId),
@@ -113,7 +116,29 @@ export default function NewSessionPage(props: { draftId: string }) {
     <div class="relative size-full overflow-hidden flex flex-col">
       {suspendUntilPromptReady()}
       <div class="flex-1 min-h-0 flex flex-col gap-2 px-[var(--shell-inline-inset,8px)] pb-[var(--shell-bottom-inset,8px)] pt-[var(--shell-top-inset,8px)]">
-        <NewSessionView composer={model} project={project} workspace={workspace} location={location} />
+        <NewSessionView
+          composer={model}
+          project={project}
+          workspace={workspace}
+          location={location}
+          controls={
+            <PluginSlot
+              at="composer.controls"
+              input={{
+                session: undefined,
+                get server() {
+                  return server.key
+                },
+                get directory() {
+                  return draftTab()?.directory ?? workspace.project.root()
+                },
+                get draftID() {
+                  return props.draftId
+                },
+              }}
+            />
+          }
+        />
       </div>
     </div>
   )

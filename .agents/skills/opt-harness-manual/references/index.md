@@ -29,7 +29,6 @@
 | --- | --- | --- | --- |
 | 插件体系（宿主、SDK、内置与自定义插件） | [plugins](features/plugins.md) | 会话侧栏、设置 › 扩展 | `apps/app/src/runtime/plugin`、`apps/plugin`、`apps/gui-plugins`、`plugins` |
 | 轨迹页签 | [trajectory](features/trajectory.md) | 会话顶部页面条 › 轨迹（对话旁） | `apps/gui-plugins/src/trajectory` |
-| Agent 团队页签 | [agent-team](features/agent-team.md) | 会话顶部页面条 › Agent 团队（对话/轨迹旁） | `apps/gui-plugins/src/agent-team` |
 | 模式：极简模式、创造模式 | [modes](features/modes.md) | Agent 选择器 | `plugins/harness-modes`、`scripts/bundled-plugins.ts` |
 | 技能轨迹（skill-trail 插件） | [skill-trail](features/skill-trail.md) | 洞察页技能排行的取数 | `plugins/skill-trail` |
 | 词元去向（token-meter 插件） | [token-meter](features/token-meter.md) | 洞察页「词元去向」卡 | `plugins/token-meter` |
@@ -37,6 +36,7 @@
 | 目标：`/goal`、目标胶囊、模型自设目标、自动恢复 | [goal](features/goal.md) | 输入框上方胶囊、命令 `/goal`、工具 `create_goal`、自动恢复 `plugins/goal-tool/resume.ts` | `apps/gui-plugins/src/goal`、`plugins/goal-tool` |
 | 阶段目标：`/stages`、阶段胶囊、侧栏页签 | [staged-goals](features/staged-goals.md) | 输入框上方阶段胶囊、侧栏「设置阶段目标」页签、命令 `/stages` | `plugins/staged-goals`、`scripts/bundled-plugins.ts` |
 | 上下文页签与上下文占用 | [context-panel](features/context-panel.md) | 会话侧栏 › Context | `apps/gui-plugins/src/context` |
+| 影分身模式（Shadow clone mode）与影分身工作台 | [shadow-clone](features/shadow-clone.md) | 输入框底部控制行 › 影分身模式开关；会话顶部页面条 › 影分身（仅影分身会话） | `apps/gui-plugins/src/shadow-clone`、`plugins/shadow-clone` |
 | Pinpoint 逐点评审 | [pinpoint](features/pinpoint.md) | 工具 `pinpoint`、会话侧栏 Pinpoint 页签、输入框上方胶囊、命令 `pinpoint.open` | `apps/gui-plugins/src/pinpoint`、`plugins/pinpoint-tool` |
 
 ## 跨区能力
@@ -74,13 +74,13 @@
 | 目标、goal、/goal、续行、goal round、自动继续、评审、轮数、create_goal、goal-tool、自动恢复、目标恢复 | [goal](features/goal.md) |
 | 阶段目标、staged-goals、/stages、阶段胶囊、总目标、阶段清单、跨会话交接计划、交接简报、派发、draft_staged_goals | [staged-goals](features/staged-goals.md) |
 | 轨迹、trajectory、请求、请求圆点、系统提示词、工具定义、step、筛选、过滤、搜索、分面、facet、kind:、skill:、tool:、候选、快捷芯片 | [trajectory](features/trajectory.md) |
-| Agent 团队、Agent team、agent-team、子代理、subagent、调用拓扑、工作区配色、Token 占比、全局占比、逐层分摊、套餐内 | [agent-team](features/agent-team.md) |
 | 模式、极简模式、创造模式、内置模式、Agent preset、对照基线、harness-modes | [modes](features/modes.md) |
 | 技能轨迹、skill-trail、技能统计、技能排行 | [skill-trail](features/skill-trail.md) |
 | 词元去向、token-meter、词元统计、按用途归因、token 去向 | [token-meter](features/token-meter.md) |
 | 主动压缩、Proactive compaction、proactive-compaction、水位线、compact_context、压缩提示词、保留末尾消息 | [proactive-compaction](features/proactive-compaction.md) |
 | 上下文、Context、上下文占用、token 统计、context usage、导出会话 | [context-panel](features/context-panel.md) |
 | Pinpoint、pinpoint、pinpoint-tool、逐点评审、批注、评审面板、审批方案 | [pinpoint](features/pinpoint.md) |
+| 影分身模式、Shadow clone mode、shadow-clone、shadow-clone:policy、提示词变更弹层、影分身工作台、看板、会话树、拓扑、Fork 子会话、子代理、subagent、Token 占比、套餐内 | [shadow-clone](features/shadow-clone.md) |
 | 数据层、API 客户端、事件流、event stream、同步、缓存、持久化、localStorage、schema | [runtime](features/runtime.md) |
 | 多语言、i18n、翻译、语言、locale、文案 | [localization](features/localization.md) |
 | 组件库、design tokens、主题、theme、字体、font、Spinner、Loader、滚动条、动效、Lab | [ui-kit](features/ui-kit.md) |

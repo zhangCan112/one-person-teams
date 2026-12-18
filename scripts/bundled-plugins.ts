@@ -20,6 +20,7 @@ export const BUNDLED_PLUGINS = [
   "proactive-compaction",
   "staged-goals",
   "pinpoint-tool",
+  "shadow-clone",
 ] as const
 
 const STAMP = ".source-hash"
@@ -52,6 +53,10 @@ const CONSEQUENCE: Record<(typeof BUNDLED_PLUGINS)[number], { zh: string; en: st
   "pinpoint-tool": {
     zh: "模型用不了 Pinpoint 评审工具，Agent 不能把方案交给用户逐点批注",
     en: "The model cannot call the Pinpoint review tool, so agents cannot hand plans to the user for point-by-point review",
+  },
+  "shadow-clone": {
+    zh: "影分身模式与 fork 委派不可用",
+    en: "Shadow clone mode and fork delegation are unavailable",
   },
 }
 
@@ -162,6 +167,17 @@ async function install(name: string, target: string, files: [string, Uint8Array]
 
 export type BundledPlugin = (typeof BUNDLED_PLUGINS)[number]
 
+/** 旧名字的全局插件目录：新插件装上后删除，避免官方服务同时加载两套插件。 */
+const LEGACY_PLUGIN_DIRS: Partial<Record<BundledPlugin, readonly string[]>> = {
+  "shadow-clone": ["team-mode"],
+}
+
+async function removeLegacyPlugins(directory: string, name: BundledPlugin): Promise<void> {
+  for (const legacy of LEGACY_PLUGIN_DIRS[name] ?? []) {
+    await rm(join(directory, legacy), { recursive: true, force: true })
+  }
+}
+
 export type Outcome = { name: BundledPlugin; outcome: "current" | "installed" | "failed"; detail?: string }
 
 /**
@@ -185,10 +201,12 @@ export async function ensureBundledPlugins(force = false, only?: readonly Bundle
       const installed =
         hasGui && Bun.file(join(target, STAMP)).size > 0 && (await readFile(join(target, STAMP), "utf8")).trim() === hash
       if (installed && !force) {
+        await removeLegacyPlugins(directory, name)
         results.push({ name, outcome: "current" })
         continue
       }
       await install(name, target, files, hash, gui.build)
+      await removeLegacyPlugins(directory, name)
       results.push({ name, outcome: "installed" })
     } catch (error) {
       results.push({ name, outcome: "failed", detail: error instanceof Error ? error.message : String(error) })
