@@ -183,6 +183,7 @@ export default {
   "record.schemaUnavailable": "Schema unavailable",
   "record.thinking": "Thinking",
   "record.thinkingTime": "Took {{duration}}",
+  "record.copyThinking": "Copy thinking",
   "record.reply": "Reply",
   "record.block": "Block #{{index}} {{type}}",
   "status.running": "Running",

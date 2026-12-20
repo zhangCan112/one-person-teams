@@ -241,6 +241,7 @@
 .trj-mode-btn:focus-visible,
 .trj-chip:focus-visible,
 .trj-expand:focus-visible,
+.trj-copy:focus-visible,
 .trj-filter-clear:focus-visible {
   outline: 1px solid var(--text-interactive-base);
   outline-offset: 1px;
@@ -929,6 +930,32 @@
   .trj-expand:hover {
     color: var(--text-strong);
   }
+}
+
+.trj-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: color-mix(in srgb, var(--trj-purple-line) 72%, var(--text-weak));
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .trj-copy:hover {
+    background: color-mix(in srgb, var(--trj-purple-line) 12%, transparent);
+    color: var(--text-strong);
+  }
+}
+
+.trj-copy[data-copied] {
+  color: var(--trj-green);
 }
 
 .trj-step-bare {

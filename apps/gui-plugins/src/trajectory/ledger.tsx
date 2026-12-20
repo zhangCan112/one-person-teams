@@ -2,6 +2,7 @@ import { createMemo, onCleanup, Show, type JSX } from "solid-js"
 import { createTrajectoryFormatter } from "./format"
 import { Icon } from "@opt-harness/ui/icon"
 import { useI18n } from "@opt-harness/ui/context/i18n"
+import { createCopyFeedback } from "@opt-harness/session-ui/copy"
 import { usePlugin, type IconName } from "@opencode/plugin/gui"
 import type definition from "./index"
 import { compactionKindKey, type Row } from "./rows"
@@ -41,6 +42,34 @@ function statusMark(status: "streaming" | "running" | "completed" | "error"): st
   if (status === "completed") return "✓"
   if (status === "error") return "✕"
   return "…"
+}
+
+/** 思考卡片右上角的复制按钮：复制这一步的完整思考，不受卡片折叠或截断影响。 */
+function CopyThinkingButton(props: { text: string }) {
+  const ctx = usePlugin<typeof definition>()
+  const copy = createCopyFeedback({
+    write: ctx.system.copy,
+    onError: () => ctx.toast.show({ variant: "error", title: ctx.t("common.requestFailed") }),
+  })
+  const label = () => (copy.copied() ? ctx.t("common.copied") : ctx.t("record.copyThinking"))
+
+  return (
+    <button
+      type="button"
+      class="trj-copy"
+      data-copied={copy.copied() ? "" : undefined}
+      title={label()}
+      aria-label={label()}
+      onClick={(event) => {
+        event.stopPropagation()
+        copy.copy(props.text)
+      }}
+      // 连点两下不算双击步骤卡片：别把这一步的行动折起来。
+      onDblClick={(event) => event.stopPropagation()}
+    >
+      <Icon name={copy.copied() ? "check" : "copy"} size="small" aria-hidden="true" />
+    </button>
+  )
 }
 
 /**
@@ -173,6 +202,9 @@ export function LedgerRow(props: {
                   })}
                 </span>
               )}
+            </Show>
+            <Show when={kind === "think"}>
+              <CopyThinkingButton text={text} />
             </Show>
             <Show when={clampable()}>
               <button

@@ -14,7 +14,7 @@
 - `apps/app/src/settings/pricing/pricing.tsx`、`apps/app/src/settings/pricing/pricing.css` — 「模型价格」设置页：按供应商分组展示已接入模型、搜索与筛选（全部 / 待配置与已配）、官方价只读预填、已停用参考价提示与清除、目录外已保存条目兜底区
 - `apps/app/src/settings/model.tsx` — 在 `settings.v3` 中持久化 `modelPricing` 并提供 `settings.modelPricing` 读写方法
 - `apps/app/src/runtime/plugin/host-apis.tsx` — 窗口宿主提供 `ctx.pricing.get` / `ctx.pricing.all`，结合服务器模型目录以官方目录单价优先（覆盖旧用户参考价，并为 `opencode-go` 等目录有价但服务端记零的套餐模型兜底参考折算）
-- 消费方：`apps/gui-plugins/src/team-mode/workbench-model.ts`（团队工作台成员/汇总的实际、参考、套餐内成本）、`apps/gui-plugins/src/trajectory/`（每步精确折算与用量表费用列）、`apps/gui-plugins/src/context/cost.ts` 与 `indicator.tsx`（会话头费用指示器）、`apps/app/src/insights/`（预估费用总览、模型排行、会话卡片与按费用排序、每日用量柱）
+- 消费方：`apps/gui-plugins/src/shadow-clone/workbench-model.ts`（影分身工作台成员/汇总的实际、参考、套餐内成本）、`apps/gui-plugins/src/trajectory/`（每步精确折算与用量表费用列）、`apps/gui-plugins/src/context/cost.ts` 与 `indicator.tsx`（会话头费用指示器）、`apps/app/src/insights/`（预估费用总览、模型排行、会话卡片与按费用排序、每日用量柱）
 
 ## 数据
 
@@ -39,4 +39,4 @@
 - `apps/plugin/test/gui-pricing.test.ts` — 价目键、正价判定、官方目录价格提取、推理按输出价折算与四态规则
 - `apps/app/src/settings/pricing/model.test.ts` — 输入解析、格式、存储清理、官方价自动停用与行分类
 - `apps/app/src/settings/model.test.ts` — `settings.v3` 中 `modelPricing` 解码、损坏字段恢复与往返编码
-- `apps/gui-plugins/src/team-mode/workbench-model.test.ts`、`apps/gui-plugins/src/trajectory/usage.test.ts`、`apps/gui-plugins/src/context/cost.test.ts`、`apps/app/src/insights/data.test.ts` — 四个消费面的成本折算与防重复计费测试
+- `apps/gui-plugins/src/shadow-clone/workbench-model.test.ts`、`apps/gui-plugins/src/trajectory/usage.test.ts`、`apps/gui-plugins/src/context/cost.test.ts`、`apps/app/src/insights/data.test.ts` — 四个消费面的成本折算与防重复计费测试

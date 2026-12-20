@@ -182,6 +182,7 @@ export default {
   "record.schemaUnavailable": "Schema 不可用",
   "record.thinking": "思考",
   "record.thinkingTime": "耗时 {{duration}}",
+  "record.copyThinking": "复制思考",
   "record.reply": "回复",
   "record.block": "块 #{{index}} {{type}}",
   "status.running": "运行中",
