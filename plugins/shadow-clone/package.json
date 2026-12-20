@@ -5,7 +5,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "OpenCode plugin: Shadow clone mode with start-locked mode, context-fork delegation, and inbox-based agent control.",
+  "description": "OpenCode plugin: Shadow clone mode with start-locked mode, blocking fork-and-return delegation, and completion ledger projections.",
   "exports": {
     ".": "./index.ts",
     "./rpc": "./rpc.ts"

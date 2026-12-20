@@ -65,7 +65,7 @@ Agent 选择器里的一种工作方式，约定 Agent 能用哪些工具、带�
 _Avoid_: Agent 预设、preset、内置 Agent、agent mode
 
 **影分身模式**:
-开启后由主 Agent 以“上下文分叉（context fork / shadow clone）”方式工作的会话启动选项：重过程、重产物的任务 fork 给继承上下文的影子分身，需要全新视角的探索或评审交给 fresh 子 Agent，主会话保留规划、整合与验收。英文显示 `Shadow clone mode`。由自定义插件 `plugins/shadow-clone` 与内置 GUI 插件 `apps/gui-plugins/src/shadow-clone` 提供；代码标识符、策略段 `shadow-clone:policy` 与存储前缀 `shadow-clone/` 同用此名。
+开启后由主 Agent 以“上下文分叉（context fork / shadow clone）”方式工作的会话启动选项：主动按隔离收益选择上下文隔离；适合隔离且需要继承上下文的执行工作交给阻塞式 fork-and-return 的继承上下文影子分身（fork，主会话等待其结果并在回到主线核对事实后继续），需要全新视角的探索或评审交给保持原有用法的 fresh 子 Agent，其余工作由主线直接处理，主会话保留规划、整合与验收。英文显示 `Shadow clone mode`。由自定义插件 `plugins/shadow-clone` 与内置 GUI 插件 `apps/gui-plugins/src/shadow-clone` 提供；代码标识符、策略段 `shadow-clone:policy` 与存储前缀 `shadow-clone/` 同用此名。
 _Avoid_: 团队模式、Team mode、Team mode 模式、多人协作模式
 
 **影分身工作台**:

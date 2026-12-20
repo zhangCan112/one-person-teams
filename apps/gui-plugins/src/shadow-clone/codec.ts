@@ -111,9 +111,6 @@ export type PolicyDelta = {
   readonly policyRevision: number
   readonly tools: readonly PolicyTool[]
   readonly controlTools: readonly string[]
-  readonly subagent: string
-  readonly cache: string
-  readonly worktree: string
 }
 
 export type ChangedEvent = {
@@ -375,12 +372,6 @@ export function decodePolicyDelta(value: unknown): PolicyDelta | undefined {
   if (!record(value)) return undefined
   if (!nonEmptyString(value.policy) || !finiteNumber(value.policyRevision)) return undefined
   if (!Array.isArray(value.tools) || !Array.isArray(value.controlTools)) return undefined
-  if (
-    typeof value.subagent !== "string" ||
-    typeof value.cache !== "string" ||
-    typeof value.worktree !== "string"
-  )
-    return undefined
 
   const tools: PolicyTool[] = []
   for (const item of value.tools) {
@@ -399,8 +390,5 @@ export function decodePolicyDelta(value: unknown): PolicyDelta | undefined {
     policyRevision: value.policyRevision,
     tools,
     controlTools,
-    subagent: value.subagent,
-    cache: value.cache,
-    worktree: value.worktree,
   }
 }

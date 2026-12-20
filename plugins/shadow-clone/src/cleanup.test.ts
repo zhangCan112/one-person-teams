@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { ShadowCloneCleanup } from "./cleanup"
-import { ShadowCloneMailbox } from "./mailbox"
 import { createShadowCloneStack, FakeSessions, MemoryStorage, sessionActivity } from "./test-support"
+import { ShadowCloneForkWaiters } from "./waiters"
 
 async function setup() {
   const sessions = new FakeSessions()
@@ -30,15 +30,21 @@ async function setup() {
     ],
     updatedAt: 1,
   })
-  const mailbox = new ShadowCloneMailbox(stack.store, stack.members, stack.coordinator)
-  const cleanup = new ShadowCloneCleanup(stack.store, stack.members, mailbox)
-  return { ...stack, mailbox, cleanup, sessions, storage }
+  const waiters = new ShadowCloneForkWaiters()
+  const cleanup = new ShadowCloneCleanup(stack.store, stack.members, waiters)
+  return { ...stack, waiters, cleanup, sessions, storage }
 }
 
 describe("shadow clone storage cleanup", () => {
-  test("deleting a fork member removes membership, fork index and its inbox, keeping the root data", async () => {
-    const { cleanup, store, storage } = await setup()
+  test("deleting a fork member removes membership, fork index, inbox, and rejects its waiter", async () => {
+    const { cleanup, store, storage, waiters } = await setup()
+    const waiting = waiters.wait({
+      childSessionID: "fork-1",
+      rootSessionID: "root",
+      signal: new AbortController().signal,
+    })
     await cleanup.handleDeleted("fork-1")
+    await expect(waiting).rejects.toMatchObject({ code: "SHADOW_CLONE_SESSION_DELETED" })
     expect(await store.getMembers("root")).toMatchObject({ members: {} })
     expect(storage.map.has("shadow-clone/root/fork/fork-1")).toBe(false)
     expect(storage.map.has("shadow-clone/root/inbox/fork-1")).toBe(false)
@@ -47,8 +53,12 @@ describe("shadow clone storage cleanup", () => {
   })
 
   test("deleting the root removes the whole shadow clone namespace and cancels waiters", async () => {
-    const { cleanup, storage, mailbox } = await setup()
-    const waiting = mailbox.wait("root", "root", 5_000, new AbortController().signal)
+    const { cleanup, storage, waiters } = await setup()
+    const waiting = waiters.wait({
+      childSessionID: "fork-1",
+      rootSessionID: "root",
+      signal: new AbortController().signal,
+    })
     await cleanup.handleDeleted("root")
     await expect(waiting).rejects.toMatchObject({ code: "SHADOW_CLONE_SESSION_DELETED" })
     expect([...storage.map.keys()].filter((key) => key.startsWith("shadow-clone/root/"))).toEqual([])
@@ -88,9 +98,13 @@ describe("shadow clone storage cleanup", () => {
     const sessions = new FakeSessions()
     sessions.add("plain-root")
     const stack = createShadowCloneStack(sessions)
-    const mailbox = new ShadowCloneMailbox(stack.store, stack.members, stack.coordinator)
-    const cleanup = new ShadowCloneCleanup(stack.store, stack.members, mailbox)
-    const waiting = mailbox.wait("plain-root", "plain-root", 5_000, new AbortController().signal)
+    const waiters = new ShadowCloneForkWaiters()
+    const cleanup = new ShadowCloneCleanup(stack.store, stack.members, waiters)
+    const waiting = waiters.wait({
+      childSessionID: "some-fork",
+      rootSessionID: "plain-root",
+      signal: new AbortController().signal,
+    })
     await cleanup.handleDeleted("plain-root")
     await expect(waiting).rejects.toMatchObject({ code: "SHADOW_CLONE_SESSION_DELETED" })
   })

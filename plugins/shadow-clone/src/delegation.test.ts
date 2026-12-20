@@ -3,6 +3,7 @@ import type { DelegationSessionPort, ForkAdapter, ForkRequest, ForkResult } from
 import { createForkToolDefinition, forkTaskPrompt, ShadowCloneDelegation } from "./delegation"
 import { createShadowCloneStack, FakeSessions, sessionActivity } from "./test-support"
 import { ShadowCloneError } from "./types"
+import { ShadowCloneForkWaiters } from "./waiters"
 
 class FakeDelegationSession implements DelegationSessionPort {
   readonly prompts: Array<Record<string, unknown>> = []
@@ -14,6 +15,10 @@ class FakeDelegationSession implements DelegationSessionPort {
 
   async get(input: { readonly sessionID: string }): Promise<unknown> {
     return this.sessions.get(input)
+  }
+
+  async context(input: { readonly sessionID: string }): Promise<readonly unknown[]> {
+    return this.sessions.context(input)
   }
 
   async remove(input: { readonly sessionID: string }): Promise<unknown> {
@@ -51,8 +56,9 @@ async function setup() {
   await stack.gate.setStartMode({ rootSessionID: "root", enabled: true, session: sessionActivity(sessions) })
   const fake = new FakeDelegationSession(sessions)
   const adapter = new FakeForkAdapter()
-  const delegation = new ShadowCloneDelegation({ members: stack.members, session: fake, adapter })
-  return { ...stack, fake, adapter, delegation }
+  const waiters = new ShadowCloneForkWaiters({ pollIntervalMs: 10 })
+  const delegation = new ShadowCloneDelegation({ members: stack.members, session: fake, adapter, waiters })
+  return { ...stack, fake, adapter, waiters, delegation }
 }
 
 async function expectCode(promise: Promise<unknown>, code: string) {
@@ -66,25 +72,31 @@ async function expectCode(promise: Promise<unknown>, code: string) {
 }
 
 describe("subagent_fork", () => {
-  test("forks before current message, registers member before prompting, and appends role boundary after history", async () => {
-    const { delegation, fake, adapter, members, storage, sessions, store } = await setup()
+  test("forks before current message, registers member before prompting, blocks, and appends role boundary after history", async () => {
+    const { delegation, fake, adapter, members, storage, sessions, store, waiters } = await setup()
     const resolved = await members.resolve("root")
     fake.onPrompt = (input) => {
       // 成员记录在首条 prompt 之前已经落盘。
       expect(storage.map.has("shadow-clone/root/fork/fork-1")).toBe(true)
       expect(storage.map.has("shadow-clone/root/members")).toBe(true)
       const child = String(input.sessionID)
-      sessions.add(child, { fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_current" } } })
+      sessions.add(child, {
+        fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_current" } },
+        messages: [{ type: "assistant", content: [{ type: "text", text: "handoff result" }] }],
+      })
+      waiters.resolve("fork-1", "completed")
     }
-    const member = await delegation.fork(
+    const handoff = await delegation.forkAndReturn(
       resolved,
       { prompt: "Implement the widget", name: "widget-worker" },
       { signal: new AbortController().signal, messageID: "msg_current" },
     )
     expect(adapter.requests).toEqual([{ sessionID: "root", before: "msg_current" }])
-    expect(member.childSessionID).toBe("fork-1")
-    expect(member.name).toBe("widget-worker")
-    expect(member.depth).toBe(1)
+    expect(handoff.member.childSessionID).toBe("fork-1")
+    expect(handoff.member.name).toBe("widget-worker")
+    expect(handoff.member.depth).toBe(1)
+    expect(handoff.state).toBe("completed")
+    expect(handoff.result).toBe("handoff result")
     expect(fake.prompts).toHaveLength(1)
     const prompt = fake.prompts[0]!
     expect(prompt.sessionID).toBe("fork-1")
@@ -148,17 +160,17 @@ describe("subagent_fork", () => {
     })
     const forkResolved = await members.resolve("fork-existing")
     await expectCode(
-      delegation.fork(forkResolved, { prompt: "again" }, { signal: new AbortController().signal, messageID: "msg_x" }),
+      delegation.forkAndReturn(forkResolved, { prompt: "again" }, { signal: new AbortController().signal, messageID: "msg_x" }),
       "SHADOW_CLONE_FORK_DEPTH",
     )
     const freshResolved = await members.resolve("fresh")
     await expectCode(
-      delegation.fork(freshResolved, { prompt: "again" }, { signal: new AbortController().signal, messageID: "msg_x" }),
+      delegation.forkAndReturn(freshResolved, { prompt: "again" }, { signal: new AbortController().signal, messageID: "msg_x" }),
       "SHADOW_CLONE_FORK_DEPTH",
     )
     const rootResolved = await members.resolve("root")
     await expectCode(
-      delegation.fork(rootResolved, { prompt: "x" }, { signal: new AbortController().signal }),
+      delegation.forkAndReturn(rootResolved, { prompt: "x" }, { signal: new AbortController().signal }),
       "SHADOW_CLONE_FORK_BOUNDARY_MISSING",
     )
     expect(adapter.requests).toHaveLength(0)
@@ -169,7 +181,7 @@ describe("subagent_fork", () => {
     adapter.next = async () => ({ sessionID: "fork-1", parentID: "root" })
     const resolved = await members.resolve("root")
     await expectCode(
-      delegation.fork(resolved, { prompt: "x" }, { signal: new AbortController().signal, messageID: "msg_1" }),
+      delegation.forkAndReturn(resolved, { prompt: "x" }, { signal: new AbortController().signal, messageID: "msg_1" }),
       "SHADOW_CLONE_FORK_UNSUPPORTED",
     )
     expect(fake.removed).toEqual(["fork-1"])
@@ -177,7 +189,7 @@ describe("subagent_fork", () => {
     fake.removed.length = 0
     adapter.next = async () => ({ sessionID: "fork-2", parentID: null })
     await expectCode(
-      delegation.fork(resolved, { prompt: "x" }, { signal: new AbortController().signal, messageID: "msg_1" }),
+      delegation.forkAndReturn(resolved, { prompt: "x" }, { signal: new AbortController().signal, messageID: "msg_1" }),
       "SHADOW_CLONE_FORK_UNSUPPORTED",
     )
     expect(fake.removed).toEqual(["fork-2"])
@@ -187,7 +199,9 @@ describe("subagent_fork", () => {
     const { delegation, fake, members, storage } = await setup()
     storage.failOnSet = (key) => key.endsWith("/members")
     const resolved = await members.resolve("root")
-    await expect(delegation.fork(resolved, { prompt: "x" }, { signal: new AbortController().signal, messageID: "msg_1" })).rejects.toThrow()
+    await expect(
+      delegation.forkAndReturn(resolved, { prompt: "x" }, { signal: new AbortController().signal, messageID: "msg_1" }),
+    ).rejects.toThrow()
     expect(fake.removed).toEqual(["fork-1"])
     expect(storage.map.has("shadow-clone/root/fork/fork-1")).toBe(false)
     expect(storage.map.has("shadow-clone/root/members")).toBe(false)
@@ -198,7 +212,7 @@ describe("subagent_fork", () => {
     fake.failPrompt = true
     const resolved = await members.resolve("root")
     await expectCode(
-      delegation.fork(resolved, { prompt: "x" }, { signal: new AbortController().signal, messageID: "msg_1" }),
+      delegation.forkAndReturn(resolved, { prompt: "x" }, { signal: new AbortController().signal, messageID: "msg_1" }),
       "SHADOW_CLONE_FORK_START_FAILED",
     )
     expect(fake.removed).toEqual(["fork-1"])
@@ -206,30 +220,79 @@ describe("subagent_fork", () => {
     expect(await members.listForks("root")).toEqual([])
   })
 
-  test("tool definition returns session id/name/state and maps adapter failures", async () => {
-    const { delegation, members, adapter } = await setup()
-    const tool = createForkToolDefinition({ members, delegation })
-    const ok = await tool.execute(
-      { prompt: "do work" },
-      { sessionID: "root", signal: new AbortController().signal, messageID: "msg_1" },
-    )
-    expect(ok.metadata.ok).toBe(true)
-    expect(JSON.parse(ok.content)).toMatchObject({
+  test("tool blocks until the fork finishes and returns the final handoff", async () => {
+    const { delegation, fake, members, sessions, waiters } = await setup()
+    const tool = createForkToolDefinition({ members, delegation, isEnabled: async () => true })
+    let settled = false
+    let promptSentResolve: (() => void) | undefined
+    const promptSent = new Promise<void>((resolve) => {
+      promptSentResolve = resolve
+    })
+    fake.onPrompt = (input) => {
+      sessions.add(String(input.sessionID), {
+        fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_1" } },
+        messages: [{ type: "assistant", content: [{ type: "text", text: "done" }] }],
+      })
+      promptSentResolve?.()
+    }
+    const pending = tool
+      .execute(
+        { prompt: "do work" },
+        { sessionID: "root", signal: new AbortController().signal, messageID: "msg_1" },
+      )
+      .then((result) => {
+        settled = true
+        return result
+      })
+    await promptSent
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    waiters.resolve("fork-1", "completed")
+    const result = await pending
+    expect(result.metadata).toMatchObject({ ok: true, state: "completed" })
+    expect(JSON.parse(result.content)).toMatchObject({
       sessionID: "fork-1",
       name: "fork-1",
       depth: 1,
-      state: "running",
+      state: "completed",
+      result: "done",
     })
+  })
+
+  test("tool reports fork execution failure and maps adapter/mode failures", async () => {
+    const { delegation, fake, members, sessions, waiters, adapter } = await setup()
+    const tool = createForkToolDefinition({ members, delegation, isEnabled: async () => true })
+    fake.onPrompt = (input) => {
+      sessions.add(String(input.sessionID), {
+        fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_1" } },
+      })
+      waiters.resolve("fork-1", "failed")
+    }
+    const failedFork = await tool.execute(
+      { prompt: "do work" },
+      { sessionID: "root", signal: new AbortController().signal, messageID: "msg_1" },
+    )
+    expect(failedFork.metadata).toMatchObject({ ok: false, code: "SHADOW_CLONE_FORK_EXECUTION_FAILED" })
+    expect(JSON.parse(failedFork.content)).toMatchObject({ state: "failed" })
 
     adapter.next = async () => {
       throw new ShadowCloneError("SHADOW_CLONE_FORK_BOUNDARY_NOT_FOUND", "missing boundary")
     }
-    const failed = await tool.execute(
+    const boundaryFailed = await tool.execute(
       { prompt: "do work" },
       { sessionID: "root", signal: new AbortController().signal, messageID: "msg_1" },
     )
-    expect(failed.metadata).toMatchObject({ ok: false, code: "SHADOW_CLONE_FORK_BOUNDARY_NOT_FOUND" })
-    expect(JSON.parse(failed.content).error.code).toBe("SHADOW_CLONE_FORK_BOUNDARY_NOT_FOUND")
+    expect(boundaryFailed.metadata).toMatchObject({ ok: false, code: "SHADOW_CLONE_FORK_BOUNDARY_NOT_FOUND" })
+    expect(JSON.parse(boundaryFailed.content).error.code).toBe("SHADOW_CLONE_FORK_BOUNDARY_NOT_FOUND")
+
+    const disabledTool = createForkToolDefinition({ members, delegation, isEnabled: async () => false })
+    const requestsBefore = adapter.requests.length
+    const disabled = await disabledTool.execute(
+      { prompt: "do work" },
+      { sessionID: "root", signal: new AbortController().signal, messageID: "msg_1" },
+    )
+    expect(disabled.metadata).toMatchObject({ ok: false, code: "SHADOW_CLONE_MODE_DISABLED" })
+    expect(adapter.requests).toHaveLength(requestsBefore)
   })
 
   test("fork prompt declares role boundary and identity after inherited history", () => {
@@ -239,11 +302,13 @@ describe("subagent_fork", () => {
       delegatingSessionID: "root",
       prompt: "task body",
     })
-    expect(text).toContain('shadow clone fork teammate "worker" (session id: fork-1)')
-    expect(text).toContain("background context, not your current task instructions")
-    expect(text).toContain("do not create further forks")
+    expect(text).toContain('fork teammate "worker" (session id: fork-1)')
+    expect(text).toContain("Use it as background context; the task below is your current instruction.")
+    expect(text).toContain("The delegating session is blocked waiting for your handoff.")
+    expect(text).toContain("Further delegation stays with the Lead.")
     expect(text).toContain("task body")
     expect(text).toContain("concise handoff")
+    expect(text).toContain("blocking fork call")
     expect(text).not.toContain("task board")
   })
 })

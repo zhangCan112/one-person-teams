@@ -120,46 +120,6 @@ export class ShadowCloneMembers {
     }
   }
 
-  async isContinuableDescendant(rootSessionID: string, targetSessionID: string, signal?: AbortSignal): Promise<boolean> {
-    return this.isMember(rootSessionID, targetSessionID, signal)
-  }
-
-  async nameOf(rootSessionID: string, sessionID: string, signal?: AbortSignal): Promise<string> {
-    if (sessionID === rootSessionID) return "lead"
-    const members = await this.store.getMembers(rootSessionID)
-    const member = members.members[sessionID]
-    if (member) return member.name
-    try {
-      const info = await this.session.get({ sessionID }, signal ? { signal } : undefined)
-      const title = typeof info.title === "string" ? info.title.trim() : ""
-      return title || sessionID
-    } catch {
-      return sessionID
-    }
-  }
-
-  /** send_message / reassign / list owner 过滤：接受 Session ID、root 别名 lead、或显式 fork 名。 */
-  async resolveAgent(rootSessionID: string, query: string, signal?: AbortSignal): Promise<string> {
-    const value = query.trim()
-    if (!value) throw new ShadowCloneError("SHADOW_CLONE_MEMBER_NOT_FOUND", "agent identifier is empty")
-    if (value === "lead" || value === rootSessionID) return rootSessionID
-    const members = await this.store.getMembers(rootSessionID)
-    for (const member of Object.values(members.members)) {
-      if (member.name === value) return member.childSessionID
-    }
-    if (members.members[value]) return value
-    try {
-      const resolved = await this.resolve(value, signal)
-      if (resolved.rootSessionID === rootSessionID) return value
-    } catch {
-      // fall through to the stable error
-    }
-    throw new ShadowCloneError(
-      "SHADOW_CLONE_MEMBER_NOT_FOUND",
-      `"${value}" is not a continuable member of the shadow clone rooted at ${rootSessionID}`,
-    )
-  }
-
   /**
    * 只有官方明确返回会话不存在时才认为不存在；网络/服务错误按“仍存在”处理，
    * 避免 housekeeping 因瞬时故障误删 ShadowClone 元数据。
@@ -268,26 +228,6 @@ export class ShadowCloneMembers {
         throw error
       }
       return record
-    })
-  }
-
-  async updateForkExecution(rootSessionID: string, childSessionID: string): Promise<ForkMemberRecord | undefined> {
-    return this.store.serial(rootSessionID, async () => {
-      const members = await this.store.getMembers(rootSessionID)
-      const current = members.members[childSessionID]
-      if (!current) return undefined
-      const nextRecord: ForkMemberRecord = {
-        ...current,
-        executionGeneration: current.executionGeneration + 1,
-      }
-      await this.store.saveFork(rootSessionID, nextRecord)
-      const next: ShadowCloneMembersRecord = {
-        revision: members.revision + 1,
-        members: { ...members.members, [childSessionID]: nextRecord },
-        updatedAt: Date.now(),
-      }
-      await this.store.saveMembers(rootSessionID, next)
-      return nextRecord
     })
   }
 

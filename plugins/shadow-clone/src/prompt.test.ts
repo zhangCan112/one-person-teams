@@ -33,9 +33,9 @@ async function setup() {
 describe("shadow clone prompt", () => {
   test("enabled root, fresh child and fork member receive identical policy", async () => {
     const { prompt } = await setup()
-    const rootEvent = event("root")
-    const childEvent = event("child")
-    const forkEvent = event("clone-fork")
+    const rootEvent = { ...event("root"), tools: { subagent_fork: {}, read: {} } }
+    const childEvent = { ...event("child"), tools: { subagent_fork: {}, read: {} } }
+    const forkEvent = { ...event("clone-fork"), tools: { subagent_fork: {}, read: {} } }
     await prompt.apply(rootEvent)
     await prompt.apply(childEvent)
     await prompt.apply(forkEvent)
@@ -46,9 +46,19 @@ describe("shadow clone prompt", () => {
     expect(SHADOW_CLONE_POLICY).toContain("context-fork")
     expect(SHADOW_CLONE_POLICY).toContain("subagent_fork")
     expect(SHADOW_CLONE_POLICY).toContain("fresh subagent")
+    expect(SHADOW_CLONE_POLICY).toContain("context isolation")
+    expect(SHADOW_CLONE_POLICY).toContain("blocking fork-and-return")
+    expect(SHADOW_CLONE_POLICY).toContain("including the current user message")
+    expect(SHADOW_CLONE_POLICY).toContain("wait for its tool result")
+    expect(SHADOW_CLONE_POLICY).toContain("Fresh subagents keep their normal behavior")
+    expect(SHADOW_CLONE_POLICY).not.toContain("send_message")
+    expect(SHADOW_CLONE_POLICY).not.toContain("wait_agent")
     expect(SHADOW_CLONE_POLICY).not.toContain("task board")
     expect(childEvent.system).toEqual(rootEvent.system)
     expect(forkEvent.system).toEqual(rootEvent.system)
+    expect(rootEvent.tools).toEqual({ subagent_fork: {}, read: {} })
+    expect(childEvent.tools).toEqual(rootEvent.tools)
+    expect(forkEvent.tools).toEqual(rootEvent.tools)
 
     // 重复请求不会重复追加 policy。
     await prompt.apply(rootEvent)
@@ -62,14 +72,18 @@ describe("shadow clone prompt", () => {
     expect(ordinary.system).toEqual([{ type: "text", text: "base prompt" }])
   })
 
-  test("disabled session injects no policy", async () => {
+  test("disabled session injects no policy and hides subagent_fork", async () => {
     const sessions = new FakeSessions()
     sessions.add("root")
     const { members, gate } = createShadowCloneStack(sessions)
     const prompt = new ShadowClonePrompt(members, gate)
-    const off = event("root")
+    const off: { system: unknown[]; tools: Record<string, unknown> } = {
+      ...event("root"),
+      tools: { subagent_fork: {}, read: {} },
+    }
     await prompt.apply(off)
     expect(off.system).toEqual([{ type: "text", text: "base prompt" }])
+    expect(off.tools).toEqual({ read: {} })
   })
 
   test("first request locks the mode record", async () => {

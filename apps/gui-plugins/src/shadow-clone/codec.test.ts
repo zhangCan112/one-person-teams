@@ -138,12 +138,9 @@ describe("shadow clone mode codec", () => {
   test("decodes the policy delta and rejects malformed tool lists", () => {
     const delta = {
       policy: "Shadow clone mode is enabled.",
-      policyRevision: 2,
+      policyRevision: 5,
       tools: [],
-      controlTools: ["subagent_fork", "send_message", "wait_agent"],
-      subagent: "subagent",
-      cache: "cache",
-      worktree: "worktree",
+      controlTools: ["subagent_fork"],
     }
     expect(decodePolicyDelta(delta)).toEqual(delta)
     expect(decodePolicyDelta({ ...delta, tools: [{ name: "", description: "x" }] })).toBeUndefined()

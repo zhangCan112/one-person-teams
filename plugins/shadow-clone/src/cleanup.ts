@@ -1,22 +1,22 @@
 // 生命周期清理：session.deleted 事件按 root 前缀删除整树元数据或移除成员；启动时 housekeeping 兜底。
 // 公开事件无回放，所以不能假设 session.deleted 必达；真实 git worktree / 附件不在 ShadowClone store 内。
 
-import type { ShadowCloneMailbox } from "./mailbox"
 import type { ShadowCloneMembers } from "./members"
 import { SHADOW_CLONE_PREFIX, rootPrefix, type ShadowCloneStore } from "./store"
 import { describeError } from "./types"
+import type { ShadowCloneForkWaiters } from "./waiters"
 
 export class ShadowCloneCleanup {
   constructor(
     private readonly store: ShadowCloneStore,
     private readonly members: ShadowCloneMembers,
-    private readonly mailbox: ShadowCloneMailbox,
+    private readonly waiters: ShadowCloneForkWaiters,
     private readonly log: (where: string, detail: string) => void = () => {},
   ) {}
 
   async handleDeleted(sessionID: string): Promise<void> {
     if (!sessionID) return
-    this.mailbox.cancelSession(sessionID, "SHADOW_CLONE_SESSION_DELETED", `session ${sessionID} was deleted`)
+    this.waiters.cancelSession(sessionID, "SHADOW_CLONE_SESSION_DELETED", `session ${sessionID} was deleted`)
 
     // 若它本身是另一个 ShadowClone 的 fork 成员，先从父 ShadowClone 摘掉（保留父 ShadowClone 其余数据）。
     const parentRoot = await this.store.findForkRoot(sessionID)
@@ -35,15 +35,15 @@ export class ShadowCloneCleanup {
       }
     }
 
-    // 取消以它作为 ShadowClone root 的所有 waiter（即使还没写过任何 ShadowClone 键）。
-    this.mailbox.cancelRoot(sessionID, "SHADOW_CLONE_SESSION_DELETED", `shadow clone root ${sessionID} was deleted`)
+    // 取消以它作为 ShadowClone root 的所有等待（即使还没写过任何 ShadowClone 键）。
+    this.waiters.cancelRoot(sessionID, "SHADOW_CLONE_SESSION_DELETED", `shadow clone root ${sessionID} was deleted`)
 
     // 若它是某个 ShadowClone/控制数据的 root，整树删除。
     const owned = await this.store.scanAll(rootPrefix(sessionID))
     if (owned.length > 0) {
       const forks = await this.members.listForks(sessionID).catch(() => [])
       for (const fork of forks) {
-        this.mailbox.cancelSession(fork.childSessionID, "SHADOW_CLONE_SESSION_DELETED", `shadow clone root ${sessionID} was deleted`)
+        this.waiters.cancelSession(fork.childSessionID, "SHADOW_CLONE_SESSION_DELETED", `shadow clone root ${sessionID} was deleted`)
       }
       await this.store.serial(sessionID, () => this.store.removeRoot(sessionID))
     }
@@ -55,14 +55,14 @@ export class ShadowCloneCleanup {
     for (const root of roots) {
       const exists = await this.members.exists(root)
       if (!exists) {
-        this.mailbox.cancelRoot(root, "SHADOW_CLONE_SESSION_DELETED", `shadow clone root ${root} was deleted`)
+        this.waiters.cancelRoot(root, "SHADOW_CLONE_SESSION_DELETED", `shadow clone root ${root} was deleted`)
         await this.store.serial(root, () => this.store.removeRoot(root))
         continue
       }
       const forks = await this.store.listForkMembersByRoot(root).catch(() => [])
       for (const fork of forks) {
         if (await this.members.exists(fork.childSessionID)) continue
-        this.mailbox.cancelSession(fork.childSessionID, "SHADOW_CLONE_SESSION_DELETED", `session ${fork.childSessionID} was deleted`)
+        this.waiters.cancelSession(fork.childSessionID, "SHADOW_CLONE_SESSION_DELETED", `session ${fork.childSessionID} was deleted`)
         await this.members.removeFork(root, fork.childSessionID)
       }
 
@@ -72,7 +72,7 @@ export class ShadowCloneCleanup {
         const target = entry.key.slice(`${rootPrefix(root)}inbox/`.length)
         if (!target || target === root) continue
         if (await this.members.exists(target)) continue
-        this.mailbox.cancelSession(target, "SHADOW_CLONE_SESSION_DELETED", `session ${target} was deleted`)
+        this.waiters.cancelSession(target, "SHADOW_CLONE_SESSION_DELETED", `session ${target} was deleted`)
         await this.store.serial(root, () => this.store.removeInbox(root, target))
       }
     }

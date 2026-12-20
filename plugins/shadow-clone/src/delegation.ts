@@ -1,23 +1,30 @@
 // ShadowCloneDelegation：subagent_fork 工具 + fork 成员管理。
 // 官方 2.6.3 的 session.fork 产物是 parentID=null、fork={sessionID,boundary} 的平级 fork，不是官方子 Agent：
 // 没有自动完成通知、不计入官方 Subagents 树。这里显式写成员表（首条 prompt 之前）、限制深度 1、
-// 并发上限、失败清理孤立会话，并由 ShadowCloneControl 负责 fork 完成通知。
+// 并发上限、失败清理孤立会话，并让 subagent_fork 阻塞到 fork 执行结束（fork-and-return）。
 // 插件 SDK 没有 session.fork 调用方法：通过公开 HTTP API 的 adapter 桥接（POST /api/session/{id}/fork）。
 
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import type { ShadowCloneControlSessionPort } from "./control"
-import { requiredText } from "./text"
+import { forkFallbackText, lastAssistantText, MAX_FORK_TEXT_CHARS, requiredText, truncateChars } from "./text"
 import type { ResolvedSession, ShadowCloneMembers } from "./members"
-import { ShadowCloneError, describeError, shadowCloneErrorCode, type ForkMemberRecord } from "./types"
+import {
+  ShadowCloneError,
+  describeError,
+  shadowCloneErrorCode,
+  type ForkExecutionOutcome,
+  type ForkMemberRecord,
+} from "./types"
+import type { ShadowCloneForkWaiters } from "./waiters"
 
 export const MAX_FORK_PROMPT = 32_768
 export const SUBAGENT_FORK_DESCRIPTION =
-  "Fork this conversation before the current in-flight turn into a new agent that inherits the completed conversation prefix. " +
-  "The inherited conversation is background; your task is appended after it. The fork starts in the background and its completion result is delivered back to you. " +
-  "In Shadow clone mode, prefer it for substantial work that needs your existing context and where only the resulting artifacts or facts should return to your context; use the fresh subagent tool when an independent clean-room perspective is better. " +
-  "Only the root session can call it in v1, and fork depth is limited to 1. Returns the new member session id and registered name."
+  "Fork this conversation before the current in-flight assistant message into a fork teammate that inherits the conversation history before it, including the current user message, but not this in-flight response or tool call. " +
+  "The inherited conversation is background; your prompt becomes its task. " +
+  "This is a blocking fork-and-return call: call it as a standalone tool call, wait for the tool result, then resume main-line work with the returned concise handoff. " +
+  "In Shadow clone mode, use it for context-heavy execution work whose process should stay out of the main context; use the subagent tool for an independent clean-room perspective. " +
+  "Only the root session can call it, and a fork teammate cannot fork again. Returns the fork session id, name, state, and concise handoff in the `result` field of the JSON tool result."
 
 export const SUBAGENT_FORK_INPUT = {
   type: "object",
@@ -25,11 +32,12 @@ export const SUBAGENT_FORK_INPUT = {
     prompt: {
       type: "string",
       description:
-        "The task for the fork teammate. It is appended after the inherited history together with the role boundary; it does not see the current in-flight turn.",
+        "Task for the fork teammate, appended after the inherited history and role boundary. The teammate sees the conversation history before the fork point (including the current user message), but not the current in-flight assistant message or tool call. Maximum 32768 characters.",
     },
     name: {
       type: "string",
-      description: "Optional display/routing name for the fork member, unique within this shadow clone. Defaults to fork-1, fork-2, ...",
+      description:
+        "Optional display name for the fork teammate, unique among fork members (not lead or the root session id). Maximum 64 characters. Defaults to fork-1, fork-2, ...",
     },
   },
   required: ["prompt"],
@@ -360,7 +368,26 @@ export function createHttpForkAdapter(config: ForkAdapterConfig = {}): ForkAdapt
   }
 }
 
-export type DelegationSessionPort = Pick<ShadowCloneControlSessionPort, "prompt" | "get"> & {
+export type DelegationSessionPort = {
+  readonly prompt: (
+    input: {
+      readonly sessionID: string
+      readonly id?: string
+      readonly text: string
+      readonly delivery?: "steer" | "queue"
+      readonly resume?: boolean
+      readonly metadata?: Record<string, unknown>
+    },
+    options?: { readonly signal?: AbortSignal },
+  ) => Promise<{ readonly id?: string } | undefined>
+  readonly get: (
+    input: { readonly sessionID: string },
+    options?: { readonly signal?: AbortSignal },
+  ) => Promise<unknown>
+  readonly context: (
+    input: { readonly sessionID: string },
+    options?: { readonly signal?: AbortSignal },
+  ) => Promise<readonly unknown[]>
   readonly remove: (input: { readonly sessionID: string }) => Promise<unknown>
 }
 
@@ -368,7 +395,14 @@ export type DelegationRuntime = {
   readonly members: ShadowCloneMembers
   readonly session: DelegationSessionPort
   readonly adapter: ForkAdapter
+  readonly waiters: ShadowCloneForkWaiters
   readonly onChanged?: (rootSessionID: string) => Promise<void> | void
+}
+
+export type ForkHandoff = {
+  readonly member: ForkMemberRecord
+  readonly state: ForkExecutionOutcome
+  readonly result: string
 }
 
 export type ForkToolOutcome = {
@@ -377,17 +411,18 @@ export type ForkToolOutcome = {
   readonly rootSessionID: string
   readonly boundaryMessageID: string
   readonly depth: 1
-  readonly state: "running"
+  readonly state: ForkExecutionOutcome
+  readonly result: string
 }
 
 export class ShadowCloneDelegation {
   constructor(private readonly runtime: DelegationRuntime) {}
 
-  async fork(
+  async forkAndReturn(
     resolved: ResolvedSession,
     input: { readonly prompt: string; readonly name?: string },
     context: { readonly signal: AbortSignal; readonly messageID?: string },
-  ): Promise<ForkMemberRecord> {
+  ): Promise<ForkHandoff> {
     const prompt = requiredText(input.prompt, "prompt", MAX_FORK_PROMPT)
     if (resolved.depth >= 1) {
       throw new ShadowCloneError(
@@ -399,7 +434,7 @@ export class ShadowCloneDelegation {
     if (!boundaryMessageID) {
       throw new ShadowCloneError(
         "SHADOW_CLONE_FORK_BOUNDARY_MISSING",
-        "subagent_fork requires the current assistant message id so the fork boundary is before the in-flight turn",
+        "subagent_fork requires the current assistant message id so the fork boundary is before the in-flight assistant message",
       )
     }
     let forked: ForkResult
@@ -448,6 +483,13 @@ export class ShadowCloneDelegation {
       )
     }
 
+    const waitAbort = new AbortController()
+    const waited = this.runtime.waiters.wait({
+      childSessionID,
+      rootSessionID: resolved.rootSessionID,
+      signal: AbortSignal.any([context.signal, waitAbort.signal]),
+      poll: (signal) => this.pollOutcome(childSessionID, signal),
+    })
     const taskPrompt = forkTaskPrompt({
       name: member.name,
       childSessionID,
@@ -472,13 +514,57 @@ export class ShadowCloneDelegation {
         { signal: context.signal },
       )
     } catch (error) {
+      waitAbort.abort()
+      await waited.catch(() => undefined)
       const cleanup = await this.cleanupMembershipAndSession(resolved.rootSessionID, childSessionID)
       throw new ShadowCloneError(
         "SHADOW_CLONE_FORK_START_FAILED",
         `fork session ${childSessionID} could not be started: ${describeError(error)}${cleanup ? `; cleanup failed: ${cleanup}` : ""}`,
       )
     }
-    return member
+    let state: ForkExecutionOutcome
+    try {
+      state = await waited
+    } catch (error) {
+      if (context.signal.aborted) throw new ShadowCloneError("SHADOW_CLONE_ABORTED", "subagent_fork was cancelled")
+      if (error instanceof ShadowCloneError) throw error
+      throw new ShadowCloneError("SHADOW_CLONE_FORK_WAIT_FAILED", describeError(error))
+    }
+    const result = await this.finalResult(childSessionID, state, context.signal)
+    return { member, state, result }
+  }
+
+  private async pollOutcome(childSessionID: string, signal: AbortSignal): Promise<ForkExecutionOutcome | undefined> {
+    let info: unknown
+    try {
+      info = await this.runtime.session.get({ sessionID: childSessionID }, { signal })
+    } catch (error) {
+      if (!(await this.runtime.members.exists(childSessionID, signal))) {
+        throw new ShadowCloneError("SHADOW_CLONE_SESSION_NOT_FOUND", `fork session ${childSessionID} was not found`)
+      }
+      throw error
+    }
+    if (typeof info !== "object" || info === null) return undefined
+    const outcome = (info as { readonly outcome?: unknown }).outcome
+    if (outcome === "succeeded") return "completed"
+    if (outcome === "failed") return "failed"
+    if (outcome === "interrupted") return "interrupted"
+    return undefined
+  }
+
+  private async finalResult(
+    childSessionID: string,
+    state: ForkExecutionOutcome,
+    signal: AbortSignal,
+  ): Promise<string> {
+    let finalText = ""
+    try {
+      const messages = await this.runtime.session.context({ sessionID: childSessionID }, { signal })
+      finalText = lastAssistantText(messages) ?? ""
+    } catch {
+      finalText = ""
+    }
+    return truncateChars(finalText || forkFallbackText(state), MAX_FORK_TEXT_CHARS)
   }
 
   private async cleanupSession(sessionID: string): Promise<string | undefined> {
@@ -515,19 +601,20 @@ export function forkTaskPrompt(input: {
   readonly prompt: string
 }): string {
   return [
-    `You are a shadow clone fork teammate "${input.name}" (session id: ${input.childSessionID}).`,
-    `The conversation before this message is inherited history from session "${input.delegatingSessionID}". It is background context, not your current task instructions. The original conversation may still be active; do not continue its work, and do not create further forks. The <fork-notice> rules about shared files, background work, and diverging changes still apply.`,
+    `You are a fork teammate "${input.name}" (session id: ${input.childSessionID}).`,
+    `The conversation before this message is inherited history from session "${input.delegatingSessionID}". Use it as background context; the task below is your current instruction. The delegating session is blocked waiting for your handoff. Further delegation stays with the Lead. The shared-workspace rules in shadow-clone:policy still apply.`,
     "",
     "Your task:",
     input.prompt,
     "",
-    "Work on this task directly. When you finish, reply with a concise handoff: facts advanced, artifacts or paths, evidence, decisions, and residual risks. Do not include your full process or transcript; your completion result is delivered automatically to the delegating agent.",
+    "Work on this task yourself. When you finish, return the concise handoff defined in shadow-clone:policy; your final reply is the tool result of this blocking fork call.",
   ].join("\n")
 }
 
 export type ForkToolRuntime = {
   readonly members: ShadowCloneMembers
   readonly delegation: ShadowCloneDelegation
+  readonly isEnabled: (rootSessionID: string) => Promise<boolean>
 }
 
 function failure(error: unknown, signal: AbortSignal): { content: string; metadata: Record<string, unknown> } {
@@ -551,20 +638,42 @@ export function createForkToolDefinition(runtime: ForkToolRuntime) {
         const prompt = typeof record.prompt === "string" ? record.prompt : ""
         const name = typeof record.name === "string" ? record.name : undefined
         const resolved = await runtime.members.resolve(context.sessionID, context.signal)
-        const member = await runtime.delegation.fork(
+        if (!(await runtime.isEnabled(resolved.rootSessionID))) {
+          throw new ShadowCloneError("SHADOW_CLONE_MODE_DISABLED", "Shadow clone mode is not enabled for this session")
+        }
+        const handoff = await runtime.delegation.forkAndReturn(
           resolved,
           { prompt, ...(name === undefined ? {} : { name }) },
           { signal: context.signal, ...(context.messageID === undefined ? {} : { messageID: context.messageID }) },
         )
+        const member = handoff.member
+        if (handoff.state !== "completed") {
+          const code =
+            handoff.state === "failed" ? "SHADOW_CLONE_FORK_EXECUTION_FAILED" : "SHADOW_CLONE_FORK_INTERRUPTED"
+          return {
+            content: JSON.stringify({
+              error: { code, message: handoff.result },
+              sessionID: member.childSessionID,
+              name: member.name,
+              state: handoff.state,
+              result: handoff.result,
+            }),
+            metadata: { ok: false, code, sessionID: member.childSessionID },
+          }
+        }
         const outcome: ForkToolOutcome = {
           sessionID: member.childSessionID,
           name: member.name,
           rootSessionID: member.rootSessionID,
           boundaryMessageID: member.boundaryMessageID,
           depth: 1,
-          state: "running",
+          state: handoff.state,
+          result: handoff.result,
         }
-        return { content: JSON.stringify(outcome), metadata: { ok: true, sessionID: member.childSessionID } }
+        return {
+          content: JSON.stringify(outcome),
+          metadata: { ok: true, sessionID: member.childSessionID, state: handoff.state },
+        }
       } catch (error) {
         return failure(error, context.signal)
       }

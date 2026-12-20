@@ -1,6 +1,6 @@
-// shadow-clone 插件入口：把官方公开插件 SDK 接到 ShadowCloneStore / ShadowClonePrompt / ShadowCloneTools /
+// shadow-clone 插件入口：把官方公开插件 SDK 接到 ShadowCloneStore / ShadowClonePrompt /
 // ShadowCloneDelegation / ShadowCloneControl / ShadowCloneRpc 上。所有键都在 shadow-clone/<rootSessionID>/... 下。
-// 不修改官方 OpenCode；fork 通过公开 HTTP API 桥接；worktree 默认关闭。
+// 不修改官方 OpenCode；fork 通过公开 HTTP API 桥接；subagent_fork 阻塞到 fork 完成；worktree 默认关闭。
 
 import { Plugin } from "@opencode/plugin"
 import { ShadowCloneCleanup } from "./src/cleanup"
@@ -23,8 +23,8 @@ import { SHADOW_CLONE_POLICY_REVISION } from "./src/policy"
 import { ShadowClonePrompt, type PromptEventLike } from "./src/prompt"
 import { SHADOW_CLONE_POLICY_DELTA_PAYLOAD, ShadowCloneRpc } from "./src/rpc"
 import { readInbox, rootPrefix, ShadowCloneStore, type StoragePort } from "./src/store"
-import { createControlToolDefinitions } from "./src/tools"
 import { describeError, shadowCloneErrorCode, ShadowCloneError, type ShadowCloneSnapshot } from "./src/types"
+import { ShadowCloneForkWaiters } from "./src/waiters"
 import { projectShadowCloneActivity, projectShadowCloneMembers, type WorkbenchInbox } from "./src/workbench"
 import { ShadowCloneWorktree } from "./src/worktree"
 
@@ -36,9 +36,6 @@ const EVENT_TYPES = [
   "session.execution.succeeded",
   "session.execution.failed",
   "session.execution.interrupted",
-  "session.inbox.enqueued",
-  "session.inbox.delivered",
-  "session.inbox.cancelled",
 ] as const
 
 const HOUSEKEEPING_INTERVAL_MS = 30 * 60_000
@@ -71,30 +68,34 @@ export default Plugin.define({
         return Array.isArray(messages) ? messages : []
       },
     }
+    const sessionContext = async (
+      input: { readonly sessionID: string },
+      options?: { readonly signal?: AbortSignal },
+    ): Promise<readonly unknown[]> => {
+      const messages = await ctx.session.context(input as never, options)
+      return Array.isArray(messages) ? messages : []
+    }
     const controlSession: ShadowCloneControlSessionPort = {
-      prompt: (input, options) => ctx.session.prompt(input as never, options),
-      synthetic: (input, options) => ctx.session.synthetic(input as never, options),
-      context: async (input, options) => {
-        const messages = await ctx.session.context(input, options)
-        return Array.isArray(messages) ? messages : []
-      },
+      context: sessionContext,
       get: (input, options) => ctx.session.get(input, options),
     }
     const delegationSession: DelegationSessionPort = {
       prompt: (input, options) => ctx.session.prompt(input as never, options),
       get: (input, options) => ctx.session.get(input, options),
+      context: sessionContext,
       remove: (input) => ctx.session.remove(input),
     }
 
     const members = new ShadowCloneMembers(store, sessionPort)
     const gate = new ShadowCloneModeGate(store, coordinator)
     const mailbox = new ShadowCloneMailbox(store, members, coordinator)
-    const control = new ShadowCloneControl(members, mailbox, controlSession, (root) => emitChanged(root))
+    const waiters = new ShadowCloneForkWaiters()
+    const control = new ShadowCloneControl(members, mailbox, controlSession, waiters, (root) => emitChanged(root))
     let emitChanged: (rootSessionID: string) => Promise<void> = async () => {}
     const prompt = new ShadowClonePrompt(members, gate, (rootSessionID) => {
       void emitChanged(rootSessionID).catch(() => undefined)
     })
-    const cleanup = new ShadowCloneCleanup(store, members, mailbox, log)
+    const cleanup = new ShadowCloneCleanup(store, members, waiters, log)
 
     const options = (ctx.options ?? {}) as Record<string, unknown>
     const adapter = createHttpForkAdapter({
@@ -105,6 +106,7 @@ export default Plugin.define({
       members,
       session: delegationSession,
       adapter,
+      waiters,
       onChanged: (root) => emitChanged(root),
     })
     const worktree = new ShadowCloneWorktree(store)
@@ -199,11 +201,12 @@ export default Plugin.define({
     const cleanups: Array<() => Promise<void> | void> = []
 
     const toolRegistration = await ctx.tool.transform((tools) => {
-      const controlTools = createControlToolDefinitions({ control, members })
-      const forkTool = createForkToolDefinition({ members, delegation })
-      for (const definition of [...controlTools, forkTool]) {
-        tools.add(definition as never)
-      }
+      const forkTool = createForkToolDefinition({
+        members,
+        delegation,
+        isEnabled: (rootSessionID) => gate.isEnabled(rootSessionID),
+      })
+      tools.add(forkTool as never)
     })
     cleanups.push(() => toolRegistration.dispose())
 
@@ -312,6 +315,7 @@ export default Plugin.define({
 
     const controller = new AbortController()
     cleanups.push(() => controller.abort())
+    cleanups.push(() => waiters.cancelAll("SHADOW_CLONE_ABORTED", "shadow clone plugin was unloaded"))
     void (async () => {
       try {
         for await (const raw of ctx.event.subscribe({ types: [...EVENT_TYPES], signal: controller.signal })) {

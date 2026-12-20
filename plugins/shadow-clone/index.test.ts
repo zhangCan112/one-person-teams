@@ -97,10 +97,10 @@ async function boot() {
 }
 
 describe("shadow-clone plugin wiring", () => {
-  test("registers direct tools, prompt hooks, start-locked RPC and token-consistent policy gating", async () => {
+  test("registers direct fork tool, prompt hooks, start-locked RPC and token-consistent policy gating", async () => {
     const booted = await boot()
     const { tools, hooks, rpcHandlers, sessions, changedEvents } = booted
-    expect([...tools.keys()].sort()).toEqual(["send_message", "subagent_fork", "wait_agent"])
+    expect([...tools.keys()].sort()).toEqual(["subagent_fork"])
     for (const tool of tools.values()) expect(tool.options?.codemode).toBe(false)
     for (const name of ["context", "compaction", "generate", "prompt"]) expect(hooks.has(name)).toBe(true)
 
@@ -118,12 +118,12 @@ describe("shadow-clone plugin wiring", () => {
       system: [{ type: "text", text: "base" }],
       tools: {
         read: {},
-        send_message: {},
+        subagent_fork: {},
       },
     }
     await hooks.get("context")!(offEvent)
     expect(offEvent.system).toEqual([{ type: "text", text: "base" }])
-    expect(Object.keys(offEvent.tools as object)).toEqual(["read", "send_message"])
+    expect(Object.keys(offEvent.tools as object)).toEqual(["read"])
 
     // 开始前写模式成功。
     const set = (await rpcHandlers.setStartMode!({ sessionID: "root", enabled: true }, call)) as {
@@ -140,12 +140,12 @@ describe("shadow-clone plugin wiring", () => {
       system: [{ type: "text", text: "base" }],
       tools: {
         read: {},
-        send_message: {},
+        subagent_fork: {},
       },
     }
     await hooks.get("context")!(onEvent)
     expect((onEvent.system as unknown[]).length).toBe(2)
-    expect((onEvent.tools as Record<string, unknown>).send_message).toBeDefined()
+    expect((onEvent.tools as Record<string, unknown>).subagent_fork).toBeDefined()
 
     const locked = (await rpcHandlers.setStartMode!({ sessionID: "root", enabled: false }, call)) as {
       ok: boolean
@@ -178,15 +178,9 @@ describe("shadow-clone plugin wiring", () => {
     }
     expect(late).toMatchObject({ ok: false, code: "SHADOW_CLONE_MODE_LOCKED" })
 
-    // send_message 通过统一接口写入 prompt 并带发送者正文；fork 缺 boundary 时直接报错、不发 HTTP 请求。
-    const sent = await tools.get("send_message")!.execute(
-      { agent: "child", message: "hello" },
-      { sessionID: "root", signal: call.signal },
-    )
-    expect(sent.metadata?.ok).toBe(true)
-    expect(booted.prompts).toHaveLength(1)
-    expect(booted.prompts[0]?.text).toContain("Message from lead (root):")
-
+    // fork 缺 boundary 时直接报错、不发 HTTP 请求；控制消息工具已移除。
+    expect(tools.get("send_message")).toBeUndefined()
+    expect(tools.get("wait_agent")).toBeUndefined()
     const badFork = await tools.get("subagent_fork")!.execute(
       { prompt: "do it" },
       { sessionID: "root", signal: call.signal },
@@ -206,7 +200,7 @@ describe("shadow-clone plugin wiring", () => {
       controlTools: string[]
     }
     expect(delta.tools).toEqual([])
-    expect(delta.controlTools).toContain("subagent_fork")
+    expect(delta.controlTools).toEqual(["subagent_fork"])
 
     await booted.cleanup?.()
     expect(booted.disposals).toContain("tools")

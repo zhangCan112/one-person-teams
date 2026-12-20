@@ -77,6 +77,8 @@ export type ShadowCloneMemberStatus = "running" | "idle" | "inactive"
 
 export type ShadowCloneMemberOutcome = "succeeded" | "failed" | "interrupted"
 
+export type ForkExecutionOutcome = "completed" | "failed" | "interrupted"
+
 export type ShadowCloneMemberModel = {
   readonly providerID: string
   readonly id: string
