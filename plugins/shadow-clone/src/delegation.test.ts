@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { DelegationSessionPort, ForkAdapter, ForkRequest, ForkResult } from "./delegation"
-import { createForkToolDefinition, forkTaskPrompt, ShadowCloneDelegation } from "./delegation"
+import { createForkToolDefinition, forkSessionTitle, forkTaskPrompt, ShadowCloneDelegation } from "./delegation"
 import { createShadowCloneStack, FakeSessions, sessionActivity } from "./test-support"
 import { ShadowCloneError } from "./types"
 import { ShadowCloneForkWaiters } from "./waiters"
@@ -8,7 +8,9 @@ import { ShadowCloneForkWaiters } from "./waiters"
 class FakeDelegationSession implements DelegationSessionPort {
   readonly prompts: Array<Record<string, unknown>> = []
   readonly removed: string[] = []
+  readonly updates: Array<{ readonly sessionID: string; readonly title: string }> = []
   failPrompt = false
+  failUpdate = false
   onPrompt?: (input: Record<string, unknown>) => void
 
   constructor(private readonly sessions: FakeSessions) {}
@@ -24,6 +26,12 @@ class FakeDelegationSession implements DelegationSessionPort {
   async remove(input: { readonly sessionID: string }): Promise<unknown> {
     this.removed.push(input.sessionID)
     await this.sessions.remove(input)
+    return undefined
+  }
+
+  async update(input: { readonly sessionID: string; readonly title: string }): Promise<unknown> {
+    if (this.failUpdate) throw new Error("update boom")
+    this.updates.push({ sessionID: input.sessionID, title: input.title })
     return undefined
   }
 
@@ -50,7 +58,7 @@ class FakeForkAdapter implements ForkAdapter {
 
 async function setup() {
   const sessions = new FakeSessions()
-  sessions.add("root")
+  sessions.add("root", { title: "Fix login" })
   sessions.add("fresh", { parentID: "root" })
   const stack = createShadowCloneStack(sessions)
   await stack.gate.setStartMode({ rootSessionID: "root", enabled: true, session: sessionActivity(sessions) })
@@ -76,9 +84,10 @@ describe("subagent_fork", () => {
     const { delegation, fake, adapter, members, storage, sessions, store, waiters } = await setup()
     const resolved = await members.resolve("root")
     fake.onPrompt = (input) => {
-      // 成员记录在首条 prompt 之前已经落盘。
+      // 成员记录在首条 prompt 之前已经落盘；官方 fork 标题已同步为工作台成员名 + 来源。
       expect(storage.map.has("shadow-clone/root/fork/fork-1")).toBe(true)
       expect(storage.map.has("shadow-clone/root/members")).toBe(true)
+      expect(fake.updates).toEqual([{ sessionID: "fork-1", title: "widget-worker (fork from Fix login)" }])
       const child = String(input.sessionID)
       sessions.add(child, {
         fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_current" } },
@@ -108,6 +117,39 @@ describe("subagent_fork", () => {
     expect(String(prompt.text)).toContain("widget-worker")
     expect((await members.getFork("fork-1"))?.name).toBe("widget-worker")
     expect((await store.getMembers("root")).members["fork-1"]?.boundaryMessageID).toBe("msg_current")
+  })
+
+  test("sets the fork session title from the recorded member name and source session", async () => {
+    const { delegation, fake, adapter, members, sessions, waiters } = await setup()
+    const resolved = await members.resolve("root")
+    fake.onPrompt = (input) => {
+      const child = String(input.sessionID)
+      sessions.add(child, {
+        fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_1" } },
+        messages: [{ type: "assistant", content: [{ type: "text", text: "done" }] }],
+      })
+      waiters.resolve(child, "completed")
+    }
+    await delegation.forkAndReturn(
+      resolved,
+      { prompt: "do work" },
+      { signal: new AbortController().signal, messageID: "msg_1" },
+    )
+    expect(fake.updates).toEqual([{ sessionID: "fork-1", title: "fork-1 (fork from Fix login)" }])
+    expect(forkSessionTitle({ name: "worker", sourceTitle: "  ", sourceSessionID: "ses_root" })).toBe(
+      "worker (fork from ses_root)",
+    )
+
+    adapter.next = async () => ({ sessionID: "fork-2", parentID: null, fork: { sessionID: "root" } })
+    fake.failUpdate = true
+    fake.updates.length = 0
+    const forkFailure = await delegation.forkAndReturn(
+      resolved,
+      { prompt: "do work again", name: "second" },
+      { signal: new AbortController().signal, messageID: "msg_1" },
+    )
+    expect(forkFailure.member.name).toBe("second")
+    expect(fake.updates).toEqual([])
   })
 
   test("rejects reserved/control-character names and duplicate names", async () => {

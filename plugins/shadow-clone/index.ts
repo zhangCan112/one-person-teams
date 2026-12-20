@@ -84,6 +84,7 @@ export default Plugin.define({
       get: (input, options) => ctx.session.get(input, options),
       context: sessionContext,
       remove: (input) => ctx.session.remove(input),
+      update: (input) => ctx.session.update(input as never),
     }
 
     const members = new ShadowCloneMembers(store, sessionPort)

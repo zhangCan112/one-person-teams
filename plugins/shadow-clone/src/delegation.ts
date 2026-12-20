@@ -389,6 +389,7 @@ export type DelegationSessionPort = {
     options?: { readonly signal?: AbortSignal },
   ) => Promise<readonly unknown[]>
   readonly remove: (input: { readonly sessionID: string }) => Promise<unknown>
+  readonly update: (input: { readonly sessionID: string; readonly title: string }) => Promise<unknown>
 }
 
 export type DelegationRuntime = {
@@ -473,6 +474,14 @@ export class ShadowCloneDelegation {
         boundaryMessageID,
         ...(typeof input.name === "string" ? { name: input.name } : {}),
       })
+      const title = forkSessionTitle({
+        name: member.name,
+        sourceTitle: resolved.session.title,
+        sourceSessionID: resolved.sessionID,
+      })
+      // 官方 session.fork 默认生成 "<源标题> (fork #N)"；这里同步为工作台记录的 Fork 名称并标注来源。
+      // 标题更新是展示增强，失败不阻断 fork。
+      await Promise.resolve(this.runtime.session.update({ sessionID: childSessionID, title })).catch(() => undefined)
       await Promise.resolve(this.runtime.onChanged?.(resolved.rootSessionID)).catch(() => undefined)
     } catch (error) {
       const cleanup = await this.cleanupSession(childSessionID)
@@ -592,6 +601,16 @@ export class ShadowCloneDelegation {
     await this.runtime.members.removeFork(rootSessionID, childSessionID)
     await Promise.resolve(this.runtime.onChanged?.(rootSessionID)).catch(() => undefined)
   }
+}
+
+export function forkSessionTitle(input: {
+  readonly name: string
+  readonly sourceTitle?: string | null
+  readonly sourceSessionID: string
+}): string {
+  const source =
+    typeof input.sourceTitle === "string" && input.sourceTitle.trim() ? input.sourceTitle.trim() : input.sourceSessionID
+  return `${input.name} (fork from ${source})`
 }
 
 export function forkTaskPrompt(input: {
