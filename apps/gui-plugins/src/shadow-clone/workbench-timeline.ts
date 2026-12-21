@@ -3,7 +3,7 @@
 // cross the boundary. Everything here is read-only metadata; no transcripts are copied into the main session.
 
 import type { ShadowCloneActivityItem, ShadowCloneSnapshot } from "./codec"
-import type { WorkbenchModel, WorkbenchNode, WorkbenchStatus } from "./workbench-model"
+import { formatClock, type WorkbenchModel, type WorkbenchNode, type WorkbenchStatus } from "./workbench-model"
 
 export type TimelineBranchKind = "fork" | "fresh"
 export type TimelineBranchStatus = "running" | "waiting" | "idle" | "succeeded" | "failed" | "interrupted"
@@ -113,9 +113,6 @@ export type TimelineModel = {
 }
 
 const TICK_COUNT = 5
-const MIN_WINDOW_MS = 8 * 60_000
-const PREFIX_PAD_RATIO = 0.06
-const MIN_PREFIX_PAD_MS = 1_000
 const MAX_MAIN_DELIVERY_LABELS = 6
 const TERMINAL_EVENT_WINDOW_MS = 10_000
 const GHOST_MIN_RATIO = 16
@@ -133,6 +130,34 @@ function round2(value: number): number {
 function nonEmpty(value: string | undefined): string | undefined {
   const trimmed = value?.trim()
   return trimmed ? trimmed : undefined
+}
+
+export function isTimelineActive(model: WorkbenchModel): boolean {
+  for (const node of model.nodes.values()) if (node.status === "running") return true
+  return false
+}
+
+function formatElapsedTick(deltaMs: number): string {
+  const seconds = Math.max(0, Math.round(deltaMs / 1000))
+  if (seconds < 60) return `+${seconds}s`
+  const totalMinutes = Math.round(seconds / 60)
+  if (totalMinutes < 60) return `+${totalMinutes}m`
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  return minutes === 0 ? `+${hours}h` : `+${hours}h ${minutes}m`
+}
+
+/** Start and end ticks show wall-clock time; ticks between them show elapsed time since the start. */
+export function timelineTickLabel(
+  model: Pick<TimelineModel, "windowStart" | "windowEnd" | "ticks">,
+  index: number,
+  locale?: string,
+): string {
+  const tick = model.ticks[index]
+  if (tick === undefined) return ""
+  if (index === 0) return formatClock(model.windowStart, locale)
+  if (index === model.ticks.length - 1) return formatClock(model.windowEnd, locale)
+  return formatElapsedTick(tick - model.windowStart)
 }
 
 function isBranchNode(node: WorkbenchNode, rootID: string): boolean {
@@ -191,23 +216,6 @@ function sortBranches(branches: readonly TimelineBranch[]): TimelineBranch[] {
   )
 }
 
-function buildWindow(input: {
-  readonly now: number
-  readonly earliest: number | undefined
-}): { readonly windowStart: number; readonly windowEnd: number; readonly ticks: readonly number[] } {
-  const { now, earliest } = input
-  const span = earliest === undefined ? 0 : Math.max(0, now - earliest)
-  const paddedStart = earliest === undefined ? now : earliest - Math.max(span * PREFIX_PAD_RATIO, MIN_PREFIX_PAD_MS)
-  const windowStart = Math.min(paddedStart, now - MIN_WINDOW_MS)
-  const windowEnd = now
-  const duration = Math.max(1, windowEnd - windowStart)
-  const ticks: number[] = []
-  for (let index = 0; index < TICK_COUNT; index++) {
-    ticks.push(index === TICK_COUNT - 1 ? windowEnd : windowStart + (duration * index) / (TICK_COUNT - 1))
-  }
-  return { windowStart, windowEnd, ticks }
-}
-
 /** Build the fork-track timeline from the explicit members and activity; unknown/missing timestamps fall back safely. */
 export function buildTimelineModel(input: {
   readonly model: WorkbenchModel
@@ -215,15 +223,16 @@ export function buildTimelineModel(input: {
 }): TimelineModel {
   const { model, snapshot } = input
   const rootID = model.rootID
-  const now = Math.max(Date.now(), snapshot.changedAt)
+  const rootNode = model.nodes.get(rootID)
   const memberByID = new Map(snapshot.members.map((member) => [member.sessionID, member]))
 
   const branchNodes = [...model.nodes.values()].filter((node) => isBranchNode(node, rootID))
   const branchIDs = new Set(branchNodes.map((node) => node.id))
+  const missingTimeFallback = rootNode && rootNode.created > 0 ? rootNode.created : snapshot.changedAt
 
   const startAtOf = (node: WorkbenchNode): number => {
     const created = node.created > 0 ? node.created : (memberByID.get(node.id)?.createdAt ?? 0)
-    return created > 0 ? created : snapshot.changedAt
+    return created > 0 ? created : missingTimeFallback
   }
   const updatedAtOf = (node: WorkbenchNode): number => {
     const updated = node.updated > 0 ? node.updated : (memberByID.get(node.id)?.updatedAt ?? 0)
@@ -246,18 +255,45 @@ export function buildTimelineModel(input: {
       branchIDs.has(item.actorSessionID),
   )
 
-  const timePoints: number[] = []
-  for (const node of branchNodes) {
-    timePoints.push(startAtOf(node), updatedAtOf(node))
-    if (node.endedAt !== undefined) timePoints.push(node.endedAt)
+  // The window covers the recorded task itself: from its earliest timestamp to the last recorded message/event.
+  const recorded: number[] = []
+  const remember = (value: number | undefined): void => {
+    if (value !== undefined && Number.isFinite(value) && value > 0) recorded.push(value)
   }
-  for (const item of [...allBranchActivity, ...rootActivity]) timePoints.push(item.at)
-  const validTimes = timePoints.filter((time) => Number.isFinite(time))
-  const earliest = validTimes.length === 0 ? undefined : Math.min(...validTimes)
-  const latest = Math.max(now, ...validTimes)
-  const { windowStart, windowEnd, ticks } = buildWindow({ now: latest, earliest })
-  const duration = Math.max(1, windowEnd - windowStart)
-  const ratioOf = (at: number): number => round2(clamp(((at - windowStart) / duration) * 100, EVENT_MARGIN_RATIO, EVENT_MAX_RATIO))
+  if (rootNode) {
+    remember(rootNode.created)
+    remember(rootNode.startedAt)
+    remember(rootNode.lastMessageAt)
+    remember(rootNode.endedAt ?? rootNode.updated)
+  }
+  for (const node of branchNodes) {
+    remember(startAtOf(node))
+    remember(node.lastMessageAt)
+    remember(updatedAtOf(node))
+    remember(node.endedAt)
+  }
+  for (const item of [...allBranchActivity, ...rootActivity]) remember(item.at)
+
+  const earliest = recorded.length === 0 ? undefined : Math.min(...recorded)
+  const latestRecorded = recorded.length === 0 ? undefined : Math.max(...recorded)
+  const active = isTimelineActive(model)
+  const windowStart = earliest ?? snapshot.changedAt
+  const windowEnd = active
+    ? Math.max(windowStart, Date.now(), latestRecorded ?? windowStart)
+    : Math.max(windowStart, latestRecorded ?? windowStart)
+  const duration = windowEnd - windowStart
+  const ticks: number[] = []
+  for (let index = 0; index < TICK_COUNT; index++) {
+    ticks.push(
+      index === 0
+        ? windowStart
+        : index === TICK_COUNT - 1
+          ? windowEnd
+          : windowStart + (duration * index) / (TICK_COUNT - 1),
+    )
+  }
+  const ratioOf = (at: number): number =>
+    duration <= 0 ? 50 : round2(clamp(((at - windowStart) / duration) * 100, EVENT_MARGIN_RATIO, EVENT_MAX_RATIO))
 
   const attention: TimelineAttentionItem[] = []
   const unsorted: TimelineBranch[] = []
@@ -314,14 +350,15 @@ export function buildTimelineModel(input: {
 
     events.sort((left, right) => left.at - right.at || left.id.localeCompare(right.id))
     const lastActivity = events[events.length - 1]
+    const observedEndAt = Math.max(startAt, updatedAt, node.lastMessageAt ?? 0, lastActivity?.at ?? startAt)
 
     let endAt: number
-    if (status === "running" || status === "waiting") {
+    if (status === "running") {
       endAt = windowEnd
-    } else if (status === "idle") {
-      endAt = Math.max(startAt, updatedAt, lastActivity?.at ?? startAt)
+    } else if (status === "idle" || status === "waiting") {
+      endAt = observedEndAt
     } else {
-      endAt = Math.max(startAt, node.endedAt ?? 0, updatedAt, lastActivity?.at ?? startAt)
+      endAt = Math.max(observedEndAt, node.endedAt ?? 0)
     }
 
     if (status === "failed" || status === "interrupted") {
@@ -355,15 +392,10 @@ export function buildTimelineModel(input: {
       position: ratioOf(event.at),
     }))
     const terminalLastEvent = projectedEvents[projectedEvents.length - 1]
-    const effectiveEnd =
-      status === "running" || status === "waiting"
-        ? windowEnd
-        : status === "idle"
-          ? Math.max(endAt, terminalLastEvent?.at ?? endAt)
-          : Math.max(endAt, terminalLastEvent?.at ?? endAt)
+    const effectiveEnd = Math.max(endAt, terminalLastEvent?.at ?? endAt)
     const effectiveStart = Math.min(startAt, terminalLastEvent?.at ?? startAt)
     const startRatio = ratioOf(effectiveStart)
-    const endRatio = status === "running" || status === "waiting" ? 100 : ratioOf(effectiveEnd)
+    const endRatio = status === "running" ? 100 : ratioOf(effectiveEnd)
 
     const branch: TimelineBranch = {
       id: node.id,

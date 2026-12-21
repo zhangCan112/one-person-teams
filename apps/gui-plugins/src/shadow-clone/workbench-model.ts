@@ -33,6 +33,7 @@ export type WorkbenchNode = {
   readonly updated: number
   readonly startedAt: number | undefined
   readonly endedAt: number | undefined
+  readonly lastMessageAt: number | undefined
   readonly cost: number
   readonly billing: WorkbenchBilling
   readonly totalTokens: number
@@ -169,6 +170,25 @@ function inferMessageText(message: SessionMessageInfo): string | undefined {
   return undefined
 }
 
+function lastMessageEndedAt(messages: readonly SessionMessageInfo[]): number | undefined {
+  let assistant = 0
+  let any = 0
+  for (const message of messages) {
+    const created = message.time?.created
+    const createdValue =
+      typeof created === "number" && Number.isFinite(created) && created > 0 ? created : 0
+    if (createdValue > any) any = createdValue
+    if (message.type !== "assistant") continue
+    const completed = message.time?.completed
+    const end =
+      typeof completed === "number" && Number.isFinite(completed) && completed > 0
+        ? completed
+        : createdValue
+    if (end > assistant) assistant = end
+  }
+  return assistant > 0 ? assistant : any > 0 ? any : undefined
+}
+
 export function latestConversationMessage(
   messages: readonly SessionMessageInfo[],
 ): WorkbenchMessage | undefined {
@@ -284,6 +304,7 @@ export function buildWorkbenchModel(input: BuildWorkbenchInput): WorkbenchModel 
     const startedAt = info?.time?.busy ?? (created || undefined)
     const ended =
       status === "running" ? undefined : Math.max(info?.time?.idle ?? updated, startedAt ?? 0) || undefined
+    const lastMessageAt = lastMessageEndedAt(input.messagesOf(member.sessionID))
     const node: WorkbenchNode = {
       id: member.sessionID,
       parentID: parentID && membersByID.has(parentID) && parentID !== member.sessionID ? parentID : undefined,
@@ -301,6 +322,7 @@ export function buildWorkbenchModel(input: BuildWorkbenchInput): WorkbenchModel 
       updated,
       startedAt,
       endedAt: ended !== undefined && startedAt !== undefined && ended > startedAt ? ended : undefined,
+      lastMessageAt,
       cost: resolved.amount,
       billing: resolved.kind,
       totalTokens: sumTokens(info?.tokens) || member.tokens || 0,

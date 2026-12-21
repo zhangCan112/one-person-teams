@@ -1013,7 +1013,7 @@
   transform: translate(0, -50%);
 }
 
-.tmw-axis-track span.tmw-axis-now {
+.tmw-axis-track span.tmw-axis-end {
   transform: translate(-100%, -50%);
   display: inline-flex;
   align-items: center;

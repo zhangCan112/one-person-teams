@@ -236,12 +236,11 @@ export default {
 
   "workbench.timeline.axis.label": "Main / branches",
   "workbench.timeline.console.title": "Progress tracks",
-  "workbench.timeline.console.hint": "Recent window · nodes are recorded events, not percentages",
+  "workbench.timeline.console.hint": "Full task duration · nodes are recorded events, not percentages",
   "workbench.timeline.legend.fork": "Fork track",
   "workbench.timeline.legend.fresh": "Fresh perspective",
   "workbench.timeline.legend.return": "Return",
   "workbench.timeline.legend.waiting": "Needs you",
-  "workbench.timeline.tick.now": "Now",
   "workbench.timeline.empty.title": "No branches yet",
   "workbench.timeline.empty.body":
     "When the main agent forks work or delegates to a fresh subagent, its track will appear here.",

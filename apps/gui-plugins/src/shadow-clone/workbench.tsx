@@ -7,6 +7,8 @@ import type definition from "./index"
 import { buildWorkbenchModel, formatClock, formatTokenCount, type WorkbenchModel } from "./workbench-model"
 import {
   buildTimelineModel,
+  isTimelineActive,
+  timelineTickLabel,
   type TimelineAttentionItem,
   type TimelineBranch,
   type TimelineBranchEvent,
@@ -48,16 +50,6 @@ function formatElapsed(totalMs: number): string {
   return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`
 }
 
-function formatTick(deltaMs: number): string {
-  const seconds = Math.max(0, Math.round(deltaMs / 1000))
-  if (seconds < 60) return `−${seconds}s`
-  const totalMinutes = Math.round(seconds / 60)
-  if (totalMinutes < 60) return `−${totalMinutes}m`
-  const hours = Math.floor(totalMinutes / 60)
-  const minutes = totalMinutes % 60
-  return minutes === 0 ? `−${hours}h` : `−${hours}h ${minutes}m`
-}
-
 function alignOf(position: number): "start" | "mid" | "end" {
   return position > 84 ? "end" : position < 14 ? "start" : "mid"
 }
@@ -79,10 +71,6 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
   const [syncing, setSyncing] = createSignal(false)
   const [selectedID, setSelectedID] = createSignal<string>()
   const [clock, setClock] = createSignal(0)
-
-  // Keeps active tracks reaching NOW while the snapshot is quiet; snapshot `changed` events still drive all state.
-  const clockTimer = setInterval(() => setClock((value) => value + 1), CLOCK_INTERVAL_MS)
-  onCleanup(() => clearInterval(clockTimer))
 
   // Re-attaches when the routed session, its location, connection state or refresh generation changes.
   createKeyed(
@@ -200,11 +188,22 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
     })
   })
 
+  const activeTask = createMemo(() => {
+    const current = model()
+    return current ? isTimelineActive(current) : false
+  })
+
+  // Only a running task advances toward the current time; an ended task stays frozen on its recorded timestamps.
+  createKeyed(activeTask, () => {
+    const timer = setInterval(() => setClock((value) => value + 1), CLOCK_INTERVAL_MS)
+    onCleanup(() => clearInterval(timer))
+  })
+
   const timeline = createMemo<TimelineModel | undefined>(() => {
-    clock()
     const snap = snapshot()
     const current = model()
     if (!snap || !current) return undefined
+    if (activeTask()) clock()
     return buildTimelineModel({ model: current, snapshot: snap })
   })
 
@@ -417,7 +416,12 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
             )}
           </For>
           <Show when={beacon}>
-            <span class="tmw-beacon" data-status={branch.status} data-kind={branch.kind} />
+            <span
+              class="tmw-beacon"
+              data-status={branch.status}
+              data-kind={branch.kind}
+              style={{ left: `${branch.status === "waiting" ? branch.endRatio : 100}%` }}
+            />
           </Show>
           <Show when={terminal}>
             <span class="tmw-cap" data-tone={branch.status === "succeeded" ? "success" : "danger"} style={{ left: `${branch.endRatio}%` }}>
@@ -623,17 +627,15 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
                     <div class="tmw-axis-label">{ctx.t("workbench.timeline.axis.label")}</div>
                     <div class="tmw-axis-track">
                       <For each={current().ticks}>
-                        {(tick, index) => (
+                        {(_tick, index) => (
                           <span
                             classList={{
                               "tmw-axis-first": index() === 0,
-                              "tmw-axis-now": index() === current().ticks.length - 1,
+                              "tmw-axis-end": index() === current().ticks.length - 1,
                             }}
                             style={{ left: `${(index() / (current().ticks.length - 1)) * 100}%` }}
                           >
-                            {index() === current().ticks.length - 1
-                              ? ctx.t("workbench.timeline.tick.now")
-                              : formatTick(current().windowEnd - tick)}
+                            {timelineTickLabel(current(), index(), locale())}
                           </span>
                         )}
                       </For>

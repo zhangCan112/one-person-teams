@@ -231,12 +231,11 @@ export default {
 
   "workbench.timeline.axis.label": "主線 / 分支",
   "workbench.timeline.console.title": "進度軌道",
-  "workbench.timeline.console.hint": "最近視窗 · 節點是記錄下來的進展，不是百分比",
+  "workbench.timeline.console.hint": "整個任務時間分布 · 節點是記錄下來的進展，不是百分比",
   "workbench.timeline.legend.fork": "Fork 分叉軌道",
   "workbench.timeline.legend.fresh": "Fresh 全新視角",
   "workbench.timeline.legend.return": "回傳",
   "workbench.timeline.legend.waiting": "需要你",
-  "workbench.timeline.tick.now": "現在",
   "workbench.timeline.empty.title": "還沒有分支",
   "workbench.timeline.empty.body": "主 Agent 分叉工作或委派 Fresh 子 Agent 後，軌道會出現在這裡。",
 

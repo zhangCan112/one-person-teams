@@ -231,12 +231,11 @@ export default {
 
   "workbench.timeline.axis.label": "主线 / 分支",
   "workbench.timeline.console.title": "进度轨道",
-  "workbench.timeline.console.hint": "最近窗口 · 节点是记录下来的进展，不是百分比",
+  "workbench.timeline.console.hint": "整个任务时间分布 · 节点是记录下来的进展，不是百分比",
   "workbench.timeline.legend.fork": "Fork 分叉轨道",
   "workbench.timeline.legend.fresh": "Fresh 全新视角",
   "workbench.timeline.legend.return": "回传",
   "workbench.timeline.legend.waiting": "需要你",
-  "workbench.timeline.tick.now": "现在",
   "workbench.timeline.empty.title": "还没有分支",
   "workbench.timeline.empty.body": "主 Agent 分叉工作或委派 Fresh 子 Agent 后，轨道会出现在这里。",
 
