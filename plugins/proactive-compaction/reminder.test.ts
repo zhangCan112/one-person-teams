@@ -137,22 +137,24 @@ describe("proactive-compaction evaluation", () => {
       state,
       usedTokens: 180_000,
       limitTokens: WIDE,
-      isSubagent: false,
     })
     expect(decision).toEqual({ action: "skip", reason: "disabled" })
     expect(state.step).toBe(0)
   })
 
-  test("skips subagent sessions", () => {
+  test("nudges non-root sessions at the compaction threshold like any other session", () => {
     const state = createSessionCompactionState()
     const decision = evaluateReminder({
       config: enabledConfig(),
       state,
-      usedTokens: 180_000,
+      usedTokens: 700_000,
       limitTokens: WIDE,
-      isSubagent: true,
     })
-    expect(decision).toEqual({ action: "skip", reason: "subagent" })
+    expect(decision.action).toBe("nudge")
+    if (decision.action === "nudge") {
+      expect(decision.text).toContain("compact_context")
+      expect(decision.text).not.toContain("subagent_fork")
+    }
   })
 
   test("does not guess window size in percent mode when limit is unknown", () => {
@@ -162,7 +164,6 @@ describe("proactive-compaction evaluation", () => {
       state,
       usedTokens: 190_000,
       limitTokens: undefined,
-      isSubagent: false,
     })
     expect(decision).toEqual({ action: "skip", reason: "unknown-window" })
   })
@@ -174,7 +175,6 @@ describe("proactive-compaction evaluation", () => {
       state,
       usedTokens: 85_000,
       limitTokens: undefined,
-      isSubagent: false,
     })
     expect(decision.action).toBe("nudge")
     if (decision.action === "nudge") {
@@ -188,13 +188,13 @@ describe("proactive-compaction evaluation", () => {
     const config = enabledConfig({ thresholdPercent: 65, cooldownSteps: 3 })
 
     // Below threshold
-    expect(evaluateReminder({ config, state, usedTokens: 600_000, limitTokens: WIDE, isSubagent: false })).toEqual({
+    expect(evaluateReminder({ config, state, usedTokens: 600_000, limitTokens: WIDE })).toEqual({
       action: "skip",
       reason: "below-threshold",
     })
 
     // First crossing at step 2 -> immediate nudge
-    const first = evaluateReminder({ config, state, usedTokens: 650_000, limitTokens: WIDE, isSubagent: false })
+    const first = evaluateReminder({ config, state, usedTokens: 650_000, limitTokens: WIDE })
     expect(first.action).toBe("nudge")
     if (first.action === "nudge") {
       expect(first.text).toContain("65%")
@@ -204,17 +204,17 @@ describe("proactive-compaction evaluation", () => {
     }
 
     // Steps 3 and 4 -> cooldown
-    expect(evaluateReminder({ config, state, usedTokens: 660_000, limitTokens: WIDE, isSubagent: false })).toEqual({
+    expect(evaluateReminder({ config, state, usedTokens: 660_000, limitTokens: WIDE })).toEqual({
       action: "skip",
       reason: "cooldown",
     })
-    expect(evaluateReminder({ config, state, usedTokens: 670_000, limitTokens: WIDE, isSubagent: false })).toEqual({
+    expect(evaluateReminder({ config, state, usedTokens: 670_000, limitTokens: WIDE })).toEqual({
       action: "skip",
       reason: "cooldown",
     })
 
     // Step 5 (5 - 2 = 3 >= cooldownSteps) -> nudges again
-    const second = evaluateReminder({ config, state, usedTokens: 680_000, limitTokens: WIDE, isSubagent: false })
+    const second = evaluateReminder({ config, state, usedTokens: 680_000, limitTokens: WIDE })
     expect(second.action).toBe("nudge")
     expect(state.nudgeCount).toBe(2)
   })
@@ -222,7 +222,7 @@ describe("proactive-compaction evaluation", () => {
   test("labels a capped threshold and nudges at the capped level", () => {
     const state = createSessionCompactionState()
     const config = enabledConfig({ thresholdPercent: 70 })
-    const decision = evaluateReminder({ config, state, usedTokens: 101_000, limitTokens: 200_000, isSubagent: false })
+    const decision = evaluateReminder({ config, state, usedTokens: 101_000, limitTokens: 200_000 })
     expect(decision.action).toBe("nudge")
     if (decision.action === "nudge") {
       expect(decision.metrics.thresholdLabel).toBe("50% (capped)")
@@ -236,7 +236,7 @@ describe("proactive-compaction evaluation", () => {
 
     state.pendingProactiveCompaction = { createdAt: 1_000 }
     expect(
-      evaluateReminder({ config, state, usedTokens: 700_000, limitTokens: WIDE, isSubagent: false, now: 2_000 }),
+      evaluateReminder({ config, state, usedTokens: 700_000, limitTokens: WIDE, now: 2_000 }),
     ).toEqual({ action: "skip", reason: "proactive-compaction-pending" })
 
     // Expired token clears automatically and allows nudging again
@@ -245,7 +245,6 @@ describe("proactive-compaction evaluation", () => {
       state,
       usedTokens: 700_000,
       limitTokens: WIDE,
-      isSubagent: false,
       now: 1_000 + PROACTIVE_COMPACTION_TOKEN_TTL_MS + 1,
     })
     expect(afterExpiry.action).toBe("nudge")
@@ -253,11 +252,11 @@ describe("proactive-compaction evaluation", () => {
 
     // Reset after compaction leaves 1 grace step before re-evaluating
     resetAfterCompaction(state)
-    expect(evaluateReminder({ config, state, usedTokens: 700_000, limitTokens: WIDE, isSubagent: false })).toEqual({
+    expect(evaluateReminder({ config, state, usedTokens: 700_000, limitTokens: WIDE })).toEqual({
       action: "skip",
       reason: "post-compaction-grace",
     })
-    expect(evaluateReminder({ config, state, usedTokens: 700_000, limitTokens: WIDE, isSubagent: false }).action).toBe(
+    expect(evaluateReminder({ config, state, usedTokens: 700_000, limitTokens: WIDE }).action).toBe(
       "nudge",
     )
   })
@@ -291,7 +290,6 @@ describe("proactive-compaction evaluation", () => {
       state,
       usedTokens: 200_000,
       limitTokens: WIDE,
-      isSubagent: false,
       shadowCloneRoot: true,
     })
     expect(decision.action).toBe("nudge")
@@ -317,7 +315,6 @@ describe("proactive-compaction evaluation", () => {
         state: createSessionCompactionState(),
         usedTokens: 200_000,
         limitTokens: WIDE,
-        isSubagent: false,
         shadowCloneRoot: false,
       }),
     ).toEqual({ action: "skip", reason: "below-threshold" })
@@ -327,7 +324,6 @@ describe("proactive-compaction evaluation", () => {
         state: createSessionCompactionState(),
         usedTokens: 200_000,
         limitTokens: WIDE,
-        isSubagent: false,
       }),
     ).toEqual({ action: "skip", reason: "below-threshold" })
   })
@@ -345,18 +341,17 @@ describe("proactive-compaction evaluation", () => {
       state,
       usedTokens: 95_000,
       limitTokens: WIDE,
-      isSubagent: false,
       shadowCloneRoot: true,
     })
     expect(first.action).toBe("nudge")
-    expect(evaluateReminder({ config, state, usedTokens: 96_000, limitTokens: WIDE, isSubagent: false, shadowCloneRoot: true })).toEqual({
+    expect(evaluateReminder({ config, state, usedTokens: 96_000, limitTokens: WIDE, shadowCloneRoot: true })).toEqual({
       action: "skip",
       reason: "cooldown",
     })
-    expect(evaluateReminder({ config, state, usedTokens: 97_000, limitTokens: WIDE, isSubagent: false, shadowCloneRoot: true }).action).toBe(
+    expect(evaluateReminder({ config, state, usedTokens: 97_000, limitTokens: WIDE, shadowCloneRoot: true }).action).toBe(
       "skip",
     )
-    expect(evaluateReminder({ config, state, usedTokens: 98_000, limitTokens: WIDE, isSubagent: false, shadowCloneRoot: true }).action).toBe(
+    expect(evaluateReminder({ config, state, usedTokens: 98_000, limitTokens: WIDE, shadowCloneRoot: true }).action).toBe(
       "nudge",
     )
   })
@@ -369,7 +364,6 @@ describe("proactive-compaction evaluation", () => {
       state,
       usedTokens: 650_000,
       limitTokens: WIDE,
-      isSubagent: false,
       shadowCloneRoot: true,
     })
     expect(decision.action).toBe("nudge")
@@ -386,7 +380,6 @@ describe("proactive-compaction evaluation", () => {
       state: createSessionCompactionState(),
       usedTokens: 650_000,
       limitTokens: WIDE,
-      isSubagent: false,
       shadowCloneRoot: false,
     })
     expect(forkMember.action).toBe("nudge")

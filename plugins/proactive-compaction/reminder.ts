@@ -84,8 +84,6 @@ export interface SessionCompactionState {
   lastCheckpointId: string | undefined
   /** 若由本功能工具触发了主动压缩，保存一次性令牌（消费或超时即清）。 */
   pendingProactiveCompaction: PendingProactiveCompaction | undefined
-  /** 是否子会话缓存（子会话不注入水位提醒）。 */
-  isSubagent: boolean | undefined
   /** 当前会话是否影分身开启树的根会话（只有它能收到 subagent_fork 提醒）。 */
   shadowCloneRoot: boolean | undefined
 }
@@ -101,7 +99,6 @@ export function createSessionCompactionState(): SessionCompactionState {
     lastContextChars: 0,
     lastCheckpointId: undefined,
     pendingProactiveCompaction: undefined,
-    isSubagent: undefined,
     shadowCloneRoot: undefined,
   }
 }
@@ -368,16 +365,14 @@ export function evaluateReminder(input: {
   readonly state: SessionCompactionState
   readonly usedTokens: number
   readonly limitTokens: number | undefined
-  readonly isSubagent: boolean
   readonly shadowCloneRoot?: boolean
   readonly now?: number
 }): ReminderDecision {
-  const { config, state, usedTokens, limitTokens, isSubagent } = input
+  const { config, state, usedTokens, limitTokens } = input
   const shadowCloneRoot = input.shadowCloneRoot === true
   const now = input.now ?? Date.now()
 
   if (!config.enabled) return { action: "skip", reason: "disabled" }
-  if (isSubagent) return { action: "skip", reason: "subagent" }
 
   state.step += 1
 

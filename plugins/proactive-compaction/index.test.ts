@@ -206,6 +206,49 @@ describe("proactive-compaction plugin integration", () => {
     }
   })
 
+  test("keeps compact_context visible, injects reminders, and accepts compaction in subagent sessions", async () => {
+    const h = await bootPlugin({ parentID: "ses_parent", modelLimit: 1_000_000 })
+    try {
+      await h.rpcHandlers.setConfig(
+        {
+          enabled: true,
+          thresholdMode: "percent",
+          thresholdPercent: 60,
+          summaryPreset: "zh-ark",
+        },
+        {},
+      )
+      const sessionID = "ses_subagent_1"
+      h.emitEvent({
+        type: "session.step.ended",
+        location: { directory: "/repo/test" },
+        data: { sessionID, tokens: { input: 650_000, output: 10_000, reasoning: 0, cache: { read: 0, write: 0 } } },
+      })
+      await new Promise((r) => setTimeout(r, 10))
+
+      const event = {
+        sessionID,
+        model: { providerID: "anthropic", id: "claude-sonnet" },
+        system: [{ type: "text", text: "sys" }],
+        tools: { [COMPACT_TOOL_NAME]: { description: "d", input: {} } },
+        messages: [{ id: "m1", role: "user", content: [{ type: "text", text: "hello" }] }],
+      }
+      await h.contextHook(event)
+
+      expect(COMPACT_TOOL_NAME in event.tools).toBe(true)
+      const parts = event.messages[0]!.content as Array<{ text: string }>
+      expect(parts).toHaveLength(2)
+      expect(parts[1]!.text).toContain("compact_context")
+
+      const tool = h.registeredTools().get(COMPACT_TOOL_NAME)!
+      const outcome = await tool.execute({}, { sessionID, signal: new AbortController().signal })
+      expect(outcome.metadata?.outcome).toBe("queued")
+      expect(h.compactCalls).toEqual([{ sessionID, delivery: "steer" }])
+    } finally {
+      await h.cleanup()
+    }
+  })
+
   test("injects reminder past threshold, isolates proactive compaction, and writes JSON-valid null keepID when keepRecentMessages is 0", async () => {
     const h = await bootPlugin({ modelLimit: 1_000_000 })
     try {

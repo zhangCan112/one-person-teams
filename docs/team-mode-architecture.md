@@ -193,7 +193,7 @@ TeamSnapshot {                   // P1 RPC 快照；members 视图待 P2/后续�
 - **显式成员表，不是“可重建派生映射”**：fork 会话不在 `parentID` 树里，必须写显式成员记录（`team/<rootSessionID>/fork/<childID>` 反向索引 + `team/<rootSessionID>/members`），且**在发送首条 prompt 之前**写入。`TeamPrompt` 只有成员表里的 fork 才解析回原 Team root；普通用户 fork 仍是独立根会话，不能继承 Team / 误判为 Team 成员。P1 已按此实现：`registerFork` 串行校验名称唯一/上限 8 后先写 fork 索引再写 members（失败回滚索引），HTTP fork 返回非平级或缺少官方 `fork` 指针时清理孤立会话并拒绝。
 - **fork-notice**：官方会在复制历史之后注入 `<fork-notice>`，位置不破坏已复制前缀但内容可能与 teammate 角色冲突。策略二选一：保留并在任务 prompt 里补角色边界，或从子会话第一条请求起稳定过滤；**不要中途才过滤/改前缀**。
 - **缓存复用是条件性的**：fork 首请求复用父前缀需要 `TeamPrompt` 把成员表内 fork 解析回原 Team root 并注入与父**完全相同**的 `team:policy` 和工具列表；agent/model（含 variant/effort）/permission 与父一致；不得把 fork 专属身份、角色说明、任务提示写进 system/tools 或复制历史之前，只追加在继承历史之后；不得因 fork 身份隐藏或改写工具 schema（能力限制放执行层）。v1 Team fork 深度限 1（二级 fork 的 affinity 会指向一级 fork，不再指原 root）。缓存命中按目标 provider 的 `cache.read/write` 指标验收，不写成保证。
-- **`parentID = null` 的插件行为差异**：fork 会话会被 `pinpoint`、`goal`、`staged-goals`、`proactive-compaction` 当顶级会话处理（例如 fork teammate 能调这些原本只有根会话可用的能力）；要么接受，要么在执行层按成员身份拒绝，**不要用隐藏工具/改 schema 的方式**处理。反过来 `proactive-compaction` 对真正 `parentID` 子会话会隐藏 `compact_context`，所以 fork 成员不能依赖官方 `parentID` 语义。
+- **`parentID = null` 的插件行为差异**：fork 会话会被 `pinpoint`、`goal`、`staged-goals` 当顶级会话处理（例如 fork teammate 能调这些原本只有根会话可用的能力）；要么接受，要么在执行层按成员身份拒绝，**不要用隐藏工具/改 schema 的方式**处理。`proactive-compaction` 对主 Agent、fork 与普通 `parentID` 子会话一视同仁，都提供水位提醒与 `compact_context`；影分身只限制 fork 不能再次 fork。
 - **存储与隐私**：fork 会复制完整历史（含附件），需要明确存储成本、清理策略与敏感内容边界。
 - **上游迁移方向**：官方 PR #47576（`subagent(fork: true)` + `sessions.fork({ parentID })`）尚未合入 2.6.3；合入后 fork child 会重新变成带 `parentID` 的官方子 Agent，届时子会话相关插件差异与缓存问题需重新评估。
 

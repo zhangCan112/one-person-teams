@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   buildSoftSummaryPrompt,
+  COMPACT_TOOL_DESCRIPTION,
   requestProactiveCompaction,
   selectKeepMessageId,
   serializeTranscriptForSummary,
@@ -8,13 +9,17 @@ import {
 } from "./compaction"
 
 describe("proactive compaction tool & summary helpers", () => {
-  test("refuses when disabled or in a subagent", async () => {
+  test("tool description only refuses disabled proactive compaction", () => {
+    expect(COMPACT_TOOL_DESCRIPTION).toContain("Refused when proactive compaction is disabled.")
+    expect(COMPACT_TOOL_DESCRIPTION).not.toContain("in a subagent")
+  })
+
+  test("refuses when disabled", async () => {
     let compacted = false
     const disabled = await requestProactiveCompaction(
       {},
       {
         isEnabled: async () => false,
-        session: async () => ({}),
         markPending: () => {},
         clearPending: () => {},
         compact: async () => {
@@ -24,21 +29,6 @@ describe("proactive compaction tool & summary helpers", () => {
     )
     expect(disabled.metadata.outcome).toBe("disabled")
     expect(compacted).toBe(false)
-
-    const sub = await requestProactiveCompaction(
-      {},
-      {
-        isEnabled: async () => true,
-        session: async () => ({ parentID: "ses_parent" }),
-        markPending: () => {},
-        clearPending: () => {},
-        compact: async () => {
-          compacted = true
-        },
-      },
-    )
-    expect(sub.metadata.outcome).toBe("subagent")
-    expect(compacted).toBe(false)
   })
 
   test("marks pending before calling compact and clears pending if compact fails", async () => {
@@ -47,7 +37,6 @@ describe("proactive compaction tool & summary helpers", () => {
       { focus: "keep migration notes", reason: "phase done" },
       {
         isEnabled: async () => true,
-        session: async () => ({}),
         markPending: (meta) => events.push(`mark:${meta.focus}`),
         clearPending: () => events.push("clear"),
         compact: async () => {
@@ -64,7 +53,6 @@ describe("proactive compaction tool & summary helpers", () => {
       { focus: "preserve API contract" },
       {
         isEnabled: async () => true,
-        session: async () => ({}),
         markPending: (meta) => okEvents.push(`mark:${meta.focus}`),
         clearPending: () => okEvents.push("clear"),
         compact: async () => {

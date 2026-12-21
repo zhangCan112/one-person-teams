@@ -10,7 +10,7 @@ export const COMPACT_TOOL_DESCRIPTION =
   "Compact this session's context in place at the next step boundary, using the proactive compaction summary prompt configured by the user. " +
   "Call it only at a clean task boundary: a subtask is completed and verified, edits or findings are written, and the earlier raw context is no longer needed. " +
   "Do not call it mid-edit, mid-debug, or while you still rely on recent raw tool output. " +
-  "The session continues from the checkpoint afterwards, so keep working once the tool returns. Refused when proactive compaction is disabled or in a subagent."
+  "The session continues from the checkpoint afterwards, so keep working once the tool returns. Refused when proactive compaction is disabled."
 
 export const COMPACT_TOOL_INPUT = {
   type: "object",
@@ -35,7 +35,6 @@ const MAX_TRANSCRIPT_CHARS = 120_000
 
 export interface ProactiveCompactionToolPorts {
   readonly isEnabled: () => Promise<boolean>
-  readonly session: () => Promise<{ readonly parentID?: string | null }>
   readonly markPending: (meta: { readonly focus?: string; readonly reason?: string }) => void
   readonly clearPending: () => void
   readonly compact: () => Promise<void>
@@ -44,7 +43,7 @@ export interface ProactiveCompactionToolPorts {
 export type ProactiveCompactionToolOutcome = {
   readonly content: string
   readonly metadata: {
-    readonly outcome: "queued" | "disabled" | "subagent" | "unavailable" | "failed"
+    readonly outcome: "queued" | "disabled" | "unavailable" | "failed"
   }
 }
 
@@ -70,7 +69,7 @@ function readOptionalText(input: unknown, key: string, max: number): string | un
   return trimmed ? trimmed.slice(0, max) : undefined
 }
 
-/** 模型调用 `compact_context` 的四步判定：开关 → 非子会话 → 登记一次性令牌 → 以 delivery:"steer" 调官方 compact。 */
+/** 模型调用 `compact_context` 的三步判定：开关 → 登记一次性令牌 → 以 delivery:"steer" 调官方 compact。 */
 export async function requestProactiveCompaction(
   input: unknown,
   ports: ProactiveCompactionToolPorts,
@@ -84,20 +83,6 @@ export async function requestProactiveCompaction(
 
   if (!enabled) {
     return toolReply("Proactive compaction is disabled in Settings › Proactive compaction. Continue working normally.", "disabled")
-  }
-
-  let session: { readonly parentID?: string | null }
-  try {
-    session = await ports.session()
-  } catch (error) {
-    return toolReply(`Proactive compaction could not read session info (${describeError(error)}).`, "unavailable")
-  }
-
-  if (session.parentID) {
-    return toolReply(
-      "Proactive compaction is only available in top-level sessions, not subagents. Finish your part and report back.",
-      "subagent",
-    )
   }
 
   const focus = readOptionalText(input, "focus", MAX_FOCUS_CHARS)

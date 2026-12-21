@@ -187,7 +187,7 @@ describe("proactive-compaction session lifecycle", () => {
     expect(h.probes).toHaveLength(0)
   })
 
-  test("子会话：隐藏工具、拒绝压缩工具且不推进提醒状态", async () => {
+  test("子会话：同样保留工具、注入提醒并可发起主动压缩", async () => {
     const h = harness()
     h.setParentID("ses_parent")
     await h.lifecycle.setConfig({ enabled: true, thresholdMode: "tokens", thresholdTokens: 10_000 })
@@ -197,19 +197,23 @@ describe("proactive-compaction session lifecycle", () => {
     })
     await h.lifecycle.context(context)
 
-    expect(COMPACT_TOOL_NAME in context.tools).toBe(false)
+    expect(COMPACT_TOOL_NAME in context.tools).toBe(true)
     expect(context.messages).toHaveLength(1)
-    expect((context.messages[0] as { content: unknown[] }).content).toHaveLength(1)
-    expect(h.probes).toHaveLength(0)
+    expect((context.messages[0] as { content: unknown[] }).content).toHaveLength(2)
+    expect(h.probes[h.probes.length - 1]).toMatchObject({ hook: "context", sessionID: "ses_child", decision: "nudge" })
 
     const outcome = await h.lifecycle.requestCompaction({}, "ses_child")
-    expect(outcome.metadata.outcome).toBe("subagent")
-    expect(h.compactCalls).toHaveLength(0)
+    expect(outcome.metadata.outcome).toBe("queued")
+    expect(h.compactCalls).toHaveLength(1)
+    expect(h.compactCalls[0]).toMatchObject({ sessionID: "ses_child" })
 
     const compaction = compactionEvent("ses_child")
     await h.lifecycle.compaction(compaction)
-    expect(compaction.result).toBeUndefined()
-    expect(h.generateCalls).toHaveLength(0)
+    expect(compaction.result).toMatchObject({
+      summary: "## Summary",
+      metadata: { source: "proactive-compaction" },
+    })
+    expect(h.generateCalls).toHaveLength(1)
   })
 
   test("影分身提醒只对根会话生效：根会话按 20% 提示 fork，fork 成员会话不再被提示 fork", async () => {

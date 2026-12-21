@@ -253,21 +253,14 @@ export function createLifecycle(ports: LifecyclePorts): SessionLifecycle {
     }
   }
 
-  const resolveSessionRole = async (
-    sessionID: string,
-    state: SessionCompactionState,
-  ): Promise<{ readonly isSubagent: boolean; readonly shadowCloneRoot: boolean }> => {
-    if (state.isSubagent !== undefined && state.shadowCloneRoot !== undefined) {
-      return { isSubagent: state.isSubagent, shadowCloneRoot: state.shadowCloneRoot }
-    }
+  const resolveShadowCloneRoot = async (sessionID: string, state: SessionCompactionState): Promise<boolean> => {
+    if (state.shadowCloneRoot !== undefined) return state.shadowCloneRoot
     try {
       const info = await ports.session.get(sessionID)
-      const isSubagent = Boolean(info?.parentID)
-      state.isSubagent = isSubagent
-      state.shadowCloneRoot = !isSubagent && isShadowCloneRootSession(sessionID, info?.metadata)
-      return { isSubagent, shadowCloneRoot: state.shadowCloneRoot }
+      state.shadowCloneRoot = isShadowCloneRootSession(sessionID, info?.metadata)
+      return state.shadowCloneRoot
     } catch {
-      return { isSubagent: state.isSubagent ?? false, shadowCloneRoot: state.shadowCloneRoot ?? false }
+      return state.shadowCloneRoot ?? false
     }
   }
 
@@ -301,7 +294,6 @@ export function createLifecycle(ports: LifecyclePorts): SessionLifecycle {
   ): Promise<ProactiveCompactionToolOutcome> =>
     requestProactiveCompaction(input, {
       isEnabled: async () => (await loadConfig()).enabled,
-      session: () => ports.session.get(sessionID, options),
       markPending: ({ focus, reason }) => {
         const state = sessionState(sessionID)
         state.pendingProactiveCompaction = { focus, reason, createdAt: now() }
@@ -327,11 +319,7 @@ export function createLifecycle(ports: LifecyclePorts): SessionLifecycle {
       if (!sessionID) return
 
       const state = sessionState(sessionID)
-      const role = await resolveSessionRole(sessionID, state)
-      if (role.isSubagent) {
-        hideCompactTool(event)
-        return
-      }
+      const shadowCloneRoot = await resolveShadowCloneRoot(sessionID, state)
 
       // steer 压缩必然先于下一次模型调用；主循环请求到来时令牌仍在，说明那次压缩没送达，令牌作废。
       if (state.pendingProactiveCompaction) state.pendingProactiveCompaction = undefined
@@ -357,8 +345,7 @@ export function createLifecycle(ports: LifecyclePorts): SessionLifecycle {
         state,
         usedTokens: current.tokens,
         limitTokens,
-        isSubagent: role.isSubagent,
-        shadowCloneRoot: role.shadowCloneRoot,
+        shadowCloneRoot,
         now: now(),
       })
 
@@ -466,9 +453,7 @@ export function createLifecycle(ports: LifecyclePorts): SessionLifecycle {
         state.pendingProactiveCompaction = undefined
         probe({ hook: "event.compaction.failed", sessionID })
       } else if (payload.type === "session.metadata.updated") {
-        if (state.isSubagent === false) {
-          state.shadowCloneRoot = isShadowCloneRootSession(sessionID, payload.data?.metadata)
-        }
+        state.shadowCloneRoot = isShadowCloneRootSession(sessionID, payload.data?.metadata)
       }
     } catch {
       // 单事件处理异常静默跳过

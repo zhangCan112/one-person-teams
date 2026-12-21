@@ -47,7 +47,7 @@ export default Plugin.define({
     // ① 工具注册：模型主动发起主动压缩的唯一入口。
     //    - 仅在总开关开启时注册，开关切换时跨实例触发 ctx.tool.reload()，确保关闭态在普通会话与 Code Mode 目录里均彻底不可见；
     //    - options.codemode = false 让它作为直接工具暴露（进 event.tools），既能让模型直接调用而不用绕道 Code Mode execute，
-    //      也能让 context 钩子在子会话中精准隐藏。
+    //      也能在关闭态由 context 钩子兜底隐藏；开启态对所有会话（含子 Agent）可用。
     try {
       const removeReloader = lifecycle.addToolReloader(async () => {
         try {

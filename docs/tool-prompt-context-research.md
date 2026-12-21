@@ -1,6 +1,8 @@
 # 工具提示词到底进不进上下文：官方 OpenCode v2.5.1 的工具定义、权限过滤与 Code Mode 调研
 
 > **2026-12-15 后续变更**：`pinpoint` 已切到 Code Mode（命名空间 `pinpoint`，短描述 `Use when you want the user to answer questions or review a plan, proposal, or any long text point by point.`）；`create_goal` 挂到 `goal` 命名空间（短描述 `Long-running goal; continues across turns until a reviewer confirms completion.`）；`compact_context` 保持直接工具（`codemode: false`）；`godot-ai` MCP 保持 Code Mode。下文记录的是切换前的调研状态。
+>
+> **后续变更**：主动压缩已取消子会话限制，`compact_context` 对主 Agent、子 Agent 与影分身 fork 均可见可用，`context` 钩子只在总开关关闭时兜底隐藏；工具描述也不再声明子会话拒绝。下文涉及“子会话隐藏 `compact_context`”的描述为当时状态。
 
 用户的问题：默认提示词里，通过自定义插件给模式/会话塞进去的工具（包括系统工具）提示词往往比较长，这些提示词是不是都会直接塞到上下文中？
 
