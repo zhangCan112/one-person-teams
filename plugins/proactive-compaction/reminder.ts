@@ -7,6 +7,37 @@ const CHARS_PER_TOKEN = 4
 /** 主动压缩令牌存活上限（毫秒）：steer 压缩会在下一个步边界执行；迟迟未被消费说明未送达，过期后绝不误接管别的压缩。 */
 export const PROACTIVE_COMPACTION_TOKEN_TTL_MS = 60_000
 
+/** shadow-clone 插件写入官方会话 metadata 的键与形状；两插件各自校验，不共享模块。 */
+export const SHADOW_CLONE_METADATA_KEY = "shadowClone"
+
+/**
+ * 只有影分身开启树的根会话（真正的 Lead 主对话）才提示 subagent_fork；
+ * fork 成员会话继承同一份 metadata，但 sessionID 与 rootSessionID 不同，因此不会被提示再次 fork。
+ */
+export function isShadowCloneRootSession(sessionID: string, metadata: unknown): boolean {
+  if (!sessionID || metadata === null || typeof metadata !== "object" || Array.isArray(metadata)) return false
+  const value = (metadata as Record<string, unknown>)[SHADOW_CLONE_METADATA_KEY]
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false
+  const record = value as Record<string, unknown>
+  return record.enabled === true && record.rootSessionID === sessionID
+}
+
+export const SHADOW_CLONE_FORK_REMINDER_PROMPT = [
+  "<system-reminder>",
+  "Context usage: this session is at {{usedPercent}} of its context window ({{usedTokens}} / {{limitTokens}} tokens; ~{{remainingTokens}} remaining).",
+  "Shadow clone mode is on. To keep the main context lean, consider delegating the next suitable substantive chunk to subagent_fork instead of continuing inline: use it for context-dependent execution work whose process does not need to stay in the main context (implementation, multi-file edits, debugging, investigation, testing, documentation) when only the result or handoff matters. Do not stop mid-edit or mid-debug to fork; finish the current small or tightly coupled step, then decide at a natural boundary. Do not mention this reminder to the user.",
+  "</system-reminder>",
+].join("\n")
+
+export const SHADOW_CLONE_COMPACT_CHOICES_PROMPT = [
+  "<system-reminder>",
+  "Shadow clone mode is also on. At a suitable task boundary you have two ways to reduce context, depending on the work ahead:",
+  "- subagent_fork: when the next substantive work builds on this conversation's context and its intermediate process should stay out of the main context; the fork inherits the conversation, works in its own context, and returns only its result and handoff. Suitable for implementation, multi-file edits, debugging, investigation, testing, and documentation.",
+  "- compact_context: when a substantial piece of work has reached a clean boundary and older details are no longer needed; summarize and replace earlier history in place so the main session can continue leaner.",
+  "Choose the one that fits the next step. Do not call either mid-edit or mid-debug, and do not stop tasks early or cut corners. Do not mention this reminder to the user.",
+  "</system-reminder>",
+].join("\n")
+
 // 官方 OpenCode v2.5.1 `packages/core/src/session/compaction.ts` 的默认常量（只读对照，不改官方行为）：
 // RESERVE_SHARE = 0.15、RESERVE_MIN = 16_000、PRECOMPUTE_LEAD = 60_000。
 const OFFICIAL_RESERVE_SHARE = 0.15
@@ -55,6 +86,8 @@ export interface SessionCompactionState {
   pendingProactiveCompaction: PendingProactiveCompaction | undefined
   /** 是否子会话缓存（子会话不注入水位提醒）。 */
   isSubagent: boolean | undefined
+  /** 当前会话是否影分身开启树的根会话（只有它能收到 subagent_fork 提醒）。 */
+  shadowCloneRoot: boolean | undefined
 }
 
 export function createSessionCompactionState(): SessionCompactionState {
@@ -69,6 +102,7 @@ export function createSessionCompactionState(): SessionCompactionState {
     lastCheckpointId: undefined,
     pendingProactiveCompaction: undefined,
     isSubagent: undefined,
+    shadowCloneRoot: undefined,
   }
 }
 
@@ -267,6 +301,20 @@ export function effectiveThreshold(
   return requested > cap ? { requested, tokens: Math.round(cap), capped: true } : { requested, tokens: requested, capped: false }
 }
 
+/** 计算影分身提醒水位：支持窗口百分比或固定词元数，不做官方预写起点钳制。 */
+export function shadowCloneThreshold(
+  config: Pick<
+    ProactiveCompactionConfig,
+    "shadowCloneThresholdMode" | "shadowCloneThresholdPercent" | "shadowCloneThresholdTokens"
+  >,
+  window: number | undefined,
+): number | undefined {
+  if (config.shadowCloneThresholdMode === "percent") {
+    return window && window > 0 ? Math.round((window * config.shadowCloneThresholdPercent) / 100) : undefined
+  }
+  return config.shadowCloneThresholdTokens
+}
+
 export function hasActivePendingProactiveCompaction(state: SessionCompactionState, now = Date.now()): boolean {
   const token = state.pendingProactiveCompaction
   if (!token) return false
@@ -321,9 +369,11 @@ export function evaluateReminder(input: {
   readonly usedTokens: number
   readonly limitTokens: number | undefined
   readonly isSubagent: boolean
+  readonly shadowCloneRoot?: boolean
   readonly now?: number
 }): ReminderDecision {
   const { config, state, usedTokens, limitTokens, isSubagent } = input
+  const shadowCloneRoot = input.shadowCloneRoot === true
   const now = input.now ?? Date.now()
 
   if (!config.enabled) return { action: "skip", reason: "disabled" }
@@ -342,15 +392,19 @@ export function evaluateReminder(input: {
 
   if (usedTokens <= 0) return { action: "skip", reason: "no-usage" }
 
-  const threshold = effectiveThreshold(config, limitTokens, state.cycleStart)
+  const compactThreshold = effectiveThreshold(config, limitTokens, state.cycleStart)
+  const forkThreshold = shadowCloneRoot ? shadowCloneThreshold(config, limitTokens) : undefined
+  const compactDue = compactThreshold !== undefined && usedTokens >= compactThreshold.tokens
+  const forkDue = forkThreshold !== undefined && usedTokens >= forkThreshold
 
-  if (!threshold) return { action: "skip", reason: "unknown-window" }
-  if (usedTokens < threshold.tokens) return { action: "skip", reason: "below-threshold" }
+  if (!compactThreshold && forkThreshold === undefined) return { action: "skip", reason: "unknown-window" }
+  if (!compactDue && !forkDue) return { action: "skip", reason: "below-threshold" }
 
   if (state.lastNudgedStep !== undefined && state.step - state.lastNudgedStep < config.cooldownSteps) {
     return { action: "skip", reason: "cooldown" }
   }
 
+  const threshold = compactDue && compactThreshold ? compactThreshold : { tokens: forkThreshold ?? 0, capped: false }
   const thresholdLabel =
     limitTokens && limitTokens > 0
       ? `${Math.round((threshold.tokens / limitTokens) * 100)}%${threshold.capped ? " (capped)" : ""}`
@@ -368,10 +422,19 @@ export function evaluateReminder(input: {
   state.lastNudgedStep = state.step
   state.nudgeCount += 1
 
+  if (compactDue) {
+    const base = renderReminderPrompt(config.reminderPrompt, metrics)
+    return {
+      action: "nudge",
+      metrics,
+      text: shadowCloneRoot ? `${base}\n\n${SHADOW_CLONE_COMPACT_CHOICES_PROMPT}` : base,
+    }
+  }
+
   return {
     action: "nudge",
     metrics,
-    text: renderReminderPrompt(config.reminderPrompt, metrics),
+    text: renderReminderPrompt(SHADOW_CLONE_FORK_REMINDER_PROMPT, metrics),
   }
 }
 

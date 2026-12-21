@@ -1980,6 +1980,7 @@ export const dict = {
     "Sync bundled plugins with `bun run plugins:sync` (or check that `-proactive-compaction` is not disabled in opencode.json), then retry.",
   "settings.proactiveCompaction.unavailable.retry": "Retry",
   "settings.proactiveCompaction.section.trigger": "Water level & proactive compaction",
+  "settings.proactiveCompaction.section.shadowClone": "Shadow clone reminder",
   "settings.proactiveCompaction.section.reminderPrompt": "Water-level reminder prompt",
   "settings.proactiveCompaction.section.summaryPrompt": "Proactive compaction summary prompt",
   "settings.proactiveCompaction.enabled.title": "Enable proactive compaction",
@@ -1996,6 +1997,15 @@ export const dict = {
   "settings.proactiveCompaction.thresholdTokens.title": "Water-level threshold",
   "settings.proactiveCompaction.thresholdTokens.description":
     "Threshold between {{min}} and {{max}} tokens.",
+  "settings.proactiveCompaction.shadowCloneThresholdMode.title": "Shadow clone threshold mode",
+  "settings.proactiveCompaction.shadowCloneThresholdMode.description":
+    "When Shadow clone mode is on, the root session is reminded to delegate suitable substantive work with subagent_fork once context reaches this threshold. Supports window percentage or fixed token count; shares the reminder cooldown.",
+  "settings.proactiveCompaction.shadowCloneThresholdPercent.title": "Shadow clone threshold",
+  "settings.proactiveCompaction.shadowCloneThresholdPercent.description":
+    "Threshold between {{min}}% and {{max}}%. Default 20%.",
+  "settings.proactiveCompaction.shadowCloneThresholdTokens.title": "Shadow clone threshold",
+  "settings.proactiveCompaction.shadowCloneThresholdTokens.description":
+    "Threshold between {{min}} and {{max}} tokens. Default 200,000.",
   "settings.proactiveCompaction.cooldown.title": "Reminder cooldown",
   "settings.proactiveCompaction.cooldown.description":
     "Minimum agent steps between reminders while above the threshold. Resets after compaction.",

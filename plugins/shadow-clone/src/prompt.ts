@@ -19,6 +19,7 @@ export class ShadowClonePrompt {
     private readonly members: ShadowCloneMembers,
     private readonly gate: ShadowCloneModeGate,
     private readonly onStarted?: (rootSessionID: string) => void,
+    private readonly onModeResolved?: (rootSessionID: string, enabled: boolean) => void,
   ) {}
 
   async apply(event: PromptEventLike): Promise<void> {
@@ -39,6 +40,7 @@ export class ShadowClonePrompt {
     try {
       const mode = await this.gate.lockIfNeeded(rootSessionID)
       enabled = mode?.enabled === true
+      if (mode) this.onModeResolved?.(rootSessionID, mode.enabled)
     } catch {
       // 读不到模式时按关闭处理。
       enabled = false

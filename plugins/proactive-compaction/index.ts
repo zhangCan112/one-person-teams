@@ -101,7 +101,13 @@ export default Plugin.define({
       void (async () => {
         try {
           const stream = ctx?.event?.subscribe?.({
-            types: ["session.step.ended", "session.step.failed", "session.compaction.ended", "session.compaction.failed"],
+            types: [
+              "session.step.ended",
+              "session.step.failed",
+              "session.compaction.ended",
+              "session.compaction.failed",
+              "session.metadata.updated",
+            ],
             signal: controller.signal,
           })
           if (!stream) return

@@ -27,6 +27,9 @@ describe("proactive-compaction config", () => {
     expect(DEFAULT_CONFIG.thresholdMode).toBe("percent")
     expect(DEFAULT_CONFIG.thresholdPercent).toBe(65)
     expect(DEFAULT_CONFIG.thresholdTokens).toBe(100_000)
+    expect(DEFAULT_CONFIG.shadowCloneThresholdMode).toBe("percent")
+    expect(DEFAULT_CONFIG.shadowCloneThresholdPercent).toBe(20)
+    expect(DEFAULT_CONFIG.shadowCloneThresholdTokens).toBe(200_000)
     expect(DEFAULT_CONFIG.cooldownSteps).toBe(5)
     expect(DEFAULT_CONFIG.keepRecentMessages).toBe(4)
     expect(DEFAULT_CONFIG.reminderPreset).toBe("balanced")
@@ -39,34 +42,46 @@ describe("proactive-compaction config", () => {
       enabled: true,
       thresholdPercent: 5,
       thresholdTokens: 100,
+      shadowCloneThresholdPercent: 1,
+      shadowCloneThresholdTokens: 100,
       cooldownSteps: 0,
       keepRecentMessages: -3,
     })
     expect(low.enabled).toBe(true)
     expect(low.thresholdPercent).toBe(LIMITS.thresholdPercent.min)
     expect(low.thresholdTokens).toBe(LIMITS.thresholdTokens.min)
+    expect(low.shadowCloneThresholdPercent).toBe(LIMITS.shadowCloneThresholdPercent.min)
+    expect(low.shadowCloneThresholdTokens).toBe(LIMITS.shadowCloneThresholdTokens.min)
     expect(low.cooldownSteps).toBe(LIMITS.cooldownSteps.min)
     expect(low.keepRecentMessages).toBe(LIMITS.keepRecentMessages.min)
 
     const high = parseStoredConfig({
       thresholdPercent: 99,
       thresholdTokens: 9_999_999,
+      shadowCloneThresholdPercent: 99,
+      shadowCloneThresholdTokens: 9_999_999,
       cooldownSteps: 999,
       keepRecentMessages: 120,
     })
     expect(high.thresholdPercent).toBe(LIMITS.thresholdPercent.max)
     expect(high.thresholdTokens).toBe(LIMITS.thresholdTokens.max)
+    expect(high.shadowCloneThresholdPercent).toBe(LIMITS.shadowCloneThresholdPercent.max)
+    expect(high.shadowCloneThresholdTokens).toBe(LIMITS.shadowCloneThresholdTokens.max)
     expect(high.cooldownSteps).toBe(LIMITS.cooldownSteps.max)
     expect(high.keepRecentMessages).toBe(LIMITS.keepRecentMessages.max)
 
     const invalid = parseStoredConfig({
       thresholdPercent: "not-a-number",
       thresholdTokens: Number.NaN,
+      shadowCloneThresholdPercent: "not-a-number",
+      shadowCloneThresholdTokens: Number.NaN,
       cooldownSteps: Number.POSITIVE_INFINITY,
       keepRecentMessages: null,
     })
     expect(invalid.thresholdPercent).toBe(DEFAULT_CONFIG.thresholdPercent)
     expect(invalid.thresholdTokens).toBe(DEFAULT_CONFIG.thresholdTokens)
+    expect(invalid.shadowCloneThresholdPercent).toBe(DEFAULT_CONFIG.shadowCloneThresholdPercent)
+    expect(invalid.shadowCloneThresholdTokens).toBe(DEFAULT_CONFIG.shadowCloneThresholdTokens)
     expect(invalid.cooldownSteps).toBe(DEFAULT_CONFIG.cooldownSteps)
     expect(invalid.keepRecentMessages).toBe(DEFAULT_CONFIG.keepRecentMessages)
   })

@@ -20,11 +20,10 @@ import type { ShadowCloneForkWaiters } from "./waiters"
 
 export const MAX_FORK_PROMPT = 32_768
 export const SUBAGENT_FORK_DESCRIPTION =
-  "Fork this conversation before the current in-flight assistant message into a fork teammate that inherits the conversation history before it, including the current user message, but not this in-flight response or tool call. " +
-  "The inherited conversation is background; your prompt becomes its task. " +
-  "This is a blocking fork-and-return call: call it as a standalone tool call, wait for the tool result, then resume main-line work with the returned concise handoff. " +
-  "In Shadow clone mode, use it for context-heavy execution work whose process should stay out of the main context; use the subagent tool for an independent clean-room perspective. " +
-  "Only the root session can call it, and a fork teammate cannot fork again. Returns the fork session id, name, state, and concise handoff in the `result` field of the JSON tool result."
+  "Delegate a task to a fork teammate that inherits this conversation: the fork is seeded with the conversation history before your current in-flight assistant message (including the current user message), but does not see this in-flight response or tool call. " +
+  "Use it when the work builds on this conversation's context and only the result matters, not the intermediate steps: the fork does the work in its own context, and you receive its result and concise handoff without bringing its process back into the main context. " +
+  "This is a blocking fork-and-return call: call it as a standalone tool call, wait for the tool result, then continue from the main session with the returned handoff. Expect the main session to pause while the fork works; prefer it over doing context-dependent execution inline or in a fresh subagent. " +
+  "Use the subagent tool when the task needs a clean, independent context instead. Only the root session can call it, and a fork teammate cannot fork again. Returns the fork session id, name, state, and concise handoff in the `result` field of the JSON tool result."
 
 export const SUBAGENT_FORK_INPUT = {
   type: "object",
@@ -32,7 +31,7 @@ export const SUBAGENT_FORK_INPUT = {
     prompt: {
       type: "string",
       description:
-        "Task for the fork teammate, appended after the inherited history and role boundary. The teammate sees the conversation history before the fork point (including the current user message), but not the current in-flight assistant message or tool call. Maximum 32768 characters.",
+        "Task for the fork teammate, appended after the inherited history and role boundary. The fork already sees the conversation history before the fork point (including the current user message), so build on it and state only what is new; it does not see the current in-flight assistant message or tool call. Maximum 32768 characters.",
     },
     name: {
       type: "string",
@@ -626,7 +625,7 @@ export function forkTaskPrompt(input: {
     "Your task:",
     input.prompt,
     "",
-    "Work on this task yourself. When you finish, return the concise handoff defined in shadow-clone:policy; your final reply is the tool result of this blocking fork call.",
+    "Work on this task in your branch; use parallel tool calls as useful. When you finish, return the concise handoff defined in shadow-clone:policy; your final reply is the tool result of this blocking fork call.",
   ].join("\n")
 }
 

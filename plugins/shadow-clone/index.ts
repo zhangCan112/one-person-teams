@@ -93,9 +93,47 @@ export default Plugin.define({
     const waiters = new ShadowCloneForkWaiters()
     const control = new ShadowCloneControl(members, mailbox, controlSession, waiters, (root) => emitChanged(root))
     let emitChanged: (rootSessionID: string) => Promise<void> = async () => {}
-    const prompt = new ShadowClonePrompt(members, gate, (rootSessionID) => {
-      void emitChanged(rootSessionID).catch(() => undefined)
-    })
+    // 把影分身模式镜像到官方会话 metadata，供其它服务端插件（如主动压缩）只读判断；
+    // 只写根会话，fork 成员继承同一份 metadata 但 sessionID 与 rootSessionID 不同，不会收到再次 fork 的提醒。
+    const publishedModes = new Map<string, boolean>()
+    const publishModeMetadata = async (sessionID: string, enabled: boolean): Promise<void> => {
+      if (publishedModes.get(sessionID) === enabled) return
+      try {
+        const info = (await sessionPort.get({ sessionID })) as { metadata?: unknown } | undefined
+        const current =
+          typeof info?.metadata === "object" && info.metadata !== null && !Array.isArray(info.metadata)
+            ? ({ ...(info.metadata as Record<string, unknown>) } as Record<string, unknown>)
+            : {}
+        const existing = current.shadowClone
+        if (
+          typeof existing === "object" &&
+          existing !== null &&
+          !Array.isArray(existing) &&
+          (existing as Record<string, unknown>).enabled === enabled &&
+          (existing as Record<string, unknown>).rootSessionID === sessionID
+        ) {
+          publishedModes.set(sessionID, enabled)
+          return
+        }
+        await ctx.session.update({
+          sessionID,
+          metadata: { ...current, shadowClone: { enabled, rootSessionID: sessionID } },
+        } as never)
+        publishedModes.set(sessionID, enabled)
+      } catch (error) {
+        log("publish session metadata", describeError(error))
+      }
+    }
+    const prompt = new ShadowClonePrompt(
+      members,
+      gate,
+      (rootSessionID) => {
+        void emitChanged(rootSessionID).catch(() => undefined)
+      },
+      (rootSessionID, enabled) => {
+        void publishModeMetadata(rootSessionID, enabled)
+      },
+    )
     const cleanup = new ShadowCloneCleanup(store, members, waiters, log)
 
     const options = (ctx.options ?? {}) as Record<string, unknown>
@@ -261,12 +299,13 @@ export default Plugin.define({
           if (resolved.sessionID !== resolved.rootSessionID) {
             throw new ShadowCloneError("SHADOW_CLONE_LEAD_REQUIRED", "Shadow clone mode can only be set from the root session")
           }
-          await gate.setStartMode({
+          const mode = await gate.setStartMode({
             rootSessionID: parsed.sessionID,
             enabled: parsed.enabled,
             session: activityPort,
             signal: call.signal,
           })
+          await publishModeMetadata(parsed.sessionID, mode.enabled)
           const snapshot = await snapshotFor(parsed.sessionID, call.signal)
           await emitChanged(parsed.sessionID).catch(() => undefined)
           return { ok: true, snapshot }
@@ -325,7 +364,10 @@ export default Plugin.define({
             if (!(await mailbox.claimEvent(directory, event))) continue
             if (event.type === "session.deleted") {
               const sessionID = typeof event.data?.sessionID === "string" ? event.data.sessionID : ""
-              if (sessionID) await cleanup.handleDeleted(sessionID)
+              if (sessionID) {
+                publishedModes.delete(sessionID)
+                await cleanup.handleDeleted(sessionID)
+              }
               continue
             }
             if (event.type === "session.execution.started") {

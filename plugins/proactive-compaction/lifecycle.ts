@@ -23,6 +23,7 @@ import {
   estimateCurrentTokens,
   evaluateReminder,
   hasActivePendingProactiveCompaction,
+  isShadowCloneRootSession,
   measureContextChars,
   readStepTokens,
   resetAfterCompaction,
@@ -50,7 +51,10 @@ export type ModelsPort = {
   list(): Promise<unknown> | unknown
 }
 
-export type SessionInfo = { readonly parentID?: string | null }
+export type SessionInfo = {
+  readonly parentID?: string | null
+  readonly metadata?: Readonly<Record<string, unknown>>
+}
 
 export type SessionOptions = { readonly signal?: AbortSignal }
 
@@ -249,14 +253,21 @@ export function createLifecycle(ports: LifecyclePorts): SessionLifecycle {
     }
   }
 
-  const resolveIsSubagent = async (sessionID: string, state: SessionCompactionState): Promise<boolean> => {
-    if (state.isSubagent !== undefined) return state.isSubagent
+  const resolveSessionRole = async (
+    sessionID: string,
+    state: SessionCompactionState,
+  ): Promise<{ readonly isSubagent: boolean; readonly shadowCloneRoot: boolean }> => {
+    if (state.isSubagent !== undefined && state.shadowCloneRoot !== undefined) {
+      return { isSubagent: state.isSubagent, shadowCloneRoot: state.shadowCloneRoot }
+    }
     try {
       const info = await ports.session.get(sessionID)
-      state.isSubagent = Boolean(info?.parentID)
-      return state.isSubagent
+      const isSubagent = Boolean(info?.parentID)
+      state.isSubagent = isSubagent
+      state.shadowCloneRoot = !isSubagent && isShadowCloneRootSession(sessionID, info?.metadata)
+      return { isSubagent, shadowCloneRoot: state.shadowCloneRoot }
     } catch {
-      return false
+      return { isSubagent: state.isSubagent ?? false, shadowCloneRoot: state.shadowCloneRoot ?? false }
     }
   }
 
@@ -316,8 +327,8 @@ export function createLifecycle(ports: LifecyclePorts): SessionLifecycle {
       if (!sessionID) return
 
       const state = sessionState(sessionID)
-      const isSubagent = await resolveIsSubagent(sessionID, state)
-      if (isSubagent) {
+      const role = await resolveSessionRole(sessionID, state)
+      if (role.isSubagent) {
         hideCompactTool(event)
         return
       }
@@ -346,7 +357,8 @@ export function createLifecycle(ports: LifecyclePorts): SessionLifecycle {
         state,
         usedTokens: current.tokens,
         limitTokens,
-        isSubagent,
+        isSubagent: role.isSubagent,
+        shadowCloneRoot: role.shadowCloneRoot,
         now: now(),
       })
 
@@ -453,6 +465,10 @@ export function createLifecycle(ports: LifecyclePorts): SessionLifecycle {
       } else if (payload.type === "session.compaction.failed") {
         state.pendingProactiveCompaction = undefined
         probe({ hook: "event.compaction.failed", sessionID })
+      } else if (payload.type === "session.metadata.updated") {
+        if (state.isSubagent === false) {
+          state.shadowCloneRoot = isShadowCloneRootSession(sessionID, payload.data?.metadata)
+        }
       }
     } catch {
       // 单事件处理异常静默跳过

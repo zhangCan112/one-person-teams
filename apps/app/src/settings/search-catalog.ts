@@ -365,7 +365,7 @@ export const serverSettings: Entry<SettingsServerTab | "servers">[] = [
     tab: "proactive-compaction",
     label: "settings.proactiveCompaction.title",
     description: "settings.proactiveCompaction.description",
-    keywords: "proactive compaction proactive compaction threshold water level summary prompt keep recent",
+    keywords: "proactive compaction proactive compaction threshold water level summary prompt keep recent shadow clone subagent_fork fork",
   },
   { tab: "extensions", label: "settings.tab.extensions" },
   {

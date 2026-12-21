@@ -752,6 +752,71 @@ export const SettingsProactiveCompaction: Component = () => {
               </SettingsList>
             </section>
 
+            <section class="settings-section">
+              <h3 class="settings-section-title">{language.t("settings.proactiveCompaction.section.shadowClone")}</h3>
+              <SettingsList>
+                <SettingsRow
+                  title={language.t("settings.proactiveCompaction.shadowCloneThresholdMode.title")}
+                  description={language.t("settings.proactiveCompaction.shadowCloneThresholdMode.description")}
+                >
+                  <Select
+                    data-action="settings-proactive-compaction-shadow-clone-threshold-mode"
+                    options={thresholdModeOptions()}
+                    current={thresholdModeOptions().find((opt) => opt.value === config().shadowCloneThresholdMode)}
+                    value={(opt) => opt.value}
+                    label={(opt) => opt.label}
+                    disabled={!active()}
+                    placement="bottom-end"
+                    gutter={6}
+                    onSelect={(opt) => opt && patchConfig({ shadowCloneThresholdMode: opt.value })}
+                  />
+                </SettingsRow>
+
+                <Show
+                  when={config().shadowCloneThresholdMode === "percent"}
+                  fallback={
+                    <SettingsRow
+                      title={language.t("settings.proactiveCompaction.shadowCloneThresholdTokens.title")}
+                      description={language.t("settings.proactiveCompaction.shadowCloneThresholdTokens.description", {
+                        min: LIMITS.shadowCloneThresholdTokens.min.toLocaleString(),
+                        max: LIMITS.shadowCloneThresholdTokens.max.toLocaleString(),
+                      })}
+                    >
+                      <NumericField
+                        action="settings-proactive-compaction-shadow-clone-threshold-tokens"
+                        value={config().shadowCloneThresholdTokens}
+                        min={LIMITS.shadowCloneThresholdTokens.min}
+                        max={LIMITS.shadowCloneThresholdTokens.max}
+                        unit="tokens"
+                        disabled={!active()}
+                        ariaLabel={language.t("settings.proactiveCompaction.shadowCloneThresholdTokens.title")}
+                        onCommit={(shadowCloneThresholdTokens) => patchConfig({ shadowCloneThresholdTokens })}
+                      />
+                    </SettingsRow>
+                  }
+                >
+                  <SettingsRow
+                    title={language.t("settings.proactiveCompaction.shadowCloneThresholdPercent.title")}
+                    description={language.t("settings.proactiveCompaction.shadowCloneThresholdPercent.description", {
+                      min: String(LIMITS.shadowCloneThresholdPercent.min),
+                      max: String(LIMITS.shadowCloneThresholdPercent.max),
+                    })}
+                  >
+                    <NumericField
+                      action="settings-proactive-compaction-shadow-clone-threshold-percent"
+                      value={config().shadowCloneThresholdPercent}
+                      min={LIMITS.shadowCloneThresholdPercent.min}
+                      max={LIMITS.shadowCloneThresholdPercent.max}
+                      unit="%"
+                      disabled={!active()}
+                      ariaLabel={language.t("settings.proactiveCompaction.shadowCloneThresholdPercent.title")}
+                      onCommit={(shadowCloneThresholdPercent) => patchConfig({ shadowCloneThresholdPercent })}
+                    />
+                  </SettingsRow>
+                </Show>
+              </SettingsList>
+            </section>
+
             <PromptSection
               kind="reminder"
               config={config()}

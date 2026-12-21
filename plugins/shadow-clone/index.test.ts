@@ -49,6 +49,11 @@ async function boot() {
         if (!info) throw new Error("not found")
         return info
       },
+      update: async (input: { readonly sessionID: string; readonly metadata?: Record<string, unknown> }) => {
+        const info = sessions.get(input.sessionID)
+        if (!info) throw new Error("not found")
+        if (input.metadata !== undefined) info.metadata = { ...(info.metadata as Record<string, unknown> | undefined), ...input.metadata }
+      },
       context: async (input: { readonly sessionID: string }) => {
         const info = sessions.get(input.sessionID)
         if (!info) throw new Error("not found")
@@ -133,6 +138,9 @@ describe("shadow-clone plugin wiring", () => {
     expect(set.ok).toBe(true)
     expect(set.snapshot?.mode).toMatchObject({ enabled: true, locked: false })
     expect(changedEvents.length).toBeGreaterThanOrEqual(1)
+    expect(sessions.get("root")?.metadata).toEqual({
+      shadowClone: { enabled: true, rootSessionID: "root" },
+    })
 
     // 首个请求注入 policy 并锁定模式。
     const onEvent: Record<string, unknown> = {

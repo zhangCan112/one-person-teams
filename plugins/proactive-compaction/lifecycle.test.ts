@@ -212,6 +212,59 @@ describe("proactive-compaction session lifecycle", () => {
     expect(h.generateCalls).toHaveLength(0)
   })
 
+  test("影分身提醒只对根会话生效：根会话按 20% 提示 fork，fork 成员会话不再被提示 fork", async () => {
+    const h = harness()
+    await h.lifecycle.setConfig({ enabled: true })
+    const huge = "x".repeat(900_000)
+
+    h.setSessionGet(async (sessionID) => ({
+      parentID: undefined,
+      metadata: { shadowClone: { enabled: true, rootSessionID: "ses_shadow_root" } },
+    }))
+    const root = contextEvent("ses_shadow_root", {
+      messages: [{ id: "u1", role: "user", content: [{ type: "text", text: huge }] }],
+    })
+    await h.lifecycle.context(root)
+    expect(h.probes[h.probes.length - 1]).toMatchObject({ hook: "context", decision: "nudge" })
+    expect((root.messages[0] as { content: unknown[] }).content).toHaveLength(2)
+    const rootContent = (root.messages[0] as { content: Array<{ text?: string }> }).content
+    expect(rootContent[1]?.text).toContain("subagent_fork")
+
+    const fork = contextEvent("ses_shadow_fork", {
+      messages: [{ id: "u1", role: "user", content: [{ type: "text", text: huge }] }],
+    })
+    await h.lifecycle.context(fork)
+    expect(h.probes[h.probes.length - 1]).toMatchObject({ hook: "context", decision: "skip", reason: "below-threshold" })
+    expect((fork.messages[0] as { content: unknown[] }).content).toHaveLength(1)
+  })
+
+  test("影分身模式 metadata 更新事件能让旧会话随后获得 fork 提醒", async () => {
+    const h = harness()
+    await h.lifecycle.setConfig({ enabled: true })
+    const huge = "x".repeat(900_000)
+    const sessionID = "ses_old_shadow"
+    let metadata: Record<string, unknown> | undefined
+
+    h.setSessionGet(async (id) => ({ parentID: undefined, metadata }))
+    const first = contextEvent(sessionID, {
+      messages: [{ id: "u1", role: "user", content: [{ type: "text", text: huge }] }],
+    })
+    await h.lifecycle.context(first)
+    expect(h.probes[h.probes.length - 1]).toMatchObject({ hook: "context", decision: "skip", reason: "below-threshold" })
+
+    h.lifecycle.event({
+      type: "session.metadata.updated",
+      location: { directory: "/repo/test" },
+      data: { sessionID, metadata: { shadowClone: { enabled: true, rootSessionID: sessionID } } },
+    })
+    const second = contextEvent(sessionID, {
+      messages: [{ id: "u1", role: "user", content: [{ type: "text", text: huge }] }],
+    })
+    await h.lifecycle.context(second)
+    expect(h.probes[h.probes.length - 1]).toMatchObject({ hook: "context", decision: "nudge" })
+    expect((second.messages[0] as { content: unknown[] }).content).toHaveLength(2)
+  })
+
   test("摘要超时：中止生成、不设摘要结果并回落官方默认压缩", async () => {
     const h = harness()
     await h.lifecycle.setConfig({ enabled: true })

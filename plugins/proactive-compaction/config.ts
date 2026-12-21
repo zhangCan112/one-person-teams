@@ -40,6 +40,12 @@ export interface ProactiveCompactionConfig {
   readonly thresholdPercent: number
   /** 绝对词元水位（10_000–1_000_000，默认 100_000）。 */
   readonly thresholdTokens: number
+  /** 影分身提醒水位线模式：仅在影分身模式开启的根会话生效；按窗口百分比或固定词元数。 */
+  readonly shadowCloneThresholdMode: ThresholdMode
+  /** 影分身提醒百分比水位（5–85，默认 20）。 */
+  readonly shadowCloneThresholdPercent: number
+  /** 影分身提醒绝对词元水位（10_000–1_000_000，默认 200_000）。 */
+  readonly shadowCloneThresholdTokens: number
   /** 提醒冷却步数：首次越线立刻提醒，此后至少间隔 N 步且仍在水位上再提醒（1–50，默认 5）。 */
   readonly cooldownSteps: number
   /** 主动压缩后原样保留最近末尾的消息条数（0–30，默认 4；0 表示不额外保留尾部原文）。 */
@@ -61,6 +67,8 @@ export interface ProactiveCompactionConfig {
 export const LIMITS = {
   thresholdPercent: { min: 20, max: 85, default: 65 },
   thresholdTokens: { min: 10_000, max: 1_000_000, default: 100_000 },
+  shadowCloneThresholdPercent: { min: 5, max: 85, default: 20 },
+  shadowCloneThresholdTokens: { min: 10_000, max: 1_000_000, default: 200_000 },
   cooldownSteps: { min: 1, max: 50, default: 5 },
   keepRecentMessages: { min: 0, max: 30, default: 4 },
   maxPromptChars: 8_000,
@@ -147,6 +155,23 @@ const CONFIG_FIELDS = {
     min: LIMITS.thresholdTokens.min,
     max: LIMITS.thresholdTokens.max,
     default: LIMITS.thresholdTokens.default,
+  },
+  shadowCloneThresholdMode: {
+    kind: "enum",
+    values: ["percent", "tokens"],
+    default: "percent",
+  },
+  shadowCloneThresholdPercent: {
+    kind: "int",
+    min: LIMITS.shadowCloneThresholdPercent.min,
+    max: LIMITS.shadowCloneThresholdPercent.max,
+    default: LIMITS.shadowCloneThresholdPercent.default,
+  },
+  shadowCloneThresholdTokens: {
+    kind: "int",
+    min: LIMITS.shadowCloneThresholdTokens.min,
+    max: LIMITS.shadowCloneThresholdTokens.max,
+    default: LIMITS.shadowCloneThresholdTokens.default,
   },
   cooldownSteps: {
     kind: "int",

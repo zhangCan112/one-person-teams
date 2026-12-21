@@ -7,13 +7,17 @@ import {
   effectiveThreshold,
   estimateCurrentTokens,
   evaluateReminder,
+  isShadowCloneRootSession,
   measureContextChars,
   officialCeiling,
   officialPrecomputeStart,
   readStepTokens,
   resetAfterCompaction,
   resolveInputWindow,
+  shadowCloneThreshold,
   PROACTIVE_COMPACTION_TOKEN_TTL_MS,
+  SHADOW_CLONE_COMPACT_CHOICES_PROMPT,
+  SHADOW_CLONE_FORK_REMINDER_PROMPT,
   type MutableRequestMessage,
 } from "./reminder"
 
@@ -256,6 +260,140 @@ describe("proactive-compaction evaluation", () => {
     expect(evaluateReminder({ config, state, usedTokens: 700_000, limitTokens: WIDE, isSubagent: false }).action).toBe(
       "nudge",
     )
+  })
+
+  test("resolves the shadow clone threshold in percent or fixed token mode", () => {
+    expect(shadowCloneThreshold(enabledConfig(), WIDE)).toBe(200_000)
+    expect(
+      shadowCloneThreshold(enabledConfig({ shadowCloneThresholdMode: "percent", shadowCloneThresholdPercent: 20 }), 1_000_000),
+    ).toBe(200_000)
+    expect(
+      shadowCloneThreshold(enabledConfig({ shadowCloneThresholdMode: "tokens", shadowCloneThresholdTokens: 123_456 }), undefined),
+    ).toBe(123_456)
+    expect(
+      shadowCloneThreshold(enabledConfig({ shadowCloneThresholdMode: "percent" }), undefined),
+    ).toBeUndefined()
+  })
+
+  test("recognizes only the shadow clone root session metadata, not fork members or disabled trees", () => {
+    expect(isShadowCloneRootSession("ses_root", { shadowClone: { enabled: true, rootSessionID: "ses_root" } })).toBe(true)
+    expect(isShadowCloneRootSession("ses_fork", { shadowClone: { enabled: true, rootSessionID: "ses_root" } })).toBe(false)
+    expect(isShadowCloneRootSession("ses_root", { shadowClone: { enabled: false, rootSessionID: "ses_root" } })).toBe(false)
+    expect(isShadowCloneRootSession("ses_root", {})).toBe(false)
+    expect(isShadowCloneRootSession("ses_root", undefined)).toBe(false)
+  })
+
+  test("nudges shadow clone root at the 20% default with fork-only guidance before the compaction threshold", () => {
+    const state = createSessionCompactionState()
+    const config = enabledConfig()
+    const decision = evaluateReminder({
+      config,
+      state,
+      usedTokens: 200_000,
+      limitTokens: WIDE,
+      isSubagent: false,
+      shadowCloneRoot: true,
+    })
+    expect(decision.action).toBe("nudge")
+    if (decision.action === "nudge") {
+      expect(SHADOW_CLONE_FORK_REMINDER_PROMPT).toContain("{{usedTokens}}")
+      expect(decision.text).toContain("Shadow clone mode is on")
+      expect(decision.text).toContain("subagent_fork")
+      expect(decision.text).not.toContain("{{")
+      expect(decision.text).toContain("200k")
+      expect(decision.text).toContain("1M")
+      expect(decision.text).toContain("800k")
+      expect(decision.text).toContain("20%")
+      expect(decision.text).not.toContain("compact_context")
+      expect(decision.text).not.toContain(SHADOW_CLONE_COMPACT_CHOICES_PROMPT)
+    }
+  })
+
+  test("does not nudge fork members or non-shadow-clone sessions at the shadow threshold", () => {
+    const config = enabledConfig()
+    expect(
+      evaluateReminder({
+        config,
+        state: createSessionCompactionState(),
+        usedTokens: 200_000,
+        limitTokens: WIDE,
+        isSubagent: false,
+        shadowCloneRoot: false,
+      }),
+    ).toEqual({ action: "skip", reason: "below-threshold" })
+    expect(
+      evaluateReminder({
+        config,
+        state: createSessionCompactionState(),
+        usedTokens: 200_000,
+        limitTokens: WIDE,
+        isSubagent: false,
+      }),
+    ).toEqual({ action: "skip", reason: "below-threshold" })
+  })
+
+  test("supports absolute token threshold for the shadow clone reminder and shared cooldown", () => {
+    const state = createSessionCompactionState()
+    const config = enabledConfig({
+      thresholdPercent: 80,
+      shadowCloneThresholdMode: "tokens",
+      shadowCloneThresholdTokens: 90_000,
+      cooldownSteps: 3,
+    })
+    const first = evaluateReminder({
+      config,
+      state,
+      usedTokens: 95_000,
+      limitTokens: WIDE,
+      isSubagent: false,
+      shadowCloneRoot: true,
+    })
+    expect(first.action).toBe("nudge")
+    expect(evaluateReminder({ config, state, usedTokens: 96_000, limitTokens: WIDE, isSubagent: false, shadowCloneRoot: true })).toEqual({
+      action: "skip",
+      reason: "cooldown",
+    })
+    expect(evaluateReminder({ config, state, usedTokens: 97_000, limitTokens: WIDE, isSubagent: false, shadowCloneRoot: true }).action).toBe(
+      "skip",
+    )
+    expect(evaluateReminder({ config, state, usedTokens: 98_000, limitTokens: WIDE, isSubagent: false, shadowCloneRoot: true }).action).toBe(
+      "nudge",
+    )
+  })
+
+  test("at the compaction threshold, root sessions get both fork and compact guidance with scenarios", () => {
+    const state = createSessionCompactionState()
+    const config = enabledConfig({ thresholdPercent: 65 })
+    const decision = evaluateReminder({
+      config,
+      state,
+      usedTokens: 650_000,
+      limitTokens: WIDE,
+      isSubagent: false,
+      shadowCloneRoot: true,
+    })
+    expect(decision.action).toBe("nudge")
+    if (decision.action === "nudge") {
+      expect(decision.text).toContain("compact_context")
+      expect(decision.text).toContain(SHADOW_CLONE_COMPACT_CHOICES_PROMPT)
+      expect(decision.text).toContain("subagent_fork")
+      expect(decision.text).toContain("two ways to reduce context")
+      expect(decision.text).toContain("implementation, multi-file edits, debugging")
+      expect(decision.text).toContain("clean boundary")
+    }
+    const forkMember = evaluateReminder({
+      config,
+      state: createSessionCompactionState(),
+      usedTokens: 650_000,
+      limitTokens: WIDE,
+      isSubagent: false,
+      shadowCloneRoot: false,
+    })
+    expect(forkMember.action).toBe("nudge")
+    if (forkMember.action === "nudge") {
+      expect(forkMember.text).toContain("compact_context")
+      expect(forkMember.text).not.toContain("subagent_fork")
+    }
   })
 
   test("appends reminder at message tail without mutating earlier messages", () => {

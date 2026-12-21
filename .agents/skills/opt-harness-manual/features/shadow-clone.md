@@ -1,6 +1,6 @@
 # 影分身模式（Shadow clone mode）与影分身工作台
 
-会话启动选项、提示词变更说明与影分身工作台：在新建会话输入框底部控制行或已创建但未开始的会话 composer 中选择是否开启影分身模式；会话开始后锁定只读。开启后首条请求注入固定的 `shadow-clone:policy`，引导主 Agent 按隔离收益主动使用上下文隔离提升效率（不强制每个任务委派，小任务或耦合步骤可直接处理）：`subagent_fork` 是阻塞式 fork-and-return 交接（仅根会话可调用、fork 深度限制 1；fork 切在当前 in-flight assistant 消息之前，继承此前历史含当前用户消息，主会话等待其执行完并直接拿到最终交接结果，回主线核对事实后继续），需要独立视角的探索或评审用 fresh `subagent`（保持原有用法，不限制）。`subagent_fork` 只在影分身模式开启时暴露，模式关闭时从 tools 隐藏、执行时也会拒绝；非根成员因前缀缓存一致性仍看到同一工具配置，由执行层深度限制拒绝。开启影分身模式的会话顶部页面条会出现「影分身」工作台：深色主上下文护盾 + 全宽「进度轨道」（Fork 分身继承前缀虚线、Fresh 子 Agent 全新上下文虚线、真实状态带与回传节点）+ 需要主 Agent 卡片 + 拉近镜头抽屉。服务端逻辑、fork 委派、完成交接等待与成员/动态快照属 [plugins/shadow-clone](../../../../plugins/shadow-clone/index.ts)。
+会话启动选项、提示词变更说明与影分身工作台：在新建会话输入框底部控制行或已创建但未开始的会话 composer 中选择是否开启影分身模式；会话开始后锁定只读。开启后首条请求注入固定的 `shadow-clone:policy`，引导主 Agent 主动使用上下文隔离：对建立在当前对话上下文之上、只关心结果而不关心中间过程的工作，默认交给 `subagent_fork`（阻塞式 fork-and-return：仅根会话可调用、fork 深度限制 1；fork 切在当前 in-flight assistant 消息之前，继承此前历史含当前用户消息，主会话等待其执行完并直接拿到最终交接结果，中间过程留在分支里，回主线核对事实后继续；小步骤或紧耦合改动可直接处理）；需要干净独立上下文的探索或评审用 fresh `subagent`（保持原有行为）。`subagent_fork` 只在影分身模式开启时暴露，模式关闭时从 tools 隐藏、执行时也会拒绝；非根成员因前缀缓存一致性仍看到同一工具配置，由执行层深度限制拒绝。开启影分身模式的会话顶部页面条会出现「影分身」工作台：深色主上下文护盾 + 全宽「进度轨道」（Fork 分身继承前缀虚线、Fresh 子 Agent 全新上下文虚线、真实状态带与回传节点）+ 需要主 Agent 卡片 + 拉近镜头抽屉。服务端逻辑、fork 委派、完成交接等待与成员/动态快照属 [plugins/shadow-clone](../../../../plugins/shadow-clone/index.ts)。
 
 ## 入口
 
@@ -33,7 +33,7 @@
 - `plugins/shadow-clone/src/rpc.ts`、`plugins/shadow-clone/index.ts` — 服务端 `ShadowCloneRpc` 与 `snapshot`（含 members/activity/worktrees）/`setStartMode`/`getPolicyDelta`/`changed` 的实现
 - `plugins/shadow-clone/src/workbench.ts` — 服务端纯投影：显式成员列表（lead/fork/官方 parentID 子 Agent）、状态/模型/Token/费用/目录，以及从 Fork/inbox 汇总的近期动态
 - `plugins/shadow-clone/src/policy.ts` — 固定 `shadow-clone:policy` 与 `ShadowClonePolicyDelta`
-- `plugins/shadow-clone/src/prompt.ts` — `ShadowClonePrompt`：根会话解析、policy 追加/移除与 `subagent_fork` 工具按模式隐藏
+- `plugins/shadow-clone/src/prompt.ts` — `ShadowClonePrompt`：根会话解析、policy 追加/移除、`subagent_fork` 工具按模式隐藏与模式解析回调
 - `plugins/shadow-clone/src/delegation.ts` — `subagent_fork` 阻塞 fork-and-return 工具、fork 成员管理与公开 HTTP API adapter
 - `plugins/shadow-clone/src/waiters.ts` — `ShadowCloneForkWaiters`：阻塞等待 fork 完成（事件与状态轮询双通道、取消/删除拒绝）
 - `plugins/shadow-clone/src/control.ts` — fork 执行收尾事件处理：记录完成账本并唤醒阻塞等待
@@ -48,7 +48,7 @@
 - `members` 由服务端显式投影：Lead（root）、`shadow-clone/<root>/members` 里的 Fork 成员（`parentSessionID = forkOfSessionID`、`forkOfSessionID`、`boundaryMessageID`、`executionGeneration`）、以及从官方 `parentID` 链归到根或 Fork 下的普通子 Agent；附 `status`/`outcome`/模型/Token/费用/目录。
 - Fork 会话的官方标题在成员登记后、首条 prompt 前通过官方插件 SDK `session.update` 设为 `<成员名> (fork from <来源会话标题>)`：成员名与工作台记录的 Fork 分身名称一致（未传 `subagent_fork.name` 时为 `fork-1` 等默认名），来源会话无标题时回退为来源 session ID；标题更新失败不阻断 fork，后续用户手动改名不受影响。
 - `activity` 从 Fork 创建与 `shadow-clone/<root>/inbox/*` 完成账本记录（新流程只写 completion；历史 agent-message 兼容读取）汇总并按时间倒序限制条数；不存储额外 activity/audit 文件。
-- `setStartMode` 只写服务端 `shadow-clone/<rootSessionID>/mode`（见 `plugins/shadow-clone/src/store.ts`）；UI 不写会话存储，只写插件全局草稿偏好；`changed` 在服务端锁定（会话开始）、模式变化、Fork 注册/移除与 Fork 完成收尾时刷新界面。
+- `setStartMode` 写服务端 `shadow-clone/<rootSessionID>/mode`（见 `plugins/shadow-clone/src/store.ts`），并把模式镜像到官方会话 metadata `shadowClone: { enabled, rootSessionID }`（`setStartMode` 时即时写入；已有会话在首个 context 钩子按需补写）；fork 子会话继承同一份 metadata，但 `sessionID !== rootSessionID`，供主动压缩插件据此只提醒真正的根会话而不再提醒 fork 成员再次 fork。UI 不写会话存储，只写插件全局草稿偏好；`changed` 在服务端锁定（会话开始）、模式变化、Fork 注册/移除与 Fork 完成收尾时刷新界面。
 - 共享任务板与 `team_task_*` 工具已移除；`send_message` / `wait_agent` 工具已移除；`session_message` / 存储中旧 `team-mode` 命名空间的数据不迁移、不再读取。`subagent_fork` 的工具调用阻塞到 fork 结束并在结果里返回最终交接文本，不以后台通知注入主会话；完成事实仍以 `deliveredAt` 已落账的 completion 记录写入 inbox 账本供工作台投影。主会话取消或会话删除会拒绝阻塞等待；公开插件接口没有中断 fork 会话的方法，取消后 fork 可能继续跑完并写入完成账本。
 - 工作台进度轨道的数据来源（当前不新增服务端字段）：`members` 的 `kind` 区分 `fork`（Fork 分身）与 `subagent`（Fresh 子 Agent）；`createdAt`/`updatedAt`/`status`/`outcome` 与 `session` 时间决定轨道起止、状态与耗时；`activity` 的 `message`/`completion` 生成分支事件、主线「收到消息/收到回传」节点与护盾里的回传包（新流程只有 completion 记录且在写入时即带 `deliveredAt`；`message` 仅作历史兼容读取，目标为根会话且 `deliveredAt` 缺失的旧 `message` 使分支进入等待并进入需要主 Agent）；失败/中断分支进入需要主 Agent；`role`/`boundaryMessageID` 用于说明 Fork 来源，`parentID` 解析 Fresh 子 Agent 的委派者；分支 Token 来自会话投影。未记录的步数、文件产物、结构化回传正文与主体“当前动作”不会伪造，轨道只显示真实事件与状态文案。
 
