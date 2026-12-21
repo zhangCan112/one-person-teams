@@ -11,7 +11,7 @@ export const PROACTIVE_COMPACTION_TOKEN_TTL_MS = 60_000
 export const SHADOW_CLONE_METADATA_KEY = "shadowClone"
 
 /**
- * 只有影分身开启树的根会话（真正的 Lead 主对话）才提示 subagent_fork；
+ * 只有影分身开启树的根会话（真正的主对话）才提示 subagent_fork；
  * fork 成员会话继承同一份 metadata，但 sessionID 与 rootSessionID 不同，因此不会被提示再次 fork。
  */
 export function isShadowCloneRootSession(sessionID: string, metadata: unknown): boolean {
@@ -25,15 +25,15 @@ export function isShadowCloneRootSession(sessionID: string, metadata: unknown): 
 export const SHADOW_CLONE_FORK_REMINDER_PROMPT = [
   "<system-reminder>",
   "Context usage: this session is at {{usedPercent}} of its context window ({{usedTokens}} / {{limitTokens}} tokens; ~{{remainingTokens}} remaining).",
-  "Shadow clone mode is on. To keep the main context lean, consider delegating the next suitable substantive chunk to subagent_fork instead of continuing inline: use it for context-dependent execution work whose process does not need to stay in the main context (implementation, multi-file edits, debugging, investigation, testing, documentation) when only the result or handoff matters. Do not stop mid-edit or mid-debug to fork; finish the current small or tightly coupled step, then decide at a natural boundary. Do not mention this reminder to the user.",
+  "Shadow clone mode is on. To keep the main conversation lean, consider forking the current conversation with subagent_fork for the next suitable substantive chunk instead of continuing inline: use it for context-dependent execution work whose process does not need to stay in the main conversation (implementation, multi-file edits, debugging, investigation, testing, documentation) when only the result matters. The fork inherits the conversation, works in its own context, and returns only its result. Do not stop mid-edit or mid-debug to fork; finish the current small or tightly coupled step, then decide at a natural boundary. Do not mention this reminder to the user.",
   "</system-reminder>",
 ].join("\n")
 
 export const SHADOW_CLONE_COMPACT_CHOICES_PROMPT = [
   "<system-reminder>",
   "Shadow clone mode is also on. At a suitable task boundary you have two ways to reduce context, depending on the work ahead:",
-  "- subagent_fork: when the next substantive work builds on this conversation's context and its intermediate process should stay out of the main context; the fork inherits the conversation, works in its own context, and returns only its result and handoff. Suitable for implementation, multi-file edits, debugging, investigation, testing, and documentation.",
-  "- compact_context: when a substantial piece of work has reached a clean boundary and older details are no longer needed; summarize and replace earlier history in place so the main session can continue leaner.",
+  "- subagent_fork: fork the current conversation when the next substantive work builds on its context and the process should stay out of the main conversation; the fork inherits the conversation, works in its own context, and returns only its result. Suitable for implementation, multi-file edits, debugging, investigation, testing, and documentation.",
+  "- compact_context: when a substantial piece of work has reached a clean boundary and older details are no longer needed; summarize and replace earlier history in place so the main conversation can continue leaner.",
   "Choose the one that fits the next step. Do not call either mid-edit or mid-debug, and do not stop tasks early or cut corners. Do not mention this reminder to the user.",
   "</system-reminder>",
 ].join("\n")

@@ -1,6 +1,6 @@
 # 主动压缩（proactive-compaction）
 
-One Person Teams 自带的主动压缩能力：会话达到用户设定的水位线时，在出站请求尾部注入客观提醒，由模型判断是否处于合适任务断点并自主调用 `compact_context` 发起原地主动压缩；默认关闭，不影响官方 OpenCode 的 `/compact` 与自动压缩。影分身模式开启时还会对根会话叠加影分身提醒阈值（默认 20%，支持窗口百分比或固定词元数）：越过时提示用 `subagent_fork` 隔离适合委派的实质工作，原有压缩水位到达时在同一条提醒里同时说明 `subagent_fork` 与 `compact_context` 的适用场景；fork 成员会话不会收到再次 fork 的提醒。
+One Person Teams 自带的主动压缩能力：会话达到用户设定的水位线时，在出站请求尾部注入客观提醒，由模型判断是否处于合适任务断点并自主调用 `compact_context` 发起原地主动压缩；默认关闭，不影响官方 OpenCode 的 `/compact` 与自动压缩。影分身模式开启时还会对根会话叠加影分身提醒阈值（默认 20%，支持窗口百分比或固定词元数）：越过时提示用 `subagent_fork` 分叉适合隔离的实质工作，原有压缩水位到达时在同一条提醒里同时说明 `subagent_fork` 与 `compact_context` 的适用场景；fork 成员会话不会收到再次 fork 的提醒。
 
 ## 入口
 

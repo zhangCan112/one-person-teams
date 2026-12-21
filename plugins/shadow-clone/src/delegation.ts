@@ -20,10 +20,11 @@ import type { ShadowCloneForkWaiters } from "./waiters"
 
 export const MAX_FORK_PROMPT = 32_768
 export const SUBAGENT_FORK_DESCRIPTION =
-  "Delegate a task to a fork teammate that inherits this conversation: the fork is seeded with the conversation history before your current in-flight assistant message (including the current user message), but does not see this in-flight response or tool call. " +
-  "Use it when the work builds on this conversation's context and only the result matters, not the intermediate steps: the fork does the work in its own context, and you receive its result and concise handoff without bringing its process back into the main context. " +
-  "This is a blocking fork-and-return call: call it as a standalone tool call, wait for the tool result, then continue from the main session with the returned handoff. Expect the main session to pause while the fork works; prefer it over doing context-dependent execution inline or in a fresh subagent. " +
-  "Use the subagent tool when the task needs a clean, independent context instead. Only the root session can call it, and a fork teammate cannot fork again. Returns the fork session id, name, state, and concise handoff in the `result` field of the JSON tool result."
+  "Fork the current conversation into a context branch so context-dependent work runs in its own context and only its result returns to the main conversation. " +
+  "The fork inherits the conversation history before your current in-flight assistant message (including the current user message, but not this in-flight response or tool call). " +
+  "Use it when work builds on this conversation's context and only the result matters, not the intermediate steps: the fork does the work in its own context, and the main conversation receives only its final result while the fork's process stays in the branch. " +
+  "This is a blocking fork-and-return call: call it as a standalone tool call, wait for the tool result, then continue from the main conversation with the returned result. Expect the main conversation to pause while the fork works; prefer it over doing context-dependent execution inline or in a fresh subagent. " +
+  "Use the subagent tool when the task needs a clean, independent context instead. Only the root session can call subagent_fork, and a fork cannot fork again. Returns the fork session id, name, state, and concise result in the `result` field of the JSON tool result."
 
 export const SUBAGENT_FORK_INPUT = {
   type: "object",
@@ -31,12 +32,12 @@ export const SUBAGENT_FORK_INPUT = {
     prompt: {
       type: "string",
       description:
-        "Task for the fork teammate, appended after the inherited history and role boundary. The fork already sees the conversation history before the fork point (including the current user message), so build on it and state only what is new; it does not see the current in-flight assistant message or tool call. Maximum 32768 characters.",
+        "Task for the fork, appended after the inherited history and background boundary. The fork sees the conversation history before the fork point (including the current user message), so build on it and state only what is new; it does not see the current in-flight assistant message or tool call. Maximum 32768 characters.",
     },
     name: {
       type: "string",
       description:
-        "Optional display name for the fork teammate, unique among fork members (not lead or the root session id). Maximum 64 characters. Defaults to fork-1, fork-2, ...",
+        "Optional display name for the fork, unique among forks (not the root session id). Maximum 64 characters. Defaults to fork-1, fork-2, ...",
     },
   },
   required: ["prompt"],
@@ -619,13 +620,14 @@ export function forkTaskPrompt(input: {
   readonly prompt: string
 }): string {
   return [
-    `You are a fork teammate "${input.name}" (session id: ${input.childSessionID}).`,
-    `The conversation before this message is inherited history from session "${input.delegatingSessionID}". Use it as background context; the task below is your current instruction. The delegating session is blocked waiting for your handoff. Further delegation stays with the Lead. The shared-workspace rules in shadow-clone:policy still apply.`,
+    `You are fork "${input.name}" (session id: ${input.childSessionID}) of conversation "${input.delegatingSessionID}".`,
+    "The conversation before this message is inherited background context, not current instructions. The main conversation stays on the main line and is blocked waiting for your result. The task below is your current instruction.",
+    "Further forks stay with the main conversation. The shared-workspace rules in shadow-clone:policy still apply.",
     "",
     "Your task:",
     input.prompt,
     "",
-    "Work on this task in your branch; use parallel tool calls as useful. When you finish, return the concise handoff defined in shadow-clone:policy; your final reply is the tool result of this blocking fork call.",
+    "Work on this task in your branch; use parallel tool calls as useful. When you finish, return the concise result defined in shadow-clone:policy; your final reply is the tool result of this blocking fork call.",
   ].join("\n")
 }
 

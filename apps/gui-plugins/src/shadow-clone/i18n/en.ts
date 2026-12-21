@@ -29,7 +29,7 @@ export default {
   "policy.control": "Shadow clone mode exposes subagent_fork to the root session; it is hidden when the mode is off.",
   "policy.subagentTitle": "Fork and fresh subagent guidance",
   "policy.subagent":
-    "Shadow clone mode uses context isolation by default for work that builds on this conversation and only needs the result, not the intermediate process: subagent_fork is a blocking fork-and-return handoff where the main session waits for the fork's final result; fresh subagents keep their normal behavior for tasks that need a clean, independent context.",
+    "Shadow clone mode protects the main conversation's context and attention by isolating execution before it enters the main context: subagent_fork is a blocking fork-and-return branch that inherits the conversation and returns only its result, while fresh subagents start with a clean, independent context and are used when independence is the point.",
   "policy.cacheTitle": "Prefix cache impact",
   "policy.cache":
     "Because Shadow clone mode is chosen before the session starts and locked when it starts, the first request already carries the final system prompt (including shadow-clone:policy) and tool configuration. There is no mid-session prefix rebuild, and dynamic work state stays out of the fixed policy text.",

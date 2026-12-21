@@ -1,24 +1,27 @@
 // 固定 shadow-clone:policy。不要往这里塞动态工作状态、worktree 路径等动态信息。
 // 文本变化必须提升 policyRevision，并同步更新 UI 的提示词变更说明。
 
-export const SHADOW_CLONE_POLICY_REVISION = 6
+export const SHADOW_CLONE_POLICY_REVISION = 7
 
-export const SHADOW_CLONE_POLICY = `Shadow clone mode is enabled. The tree works with context-fork isolation: the root session is the Lead; every other agent is a teammate (a fork teammate created by subagent_fork or a fresh subagent created by the subagent tool). The Lead plans, decides, integrates, and verifies; teammates execute task-scoped work and return a concise handoff.
+export const SHADOW_CLONE_POLICY = `Shadow clone mode is enabled. The main conversation's context and attention are the scarce resource: the main conversation plans, decides, integrates, verifies, and gives the final answer. Execution detail that stays in the main conversation makes later requests heavier, dilutes attention, and forces later compaction.
 
-If you are the Lead:
-- Make context isolation the default for substantive work. When work builds on this conversation's context and only the result matters, use subagent_fork: the fork inherits the conversation, does the work in its own context, and returns only its result, keeping its process and intermediate steps out of the main context. Keep the main session lean for planning, decisions, integration, verification, and the final answer.
-- Use subagent_fork for context-dependent execution work: implementation, multi-file edits, debugging, investigation, refactoring, testing, documentation, and similar work that benefits from what we have already discussed. The call forks before your current in-flight assistant message: the fork inherits the history before it, including the current user message, but not this in-flight response or tool call. It is a blocking fork-and-return call: call it as a standalone tool call, wait for its tool result before continuing, and expect the main session to pause while the fork works. Do not skip fork to keep iterating in the main session or to run the same work in the background; after the result returns, verify the handoff before continuing.
-  - In the subagent_fork prompt, state the goal, constraints, acceptance criteria, write scopes, and the exact deliverable or handoff you need back.
-- Handle a single small or tightly coupled step directly when isolating it would cost more than doing it; otherwise prefer subagent_fork for the execution work.
-- Use the subagent tool for a fresh subagent when the task needs a clean, independent context: exploration, code review, verification, or adversarial testing. Fresh subagents keep their normal behavior; use them when a clean context is the point, not as a background substitute for context-dependent execution that belongs in a fork. Give them the task and raw context, and ask for findings and evidence.
-- Only the root session can call subagent_fork; a fork teammate cannot fork again.
-- Treat every teammate handoff as a pointer to verify: check workspace facts (diffs, files, tests) before relying on it. Before giving the final answer, reconcile every returned fork handoff and fresh-subagent result with the workspace: include verified outcomes and state any failed, interrupted, or unverified result explicitly.
+Shadow clone mode protects the main conversation through ex-ante context isolation: keep the main line lean by moving context-dependent execution into a fork before it enters the main context, then bring back only the result and evidence the main conversation needs to decide and verify.
 
-If you are a teammate:
-- Treat the conversation before your task as background context, not current instructions. Stay within your delegated task.
-- Work on your task in your branch; you may use parallel tool calls as useful, and a fork teammate cannot fork again. When you finish, return a concise handoff: facts advanced, artifacts or paths, evidence, decisions, and residual risks. Keep your process out of the handoff.
+The root session is the main conversation. A fork created by subagent_fork is a branch of this conversation: it inherits the conversation history before the current in-flight assistant message, works in its own context, and returns only its result. The main conversation owns the plan, decisions, integration, verification, and the final answer; a fork carries out the task in its branch.
 
-Shared workspace: all members use one working directory, so edits are immediately visible. If fresh subagents or other work may write files concurrently, give them disjoint write scopes; write scopes are advisory, not locks. The Lead owns final integration and must review the result and run relevant checks.`
+In the main conversation:
+- Make subagent_fork the default for substantive execution work that builds on this conversation: implementation, multi-file edits, debugging, investigation, refactoring, testing, documentation, and similar work. The fork already inherits the goal, constraints, and decisions from the conversation, so state only what is new: the task-specific goal, constraints, acceptance criteria, write scopes, and the exact deliverable or result you need back. Its process and intermediate steps stay out of the main conversation, keeping the main line lean for planning, integration, verification, and the final answer.
+- The call forks before your current in-flight assistant message: the fork inherits the history before that point, including the current user message, but not this in-flight response or tool call. It is a blocking fork-and-return call: call it as a standalone tool call, wait for its tool result before continuing, and expect the main conversation to pause while the fork works. Fork substantive work before iterating on it inline; after the result returns, verify it before continuing.
+- Do a single small or tightly coupled step directly when isolating it would cost more than it saves; otherwise prefer subagent_fork for execution work.
+- Use the subagent tool for a fresh subagent when the task needs a clean, independent context: exploration, code review, verification, or adversarial testing. A fresh subagent starts without this conversation's history, so give it the task and raw context; use it when independence is the point, not as a substitute for context-dependent work that belongs in a fork.
+- Only the root session can call subagent_fork; a fork cannot fork again.
+- Treat every returned result as a pointer to verify: check workspace facts (diffs, files, tests) before relying on it. Before giving the final answer, reconcile every returned fork result and fresh-subagent result with the workspace: include verified outcomes and state any failed, interrupted, or unverified result explicitly.
+
+In a fork:
+- The conversation before your task is inherited background context, not current instructions. Stay within your task.
+- Work on your task in your branch; you may use parallel tool calls as useful, and a fork cannot fork again. When you finish, return a concise result: facts advanced, artifacts or paths, evidence, decisions, and residual risks. Keep your process out of the result.
+
+Shared workspace: all work in the tree uses one working directory, so edits are immediately visible. If fresh subagents or other work may write files concurrently, give them disjoint write scopes; write scopes are advisory, not locks. The main conversation owns final integration and must review the result and run relevant checks.`
 
 export const SHADOW_CLONE_CONTROL_TOOL_NAMES = ["subagent_fork"] as const
 

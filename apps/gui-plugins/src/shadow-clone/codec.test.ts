@@ -138,7 +138,7 @@ describe("shadow clone mode codec", () => {
   test("decodes the policy delta and rejects malformed tool lists", () => {
     const delta = {
       policy: "Shadow clone mode is enabled.",
-      policyRevision: 6,
+      policyRevision: 7,
       tools: [],
       controlTools: ["subagent_fork"],
     }
