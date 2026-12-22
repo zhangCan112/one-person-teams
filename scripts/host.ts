@@ -109,6 +109,31 @@ function plainResponse(body: string, status: number) {
   return new Response(body, { status, headers: secure(new Headers()) })
 }
 
+// 转发响应体，并接住上游中途断开（例如托管服务重启）时的读错误，避免它变成 Bun 的未处理异常日志。
+function relayBody(body: ReadableStream<Uint8Array> | null): ReadableStream<Uint8Array> | null {
+  if (!body) return null
+  const reader = body.getReader()
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read()
+        if (done) controller.close()
+        else controller.enqueue(value)
+      } catch {
+        // 上游中途断开时正常结束这条流，浏览器端的事件流会自行重连。
+        try {
+          controller.close()
+        } catch {
+          // 浏览器已经取消这条流。
+        }
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason)
+    },
+  })
+}
+
 async function forward(request: Request, url: URL) {
   const headers = new Headers(request.headers)
   headers.delete("host")
@@ -120,22 +145,28 @@ async function forward(request: Request, url: URL) {
   // 官方托管服务 2.6.0 起不再接受浏览器会话 cookie，本进程替浏览器带上托管服务的凭据。
   if (authorization && !headers.has("authorization")) headers.set("authorization", authorization)
 
-  const upstream = await fetch(target + url.pathname + url.search, {
-    method: request.method,
-    headers,
-    body: request.body ?? undefined,
-    // SAFETY: Bun 接受流式请求体，`duplex` 只是 TS 类型要求。
-    duplex: "half",
-    signal: request.signal,
-    // SAFETY: 重定向由浏览器处理，这里原样透传。
-    redirect: "manual",
-  } as RequestInit)
+  let upstream: Response
+  try {
+    upstream = await fetch(target + url.pathname + url.search, {
+      method: request.method,
+      headers,
+      body: request.body ?? undefined,
+      // SAFETY: Bun 接受流式请求体，`duplex` 只是 TS 类型要求。
+      duplex: "half",
+      signal: request.signal,
+      // SAFETY: 重定向由浏览器处理，这里原样透传。
+      redirect: "manual",
+    } as RequestInit)
+  } catch {
+    // 托管服务没在运行、正在重启，或本次请求被浏览器取消。
+    return plainResponse(t("官方托管服务连接失败", "Cannot reach the managed OpenCode service"), 502)
+  }
 
   if (url.pathname === "/api/info") await noteVersion(upstream)
 
   const responseHeaders = new Headers(upstream.headers)
   for (const name of [...hopByHop, "content-encoding", "content-length"]) responseHeaders.delete(name)
-  return new Response(upstream.body, {
+  return new Response(relayBody(upstream.body), {
     status: upstream.status,
     statusText: upstream.statusText,
     headers: secure(responseHeaders),
