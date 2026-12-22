@@ -47,6 +47,7 @@ describe("shadow clone storage cleanup", () => {
     await expect(waiting).rejects.toMatchObject({ code: "SHADOW_CLONE_SESSION_DELETED" })
     expect(await store.getMembers("root")).toMatchObject({ members: {} })
     expect(storage.map.has("shadow-clone/root/fork/fork-1")).toBe(false)
+    expect(storage.map.has("shadow-clone/root/pending/fork-1")).toBe(false)
     expect(storage.map.has("shadow-clone/root/inbox/fork-1")).toBe(false)
     expect(storage.map.has("shadow-clone/root/mode")).toBe(true)
     expect(storage.map.has("shadow-clone/root/members")).toBe(true)

@@ -79,7 +79,10 @@ export class ShadowCloneControl {
         : event.type === "session.execution.failed"
           ? "failed"
           : "interrupted"
+    const reason = typeof event.data?.reason === "string" ? event.data.reason : undefined
+    const resumableInterruption = outcome === "interrupted" && reason !== undefined && reason !== "user"
     try {
+      if (resumableInterruption) return
       if (await this.mailbox.hasMessage(fork.rootSessionID, fork.forkOfSessionID, notificationID)) return
       const parent = await this.session.get({ sessionID: fork.forkOfSessionID }).catch(() => undefined)
       if (!parent) return
@@ -107,7 +110,7 @@ export class ShadowCloneControl {
       if (added === "exists") return
       this.changed(fork.rootSessionID)
     } finally {
-      this.waiters.resolve(childSessionID, outcome)
+      this.waiters.resolve(childSessionID, outcome, reason)
     }
   }
 }

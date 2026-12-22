@@ -3,9 +3,15 @@
 
 import { ShadowCloneError, type ForkExecutionOutcome } from "./types"
 
+export type ForkWaitResult = {
+  readonly outcome: ForkExecutionOutcome
+  /** `session.execution.interrupted` 的公开原因（user / shutdown / superseded / inactivity）。 */
+  readonly reason?: string
+}
+
 type Waiter = {
   readonly rootSessionID: string
-  readonly resolve: (outcome: ForkExecutionOutcome) => void
+  readonly resolve: (result: ForkWaitResult) => void
   readonly reject: (error: ShadowCloneError) => void
 }
 
@@ -14,7 +20,7 @@ export type ForkWaitInput = {
   readonly rootSessionID: string
   readonly signal: AbortSignal
   /** Optional status poll fallback when the execution event is missed. */
-  readonly poll?: (signal: AbortSignal) => Promise<ForkExecutionOutcome | undefined>
+  readonly poll?: (signal: AbortSignal) => Promise<ForkWaitResult | undefined>
 }
 
 export class ShadowCloneForkWaiters {
@@ -25,7 +31,7 @@ export class ShadowCloneForkWaiters {
     this.pollIntervalMs = options.pollIntervalMs ?? 500
   }
 
-  wait(input: ForkWaitInput): Promise<ForkExecutionOutcome> {
+  wait(input: ForkWaitInput): Promise<ForkWaitResult> {
     const { childSessionID, rootSessionID, signal, poll } = input
     if (signal.aborted) {
       return Promise.reject(new ShadowCloneError("SHADOW_CLONE_ABORTED", "subagent_fork was cancelled"))
@@ -45,11 +51,11 @@ export class ShadowCloneForkWaiters {
         set.delete(waiter)
         if (set.size === 0) this.waiters.delete(childSessionID)
       }
-      const resolveOnce = (outcome: ForkExecutionOutcome) => {
+      const resolveOnce = (result: ForkWaitResult) => {
         if (settled) return
         settled = true
         cleanup()
-        resolve(outcome)
+        resolve(result)
       }
       const rejectOnce = (error: ShadowCloneError) => {
         if (settled) return
@@ -97,10 +103,11 @@ export class ShadowCloneForkWaiters {
     })
   }
 
-  resolve(childSessionID: string, outcome: ForkExecutionOutcome): boolean {
+  resolve(childSessionID: string, outcome: ForkExecutionOutcome, reason?: string): boolean {
     const set = this.waiters.get(childSessionID)
     if (!set || set.size === 0) return false
-    for (const waiter of [...set]) waiter.resolve(outcome)
+    const result: ForkWaitResult = { outcome, ...(reason !== undefined ? { reason } : {}) }
+    for (const waiter of [...set]) waiter.resolve(result)
     return true
   }
 

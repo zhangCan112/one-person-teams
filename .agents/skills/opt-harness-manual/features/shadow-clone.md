@@ -1,6 +1,6 @@
 # 影分身模式（Shadow clone mode）与影分身工作台
 
-会话启动选项、提示词变更说明与影分身工作台：在新建会话输入框底部控制行或已创建但未开始的会话 composer 中选择是否开启影分身模式；会话开始后锁定只读。开启后首条请求注入固定的 `shadow-clone:policy`，引导主 Agent 主动使用上下文隔离：对建立在当前对话上下文之上、只关心结果而不关心中间过程的工作，默认交给 `subagent_fork`（阻塞式 fork-and-return：仅根会话可调用、fork 深度限制 1；fork 切在当前 in-flight assistant 消息之前，继承此前历史含当前用户消息，主会话等待其执行完并直接拿到最终交接结果，中间过程留在分支里，回主线核对事实后继续；小步骤或紧耦合改动可直接处理）；需要干净独立上下文的探索或评审用 fresh `subagent`（保持原有行为）。`subagent_fork` 只在影分身模式开启时暴露，模式关闭时从 tools 隐藏、执行时也会拒绝；非根成员因前缀缓存一致性仍看到同一工具配置，由执行层深度限制拒绝。开启影分身模式的会话顶部页面条会出现「影分身」工作台：深色主上下文护盾 + 全宽「进度轨道」（Fork 分身继承前缀虚线、Fresh 子 Agent 全新上下文虚线、真实状态带与回传节点）+ 需要主 Agent 卡片 + 拉近镜头抽屉。服务端逻辑、fork 委派、完成交接等待与成员/动态快照属 [plugins/shadow-clone](../../../../plugins/shadow-clone/index.ts)。
+会话启动选项、提示词变更说明与影分身工作台：在新建会话输入框底部控制行或已创建但未开始的会话 composer 中选择是否开启影分身模式；会话开始后锁定只读。开启后首条请求注入固定的 `shadow-clone:policy`，引导主 Agent 主动使用上下文隔离：对建立在当前对话上下文之上、只关心结果而不关心中间过程的工作，默认交给 `subagent_fork`（阻塞式 fork-and-return：仅根会话可调用、fork 深度限制 1；fork 切在当前 in-flight assistant 消息之前，继承此前历史含当前用户消息，主会话等待其执行完并直接拿到最终交接结果，中间过程留在分支里，回主线核对事实后继续；小步骤或紧耦合改动可直接处理）；需要干净独立上下文的探索或评审用 fresh `subagent`（保持原有行为）。`subagent_fork` 只在影分身模式开启时暴露，模式关闭时从 tools 隐藏、执行时也会拒绝；非根成员因前缀缓存一致性仍看到同一工具配置，由执行层深度限制拒绝。fork 意外中断（包括托管服务重启）时，`subagent_fork` 以持久化 pending 账本记录原 fork 会话与调用消息；主线在重启后重试同类调用会复用原 fork 会话而不是再 fork 一份：若官方 OpenCode 已自动重启原 fork 就等待其结果，若原 fork 仍未在跑则向原会话补发重启续行通知后等待；等待期间遇到非用户主动中断也会自动续跑原 fork，只有用户取消或真正失败才返回中断/失败。开启影分身模式的会话顶部页面条会出现「影分身」工作台：深色主上下文护盾 + 全宽「进度轨道」（Fork 分身继承前缀虚线、Fresh 子 Agent 全新上下文虚线、真实状态带与回传节点）+ 需要主 Agent 卡片 + 拉近镜头抽屉。服务端逻辑、fork 委派、完成交接等待与成员/动态快照属 [plugins/shadow-clone](../../../../plugins/shadow-clone/index.ts)。
 
 ## 入口
 
@@ -34,8 +34,9 @@
 - `plugins/shadow-clone/src/workbench.ts` — 服务端纯投影：显式成员列表（lead/fork/官方 parentID 子 Agent）、状态/模型/Token/费用/目录，以及从 Fork/inbox 汇总的近期动态
 - `plugins/shadow-clone/src/policy.ts` — 固定 `shadow-clone:policy` 与 `ShadowClonePolicyDelta`
 - `plugins/shadow-clone/src/prompt.ts` — `ShadowClonePrompt`：根会话解析、policy 追加/移除、`subagent_fork` 工具按模式隐藏与模式解析回调
-- `plugins/shadow-clone/src/delegation.ts` — `subagent_fork` 阻塞 fork-and-return 工具、fork 成员管理与公开 HTTP API adapter
-- `plugins/shadow-clone/src/waiters.ts` — `ShadowCloneForkWaiters`：阻塞等待 fork 完成（事件与状态轮询双通道、取消/删除拒绝）
+- `plugins/shadow-clone/src/delegation.ts` — `subagent_fork` 阻塞 fork-and-return 工具、fork 成员管理与公开 HTTP API adapter；负责认领 pending 原 fork、判断已重启等待/未重启补发续行通知、中断自动续跑与结果交回后清 pending
+- `plugins/shadow-clone/src/recovery.ts` — fork 意外中断恢复的纯判断：从根会话上下文找到被重启打断的 `subagent_fork` 调用、按调用名/前缀匹配 pending 候选、从 fork 上下文尾部区分运行中/终态 idle/未收尾错误尾
+- `plugins/shadow-clone/src/waiters.ts` — `ShadowCloneForkWaiters`：阻塞等待 fork 完成（事件与状态轮询双通道、取消/删除拒绝，携带中断原因）
 - `plugins/shadow-clone/src/control.ts` — fork 执行收尾事件处理：记录完成账本并唤醒阻塞等待
 - `plugins/shadow-clone/src/mailbox.ts` — 事件去重/位置过滤与完成交接 inbox 账本记录
 - `.agents/skills/opt-harness-manual/features/plugins.md` — 内置 GUI 插件与自定义插件清单
@@ -46,6 +47,7 @@
 - 草稿没有 session id：开关值保存在 GUI 插件全局存储 `plugin.shadow-clone.draft`（`drafts[server\ndraftID]` + `next[server]` 指向当前待提交草稿；首次从旧键 `plugin.team-mode.draft` 迁移）；`BuiltinPromptGate` 在新 session 创建后、首条 prompt 发送前读取 `next[server]`，先 `snapshot` 确认 session 尚未选择/未锁定，再 `setStartMode` 并清除标记。只有内置插件的 gate 会被宿主询问。
 - `snapshot` 返回 `{ sessionID, rootSessionID, mode, worktrees, members, activity, policyRevision, changedAt }`；子会话/ fork 的 `sessionID` 与 `rootSessionID` 不同，开关只允许在根会话且未锁定时操作；服务端拒绝返回稳定错误码（如 `SHADOW_CLONE_MODE_LOCKED`、`SHADOW_CLONE_LEAD_REQUIRED`）。
 - `members` 由服务端显式投影：Lead（root）、`shadow-clone/<root>/members` 里的 Fork 成员（`parentSessionID = forkOfSessionID`、`forkOfSessionID`、`boundaryMessageID`、`executionGeneration`）、以及从官方 `parentID` 链归到根或 Fork 下的普通子 Agent；附 `status`/`outcome`/模型/Token/费用/目录。
+- `shadow-clone/<root>/pending/<childSessionID>` 是 `subagent_fork` 调用的持久化 pending 账本（成员记录 + 当前 `callMessageID`）：首条 prompt 前写入，跨服务重启保留，每次新调用继续等待同一 fork 时更新 `callMessageID`，最终结果（含失败/中断）交回主线后清除；成员/fork 删除与会话清理一并清掉。没有 pending 键的旧成员在重启后也会按根会话上下文兜底识别。重启后重试只复用它，不再创建重复 fork。
 - Fork 会话的官方标题在成员登记后、首条 prompt 前通过官方插件 SDK `session.update` 设为 `<成员名> (fork from <来源会话标题>)`：成员名与工作台记录的 Fork 分身名称一致（未传 `subagent_fork.name` 时为 `fork-1` 等默认名），来源会话无标题时回退为来源 session ID；标题更新失败不阻断 fork，后续用户手动改名不受影响。
 - `activity` 从 Fork 创建与 `shadow-clone/<root>/inbox/*` 完成账本记录（新流程只写 completion；历史 agent-message 兼容读取）汇总并按时间倒序限制条数；不存储额外 activity/audit 文件。
 - `setStartMode` 写服务端 `shadow-clone/<rootSessionID>/mode`（见 `plugins/shadow-clone/src/store.ts`），并把模式镜像到官方会话 metadata `shadowClone: { enabled, rootSessionID }`（`setStartMode` 时即时写入；已有会话在首个 context 钩子按需补写）；fork 子会话继承同一份 metadata，但 `sessionID !== rootSessionID`，供主动压缩插件据此只提醒真正的根会话而不再提醒 fork 成员再次 fork。UI 不写会话存储，只写插件全局草稿偏好；`changed` 在服务端锁定（会话开始）、模式变化、Fork 注册/移除与 Fork 完成收尾时刷新界面。
@@ -81,4 +83,6 @@
 - `apps/gui-plugins/src/shadow-clone/draft.test.ts` — 草稿选择键、按 server 取下一个待提交草稿及其开关值。
 - `apps/gui-plugins/src/shadow-clone/workbench-model.test.ts` — 显式成员树/嵌套 Fork 子 Agent、统计、旧看板/树辅助与消息摘要提取。
 - `apps/gui-plugins/src/shadow-clone/workbench-timeline.test.ts` — Fork/Fresh 轨道来源与状态、8 分钟最小时间窗与刻度、回传收据/原因主节点对齐、需要主 Agent 项（失败/旧未送达消息兼容）、completion 作为回传事件、空根会话。
+- `plugins/shadow-clone/src/recovery.test.ts` — 重启中断调用识别、fork 上下文尾部状态分类、pending 候选匹配（调用名/前缀/跨重启调用消息 ID/跳过已完成兄弟与已认领）。
+- `plugins/shadow-clone/src/delegation.test.ts` — 普通 fork 流程、结果交回清理 pending、重启后复用/等待已自动重启原 fork、未自动重启时补发续行通知、已完成原 fork 直接返回、运行中意外中断自动续跑与用户中断不续跑。
 - `plugins/shadow-clone/src/*.test.ts` — 服务端状态机、RPC、fork、inbox、成员/动态投影与清理测试（见 `plugins/shadow-clone`）。

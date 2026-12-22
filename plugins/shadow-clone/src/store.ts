@@ -8,6 +8,7 @@ import {
   type ForkMemberRecord,
   type InboxMessage,
   type InboxRecord,
+  type PendingForkRecord,
   type ShadowCloneMembersRecord,
   type ShadowCloneModeRecord,
   type ShadowCloneWorktreeRecord,
@@ -34,6 +35,7 @@ export const shadowCloneKey = (rootSessionID: string, suffix: string) => `${root
 export const modeKey = (root: string) => shadowCloneKey(root, "mode")
 export const membersKey = (root: string) => shadowCloneKey(root, "members")
 export const forkKey = (root: string, child: string) => shadowCloneKey(root, `fork/${child}`)
+export const pendingKey = (root: string, child: string) => shadowCloneKey(root, `pending/${child}`)
 export const inboxKey = (root: string, target: string) => shadowCloneKey(root, `inbox/${target}`)
 export const worktreeKey = (root: string) => shadowCloneKey(root, "worktree")
 
@@ -98,6 +100,16 @@ export function readMembers(value: unknown): ShadowCloneMembersRecord {
 
 export function readFork(value: unknown): ForkMemberRecord | undefined {
   return readForkMember(value)
+}
+
+export function readPendingFork(value: unknown): PendingForkRecord | undefined {
+  const member = readForkMember(value)
+  if (!member || !isObject(value)) return undefined
+  const callMessageID =
+    typeof value.callMessageID === "string" && value.callMessageID.trim()
+      ? value.callMessageID.trim()
+      : member.boundaryMessageID
+  return { ...member, callMessageID }
 }
 
 export function emptyInbox(): InboxRecord {
@@ -219,6 +231,32 @@ export class ShadowCloneStore {
   async removeForkKey(root: string, child: string): Promise<void> {
     await this.io.remove(forkKey(root, child))
     if (this.forkRoots.get(child) === root) this.forkRoots.delete(child)
+  }
+
+  async getPending(root: string, child: string): Promise<PendingForkRecord | undefined> {
+    return readPendingFork(await this.io.get(pendingKey(root, child)))
+  }
+
+  async savePending(root: string, record: PendingForkRecord): Promise<void> {
+    await this.io.set(pendingKey(root, record.childSessionID), plain(record))
+  }
+
+  async removePending(root: string, child: string): Promise<void> {
+    await this.io.remove(pendingKey(root, child))
+  }
+
+  async listPending(root: string): Promise<readonly PendingForkRecord[]> {
+    const prefix = `${rootPrefix(root)}pending/`
+    const records: PendingForkRecord[] = []
+    for (const entry of await this.scanAll(prefix)) {
+      if (!entry.key.startsWith(prefix)) continue
+      const child = entry.key.slice(prefix.length)
+      if (!child || child.includes("/")) continue
+      const record = readPendingFork(entry.value)
+      if (!record || record.rootSessionID !== root || record.childSessionID !== child) continue
+      records.push(record)
+    }
+    return records
   }
 
   async getInbox(root: string, target: string): Promise<InboxRecord> {

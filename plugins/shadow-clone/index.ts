@@ -81,6 +81,7 @@ export default Plugin.define({
     }
     const delegationSession: DelegationSessionPort = {
       prompt: (input, options) => ctx.session.prompt(input as never, options),
+      synthetic: (input, options) => ctx.session.synthetic(input as never, options),
       get: (input, options) => ctx.session.get(input, options),
       context: sessionContext,
       remove: (input) => ctx.session.remove(input),

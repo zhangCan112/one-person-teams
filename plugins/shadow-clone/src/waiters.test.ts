@@ -10,8 +10,16 @@ describe("shadow clone fork waiters", () => {
       signal: new AbortController().signal,
     })
     expect(waiters.resolve("fork-1", "completed")).toBe(true)
-    expect(await waiting).toBe("completed")
+    expect(await waiting).toEqual({ outcome: "completed" })
     expect(waiters.resolve("fork-1", "failed")).toBe(false)
+
+    const interrupted = waiters.wait({
+      childSessionID: "fork-r",
+      rootSessionID: "root",
+      signal: new AbortController().signal,
+    })
+    expect(waiters.resolve("fork-r", "interrupted", "inactivity")).toBe(true)
+    expect(await interrupted).toEqual({ outcome: "interrupted", reason: "inactivity" })
   })
 
   test("rejects on abort, session deletion, root deletion, and unload", async () => {
@@ -47,7 +55,7 @@ describe("shadow clone fork waiters", () => {
     waiters.cancelRoot("root-c", "SHADOW_CLONE_SESSION_DELETED", "root deleted")
     await expect(byRoot).rejects.toMatchObject({ code: "SHADOW_CLONE_SESSION_DELETED" })
     expect(waiters.resolve("fork-d", "completed")).toBe(true)
-    expect(await otherRoot).toBe("completed")
+    expect(await otherRoot).toEqual({ outcome: "completed" })
 
     const all = waiters.wait({
       childSessionID: "fork-e",
@@ -69,10 +77,10 @@ describe("shadow clone fork waiters", () => {
         calls++
         if (calls === 1) throw new Error("temporary")
         if (calls === 2) return undefined
-        return "completed"
+        return { outcome: "completed" }
       },
     })
-    expect(await waiting).toBe("completed")
+    expect(await waiting).toEqual({ outcome: "completed" })
     expect(calls).toBeGreaterThanOrEqual(3)
   })
 })

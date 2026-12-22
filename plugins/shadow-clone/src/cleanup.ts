@@ -66,6 +66,12 @@ export class ShadowCloneCleanup {
         await this.members.removeFork(root, fork.childSessionID)
       }
 
+      const forkIDs = new Set(forks.map((fork) => fork.childSessionID))
+      for (const pending of await this.store.listPending(root).catch(() => [])) {
+        if (forkIDs.has(pending.childSessionID)) continue
+        await this.store.serial(root, () => this.store.removePending(root, pending.childSessionID))
+      }
+
       // 清理事件遗漏留下的孤儿 inbox 键（例如普通子会话离线删除）。
       const entries = await this.store.scanAll(`${rootPrefix(root)}inbox/`)
       for (const entry of entries) {

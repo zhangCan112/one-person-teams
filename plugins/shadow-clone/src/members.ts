@@ -1,7 +1,7 @@
 // ShadowCloneMembers：解析会话所属根会话（沿 parentID，再查显式 fork 成员表），派生展示名与成员目录。
 // fork 产物 parentID 为 null，普通用户 fork 也不能归入 ShadowClone；只有 shadow-clone/<root>/fork/<child> 索引里的才算。
 
-import { ShadowCloneError, type ForkMemberRecord, type ShadowCloneMembersRecord } from "./types"
+import { ShadowCloneError, type ForkMemberRecord, type PendingForkRecord, type ShadowCloneMembersRecord } from "./types"
 import type { ShadowCloneStore } from "./store"
 
 export type SessionInfoLike = {
@@ -223,15 +223,36 @@ export class ShadowCloneMembers {
       }
       try {
         await this.store.saveMembers(rootSessionID, next)
+        await this.store.savePending(rootSessionID, { ...record, callMessageID: input.boundaryMessageID })
       } catch (error) {
         await this.store.removeForkKey(rootSessionID, record.childSessionID).catch(() => undefined)
+        await this.store.saveMembers(rootSessionID, members).catch(() => undefined)
+        await this.store.removePending(rootSessionID, record.childSessionID).catch(() => undefined)
         throw error
       }
       return record
     })
   }
 
-  /** 删除成员记录、fork 索引与它自己的 inbox。 */
+  async listPendingForks(rootSessionID: string): Promise<readonly PendingForkRecord[]> {
+    return this.store.listPending(rootSessionID)
+  }
+
+  /** 新的工具调用继续等待同一个 fork 时，把 pending 账本绑定到最新调用消息（兼容没有 pending 键的旧成员）。 */
+  async bindPendingCall(rootSessionID: string, member: ForkMemberRecord, callMessageID: string): Promise<void> {
+    await this.store.serial(rootSessionID, async () => {
+      const pending = await this.store.getPending(rootSessionID, member.childSessionID)
+      if (pending?.callMessageID === callMessageID) return
+      const record = pending ?? member
+      await this.store.savePending(rootSessionID, { ...record, callMessageID })
+    })
+  }
+
+  async clearPending(rootSessionID: string, childSessionID: string): Promise<void> {
+    await this.store.serial(rootSessionID, () => this.store.removePending(rootSessionID, childSessionID))
+  }
+
+  /** 删除成员记录、fork 索引、pending 账本与它自己的 inbox。 */
   async removeFork(rootSessionID: string, childSessionID: string): Promise<void> {
     await this.store.serial(rootSessionID, async () => {
       const members = await this.store.getMembers(rootSessionID)
@@ -246,6 +267,7 @@ export class ShadowCloneMembers {
         })
       }
       await this.store.removeForkKey(rootSessionID, childSessionID)
+      await this.store.removePending(rootSessionID, childSessionID)
       await this.store.removeInbox(rootSessionID, childSessionID)
     })
   }

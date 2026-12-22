@@ -86,7 +86,7 @@ describe("fork completion handoff", () => {
       data: { sessionID: "fork-1" },
     }
     expect(await control.handleEvent("/repo", event)).toBe(true)
-    expect(await waiting).toBe("completed")
+    expect(await waiting).toEqual({ outcome: "completed" })
 
     const inbox = await store.getInbox("root", "root")
     expect(inbox.messages).toHaveLength(1)
@@ -123,7 +123,7 @@ describe("fork completion handoff", () => {
         data: { sessionID: "fork-1" },
       }),
     ).toBe(true)
-    expect(await failedWaiting).toBe("failed")
+    expect(await failedWaiting).toEqual({ outcome: "failed" })
     expect((await store.getInbox("root", "root")).messages[0]?.content).toContain("failed")
 
     const interruptedWaiting = waiters.wait({
@@ -139,8 +139,28 @@ describe("fork completion handoff", () => {
         data: { sessionID: "fork-1" },
       }),
     ).toBe(true)
-    expect(await interruptedWaiting).toBe("interrupted")
+    expect(await interruptedWaiting).toEqual({ outcome: "interrupted" })
     expect((await store.getInbox("root", "root")).messages[1]?.content).toContain("interrupted")
+  })
+
+  test("resumable interruptions pass their reason to the waiter without writing a final completion", async () => {
+    const { control, waiters, sessions, store, members } = await setup()
+    await registerFork(sessions, members)
+    const waiting = waiters.wait({
+      childSessionID: "fork-1",
+      rootSessionID: "root",
+      signal: new AbortController().signal,
+    })
+    expect(
+      await control.handleEvent("/repo", {
+        id: "evt_interrupted_inactivity",
+        type: "session.execution.interrupted",
+        location: { directory: "/repo" },
+        data: { sessionID: "fork-1", reason: "inactivity" },
+      }),
+    ).toBe(true)
+    expect(await waiting).toEqual({ outcome: "interrupted", reason: "inactivity" })
+    expect((await store.getInbox("root", "root")).messages).toHaveLength(0)
   })
 
   test("fresh official child execution is not treated as a fork completion", async () => {

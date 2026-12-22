@@ -7,6 +7,11 @@
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
+import {
+  classifyForkTail,
+  findRestartInterruptedForkCall,
+  orderForkRecoveryCandidates,
+} from "./recovery"
 import { forkFallbackText, lastAssistantText, MAX_FORK_TEXT_CHARS, requiredText, truncateChars } from "./text"
 import type { ResolvedSession, ShadowCloneMembers } from "./members"
 import {
@@ -17,6 +22,7 @@ import {
   type ForkMemberRecord,
 } from "./types"
 import type { ShadowCloneForkWaiters } from "./waiters"
+import type { ForkWaitResult } from "./waiters"
 
 export const MAX_FORK_PROMPT = 32_768
 export const SUBAGENT_FORK_DESCRIPTION =
@@ -80,6 +86,8 @@ export type CliCommand = {
 
 const DEFAULT_FORK_TIMEOUT_MS = 15_000
 const CLI_TIMEOUT_MS = 5_000
+const FORK_RESTART_NOTICE_TEXT =
+  "The server restarted while you were working. Continue from where you left off without repeating completed work."
 
 let cachedService: { url: string; authorization?: string; at: number } | undefined
 
@@ -380,6 +388,17 @@ export type DelegationSessionPort = {
     },
     options?: { readonly signal?: AbortSignal },
   ) => Promise<{ readonly id?: string } | undefined>
+  readonly synthetic: (
+    input: {
+      readonly sessionID: string
+      readonly text: string
+      readonly description?: string
+      readonly delivery?: "steer" | "queue"
+      readonly resume?: boolean
+      readonly metadata?: Record<string, unknown>
+    },
+    options?: { readonly signal?: AbortSignal },
+  ) => Promise<unknown>
   readonly get: (
     input: { readonly sessionID: string },
     options?: { readonly signal?: AbortSignal },
@@ -417,6 +436,9 @@ export type ForkToolOutcome = {
 }
 
 export class ShadowCloneDelegation {
+  private readonly reattaching = new Set<string>()
+  private readonly recoveryChecked = new Set<string>()
+
   constructor(private readonly runtime: DelegationRuntime) {}
 
   async forkAndReturn(
@@ -438,6 +460,26 @@ export class ShadowCloneDelegation {
         "subagent_fork requires the current assistant message id so the fork boundary is before the in-flight assistant message",
       )
     }
+
+    // 服务重启后主线重试 subagent_fork 时，原 fork 会话很可能已被官方 OpenCode 自动重启。
+    // 先按持久化 pending 账本与根会话上下文认领原 fork：已重启就等待，没重启就发消息让它继续，避免再 fork 一个重复会话。
+    const recovered = await this.claimRecoverableFork(resolved, input.name, boundaryMessageID, context.signal)
+    if (recovered) {
+      const { member, info } = recovered
+      try {
+        const waitResult = await this.runRecoveredFork(member, info, context.signal)
+        const result = await this.finalResult(member.childSessionID, waitResult.outcome, context.signal)
+        await this.runtime.members.clearPending(resolved.rootSessionID, member.childSessionID).catch(() => undefined)
+        return { member, state: waitResult.outcome, result }
+      } catch (error) {
+        if (context.signal.aborted) throw new ShadowCloneError("SHADOW_CLONE_ABORTED", "subagent_fork was cancelled")
+        if (error instanceof ShadowCloneError) throw error
+        throw new ShadowCloneError("SHADOW_CLONE_FORK_WAIT_FAILED", describeError(error))
+      } finally {
+        this.reattaching.delete(member.childSessionID)
+      }
+    }
+
     let forked: ForkResult
     try {
       forked = await this.runtime.adapter.fork(
@@ -465,7 +507,7 @@ export class ShadowCloneDelegation {
       )
     }
 
-    // 显式成员记录必须在发送首条 prompt 之前落盘。
+    // 显式成员记录与 pending 账本必须在发送首条 prompt 之前落盘。
     let member: ForkMemberRecord
     try {
       member = await this.runtime.members.registerFork(resolved.rootSessionID, {
@@ -479,7 +521,7 @@ export class ShadowCloneDelegation {
         sourceTitle: resolved.session.title,
         sourceSessionID: resolved.sessionID,
       })
-      // 官方 session.fork 默认生成 "<源标题> (fork #N)"；这里同步为工作台记录的 Fork 名称并标注来源。
+      // 官方 session.fork 默认生成 "<源标题> (fork #n)"；这里同步为工作台记录的 Fork 名称并标注来源。
       // 标题更新是展示增强，失败不阻断 fork。
       await Promise.resolve(this.runtime.session.update({ sessionID: childSessionID, title })).catch(() => undefined)
       await Promise.resolve(this.runtime.onChanged?.(resolved.rootSessionID)).catch(() => undefined)
@@ -492,13 +534,14 @@ export class ShadowCloneDelegation {
       )
     }
 
+    const baselineIdle = await this.idleTimeOf(childSessionID, context.signal)
     const waitAbort = new AbortController()
-    const waited = this.runtime.waiters.wait({
+    const waited = this.waitForForkResult(
       childSessionID,
-      rootSessionID: resolved.rootSessionID,
-      signal: AbortSignal.any([context.signal, waitAbort.signal]),
-      poll: (signal) => this.pollOutcome(childSessionID, signal),
-    })
+      resolved.rootSessionID,
+      AbortSignal.any([context.signal, waitAbort.signal]),
+      baselineIdle,
+    )
     const taskPrompt = forkTaskPrompt({
       name: member.name,
       childSessionID,
@@ -531,19 +574,189 @@ export class ShadowCloneDelegation {
         `fork session ${childSessionID} could not be started: ${describeError(error)}${cleanup ? `; cleanup failed: ${cleanup}` : ""}`,
       )
     }
-    let state: ForkExecutionOutcome
+    let waitResult: ForkWaitResult
     try {
-      state = await waited
+      waitResult = await waited
     } catch (error) {
       if (context.signal.aborted) throw new ShadowCloneError("SHADOW_CLONE_ABORTED", "subagent_fork was cancelled")
       if (error instanceof ShadowCloneError) throw error
       throw new ShadowCloneError("SHADOW_CLONE_FORK_WAIT_FAILED", describeError(error))
     }
-    const result = await this.finalResult(childSessionID, state, context.signal)
-    return { member, state, result }
+    const result = await this.finalResult(childSessionID, waitResult.outcome, context.signal)
+    await this.runtime.members.clearPending(resolved.rootSessionID, childSessionID).catch(() => undefined)
+    return { member, state: waitResult.outcome, result }
   }
 
-  private async pollOutcome(childSessionID: string, signal: AbortSignal): Promise<ForkExecutionOutcome | undefined> {
+  private async claimRecoverableFork(
+    resolved: ResolvedSession,
+    requestedName: string | undefined,
+    callMessageID: string,
+    signal: AbortSignal,
+  ): Promise<{ readonly member: ForkMemberRecord; readonly info: unknown } | undefined> {
+    const rootSessionID = resolved.rootSessionID
+    const pending = await this.runtime.members.listPendingForks(rootSessionID)
+    let pool: readonly (ForkMemberRecord & { readonly callMessageID?: string })[] = pending
+    if (pending.length === 0) {
+      // 兼容旧版本写入的成员：每个进程实例对每个 root 只额外读一次上下文。
+      if (this.recoveryChecked.has(rootSessionID)) return undefined
+      const members = await this.runtime.members.listForks(rootSessionID)
+      if (members.length === 0) return undefined
+      pool = members
+    }
+    const messages = await this.runtime.session.context({ sessionID: resolved.sessionID }, { signal })
+    const interruptedCall = findRestartInterruptedForkCall(messages, callMessageID)
+    if (!interruptedCall) {
+      if (pending.length === 0) this.recoveryChecked.add(rootSessionID)
+      return undefined
+    }
+    const candidates = orderForkRecoveryCandidates({
+      candidates: pool,
+      interruptedCall,
+      ...(requestedName?.trim() ? { requestedName: requestedName.trim() } : {}),
+      claimed: this.reattaching,
+    })
+    for (const candidate of candidates) {
+      if (this.reattaching.has(candidate.childSessionID)) continue
+      this.reattaching.add(candidate.childSessionID)
+      let keepClaim = false
+      try {
+        const member: ForkMemberRecord = {
+          childSessionID: candidate.childSessionID,
+          rootSessionID: candidate.rootSessionID,
+          forkOfSessionID: candidate.forkOfSessionID,
+          boundaryMessageID: candidate.boundaryMessageID,
+          name: candidate.name,
+          ...(candidate.role !== undefined ? { role: candidate.role } : {}),
+          depth: 1,
+          executionGeneration: candidate.executionGeneration,
+          createdAt: candidate.createdAt,
+        }
+        await this.runtime.members.bindPendingCall(rootSessionID, member, callMessageID)
+        const info = await this.runtime.session.get({ sessionID: candidate.childSessionID }, { signal })
+        keepClaim = true
+        return { member, info }
+      } catch (error) {
+        if (signal.aborted) throw new ShadowCloneError("SHADOW_CLONE_ABORTED", "subagent_fork was cancelled")
+        const exists = await this.runtime.members.exists(candidate.childSessionID, signal).catch(() => true)
+        if (exists) throw new ShadowCloneError("SHADOW_CLONE_FORK_WAIT_FAILED", describeError(error))
+        await this.runtime.members.removeFork(rootSessionID, candidate.childSessionID).catch(() => undefined)
+      } finally {
+        if (!keepClaim) this.reattaching.delete(candidate.childSessionID)
+      }
+    }
+    return undefined
+  }
+
+  private async runRecoveredFork(
+    member: ForkMemberRecord,
+    info: unknown,
+    signal: AbortSignal,
+  ): Promise<ForkWaitResult> {
+    const messages = await this.runtime.session.context({ sessionID: member.childSessionID }, { signal })
+    const tail = classifyForkTail(messages)
+    if (tail.kind === "idle" && tail.outcome !== "interrupted") return { outcome: tail.outcome }
+    const baselineIdle = idleTimeFromInfo(info)
+    if (tail.kind === "running") {
+      return this.waitForForkResult(member.childSessionID, member.rootSessionID, signal, baselineIdle)
+    }
+    // idle interrupted / error-tail：官方 OpenCode 没有把它重新跑起来，给原 fork 发续行通知后继续等待。
+    const cancel = new AbortController()
+    const waited = this.waitForForkResult(
+      member.childSessionID,
+      member.rootSessionID,
+      AbortSignal.any([signal, cancel.signal]),
+      baselineIdle,
+    )
+    try {
+      await this.resumeFork(member.childSessionID, signal)
+    } catch (error) {
+      cancel.abort()
+      await waited.catch(() => undefined)
+      throw error
+    }
+    return waited
+  }
+
+  private async resumeFork(childSessionID: string, signal: AbortSignal): Promise<void> {
+    try {
+      await this.runtime.session.synthetic(
+        {
+          sessionID: childSessionID,
+          text: FORK_RESTART_NOTICE_TEXT,
+          description: "Continuing after restart",
+          metadata: { notice: "restart" },
+          delivery: "steer",
+          resume: true,
+        },
+        { signal },
+      )
+    } catch (error) {
+      if (signal.aborted) throw new ShadowCloneError("SHADOW_CLONE_ABORTED", "subagent_fork was cancelled")
+      throw new ShadowCloneError(
+        "SHADOW_CLONE_FORK_START_FAILED",
+        `fork session ${childSessionID} could not be resumed: ${describeError(error)}`,
+      )
+    }
+  }
+
+  private async waitForForkResult(
+    childSessionID: string,
+    rootSessionID: string,
+    signal: AbortSignal,
+    baselineIdle: number | undefined,
+  ): Promise<ForkWaitResult> {
+    let baseline = baselineIdle
+    for (;;) {
+      if (signal.aborted) throw new ShadowCloneError("SHADOW_CLONE_ABORTED", "subagent_fork was cancelled")
+      const result = await this.runtime.waiters.wait({
+        childSessionID,
+        rootSessionID,
+        signal,
+        poll: (pollSignal) => this.pollOutcome(childSessionID, baseline, pollSignal),
+      })
+      if (result.outcome !== "interrupted") return result
+      if (signal.aborted) throw new ShadowCloneError("SHADOW_CLONE_ABORTED", "subagent_fork was cancelled")
+      if (result.reason === "user") return result
+      const next = await this.ensureForkRestarted(childSessionID, signal)
+      if (next.kind === "settled") return { outcome: next.outcome }
+      baseline = next.baselineIdle
+    }
+  }
+
+  private async ensureForkRestarted(
+    childSessionID: string,
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly kind: "settled"; readonly outcome: ForkExecutionOutcome }
+    | { readonly kind: "waiting"; readonly baselineIdle: number | undefined }
+  > {
+    const messages = await this.runtime.session.context({ sessionID: childSessionID }, { signal })
+    const tail = classifyForkTail(messages)
+    const info = await this.runtime.session.get({ sessionID: childSessionID }, { signal })
+    if (tail.kind === "idle") {
+      if (tail.outcome !== "interrupted") return { kind: "settled", outcome: tail.outcome }
+      const baselineIdle = idleTimeFromInfo(info)
+      await this.resumeFork(childSessionID, signal)
+      return { kind: "waiting", baselineIdle }
+    }
+    const ended = terminalOutcomeFromEndedInfo(info)
+    if (ended === "completed" || ended === "failed") return { kind: "settled", outcome: ended }
+    const baselineIdle = idleTimeFromInfo(info)
+    if (tail.kind === "running" && ended === undefined) return { kind: "waiting", baselineIdle }
+    await this.resumeFork(childSessionID, signal)
+    return { kind: "waiting", baselineIdle }
+  }
+
+  private async idleTimeOf(sessionID: string, signal: AbortSignal): Promise<number | undefined> {
+    const info = await this.runtime.session.get({ sessionID }, { signal }).catch(() => undefined)
+    return idleTimeFromInfo(info)
+  }
+
+  private async pollOutcome(
+    childSessionID: string,
+    baselineIdle: number | undefined,
+    signal: AbortSignal,
+  ): Promise<ForkWaitResult | undefined> {
     let info: unknown
     try {
       info = await this.runtime.session.get({ sessionID: childSessionID }, { signal })
@@ -554,10 +767,14 @@ export class ShadowCloneDelegation {
       throw error
     }
     if (typeof info !== "object" || info === null) return undefined
-    const outcome = (info as { readonly outcome?: unknown }).outcome
-    if (outcome === "succeeded") return "completed"
-    if (outcome === "failed") return "failed"
-    if (outcome === "interrupted") return "interrupted"
+    const record = info as Record<string, unknown>
+    const idle = idleTimeFromInfo(record)
+    if (idle === undefined) return undefined
+    if (baselineIdle !== undefined && idle <= baselineIdle) return undefined
+    const outcome = record.outcome
+    if (outcome === "succeeded") return { outcome: "completed" }
+    if (outcome === "failed") return { outcome: "failed" }
+    if (outcome === "interrupted") return { outcome: "interrupted" }
     return undefined
   }
 
@@ -641,6 +858,38 @@ function failure(error: unknown, signal: AbortSignal): { content: string; metada
   const code = signal.aborted ? "SHADOW_CLONE_ABORTED" : shadowCloneErrorCode(error)
   const message = signal.aborted ? "operation was cancelled" : describeError(error)
   return { content: JSON.stringify({ error: { code, message } }), metadata: { ok: false, code } }
+}
+
+function finiteTime(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined
+}
+
+function idleTimeFromInfo(info: unknown): number | undefined {
+  if (typeof info !== "object" || info === null) return undefined
+  const time = (info as { readonly time?: unknown }).time
+  if (typeof time !== "object" || time === null) return undefined
+  return finiteTime((time as { readonly idle?: unknown }).idle)
+}
+
+/**
+ * 公开 session.get 的 outcome 在下一次执行运行期间可能仍是上一次的旧值；
+ * 只有 time.idle 不早于 time.busy 时才把 outcome 当作已经结束的当前轮结果。
+ */
+function terminalOutcomeFromEndedInfo(info: unknown): ForkExecutionOutcome | undefined {
+  if (typeof info !== "object" || info === null) return undefined
+  const record = info as { readonly time?: unknown; readonly outcome?: unknown }
+  const time =
+    typeof record.time === "object" && record.time !== null
+      ? (record.time as { readonly busy?: unknown; readonly idle?: unknown })
+      : undefined
+  const idle = finiteTime(time?.idle)
+  if (idle === undefined) return undefined
+  const busy = finiteTime(time?.busy)
+  if (busy !== undefined && idle < busy) return undefined
+  if (record.outcome === "succeeded") return "completed"
+  if (record.outcome === "failed") return "failed"
+  if (record.outcome === "interrupted") return "interrupted"
+  return undefined
 }
 
 export function createForkToolDefinition(runtime: ForkToolRuntime) {
