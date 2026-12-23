@@ -26,7 +26,7 @@ export default {
   "policy.system": "在 system prompt 中附加固定的 shadow-clone:policy 片段；同樹內所有成員看到完全相同的文字。",
   "policy.control": "影分身模式向根工作階段提供 subagent_fork；模式關閉時隱藏該工具。",
   "policy.subagentTitle": "Fork 與 Fresh 子 Agent 指引",
-  "policy.subagent": "影分身模式透過事前隔離保護主對話的上下文與注意力：subagent_fork 是阻塞式 fork-and-return 分支，繼承目前對話並只把結果帶回主線；fresh 子 Agent 從乾淨獨立的上下文開始，用於需要獨立視角的任務。",
+  "policy.subagent": "影分身模式透過事前隔離保護主對話的上下文與注意力：subagent_fork 是阻塞式 fork-and-return 分支，繼承目前對話並只把結果帶回主線；fresh 子 Agent 從乾淨獨立的上下文開始，用於需要獨立視角的任務。被網路錯誤、額度或限流、服務重新啟動等意外中斷的 fresh 子 Agent 保留既有上下文，應帶上它的 sessionID 繼續同一工作階段；進入下一階段時再新起 fresh 子 Agent，讓新階段從乾淨上下文開始。",
   "policy.cacheTitle": "前綴快取影響",
   "policy.cache":
     "影分身模式在工作階段開始前選定、開始時鎖定，因此首個請求即攜帶最終 system prompt（含 shadow-clone:policy）與工具配置，不會在工作階段中途重建前綴；動態工作狀態也不會進入固定策略文字。",

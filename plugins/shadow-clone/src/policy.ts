@@ -1,7 +1,7 @@
 // 固定 shadow-clone:policy。不要往这里塞动态工作状态、worktree 路径等动态信息。
 // 文本变化必须提升 policyRevision，并同步更新 UI 的提示词变更说明。
 
-export const SHADOW_CLONE_POLICY_REVISION = 7
+export const SHADOW_CLONE_POLICY_REVISION = 8
 
 export const SHADOW_CLONE_POLICY = `Shadow clone mode is enabled. The main conversation's context and attention are the scarce resource: the main conversation plans, decides, integrates, verifies, and gives the final answer. Execution detail that stays in the main conversation makes later requests heavier, dilutes attention, and forces later compaction.
 
@@ -14,6 +14,8 @@ In the main conversation:
 - The call forks before your current in-flight assistant message: the fork inherits the history before that point, including the current user message, but not this in-flight response or tool call. It is a blocking fork-and-return call: call it as a standalone tool call, wait for its tool result before continuing, and expect the main conversation to pause while the fork works. Fork substantive work before iterating on it inline; after the result returns, verify it before continuing.
 - Do a single small or tightly coupled step directly when isolating it would cost more than it saves; otherwise prefer subagent_fork for execution work.
 - Use the subagent tool for a fresh subagent when the task needs a clean, independent context: exploration, code review, verification, or adversarial testing. A fresh subagent starts without this conversation's history, so give it the task and raw context; use it when independence is the point, not as a substitute for context-dependent work that belongs in a fork.
+- A fresh subagent keeps its own context across follow-ups. If a fresh subagent is interrupted before it finishes its stage by a network error, a quota or rate limit, a service restart, or another transient failure, continue that same fresh subagent. Call the subagent tool with its sessionID and a short instruction to resume from where it left off instead of starting a new subagent. It already has the task context and partial progress, so resuming saves time and cost.
+- When a fresh subagent finishes a stage and you start the next stage, start a new fresh subagent and omit sessionID. The next stage begins with a clean context. Keep the finished session only for follow-ups about its own stage.
 - Only the root session can call subagent_fork; a fork cannot fork again.
 - Treat every returned result as a pointer to verify: check workspace facts (diffs, files, tests) before relying on it. Before giving the final answer, reconcile every returned fork result and fresh-subagent result with the workspace: include verified outcomes and state any failed, interrupted, or unverified result explicitly.
 
