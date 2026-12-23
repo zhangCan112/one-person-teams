@@ -10,7 +10,7 @@ import {
 } from "@opencode/plugin/gui"
 import { BuiltinPanel, onIdle, type BuiltinPanelTab } from "@opencode/plugin/gui/builtin"
 import type definition from "./index"
-import { agreedPointCount, annotationCount, answeredChoiceCount, decodePendingReviews, decodeReview } from "./codec"
+import { agreedPointCount, annotationCount, answeredChoiceCount, decodePendingReviews } from "./codec"
 import { draftOf, pruneDrafts, reviewTitle } from "./drafts"
 import styles from "./styles.css?inline"
 
@@ -72,7 +72,9 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
     return set
   }
 
-  // Load pending forms when a session mounts, reconnect, or gets a new location.
+  // Load pending forms when a session mounts, reconnects, or gets a new location. Unlocated plugin form.created events
+  // are synced for their own session by the window host (runtime/server/data.ts), so a form never waits for this
+  // session-keyed read or for the panel to be open.
   createKeyed(
     () => {
       const session = ctx.sessions.current()
@@ -83,19 +85,7 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
       if (!key) return
       const session = ctx.sessions.current()
       if (!session) return
-      const server = session.server
-      void server.data.session.form.sync(session.id).catch(() => undefined)
-      // The shared data layer records form.created only when the event carries a location, while forms created by the
-      // pinpoint server plugin arrive without one. Listen to the raw event and pull the form list ourselves in that
-      // case, so the review still appears while the tool call is waiting.
-      onCleanup(
-        server.data.on("form.created", (event) => {
-          const form = event.data.form
-          if (event.location || form.sessionID !== session.id || !decodeReview(form)) return
-          server.data.session.form.invalidate(session.id)
-          void server.data.session.form.sync(session.id).catch(() => undefined)
-        }),
-      )
+      void session.server.data.session.form.sync(session.id).catch(() => undefined)
     },
     { equals: Object.is },
   )

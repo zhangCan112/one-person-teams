@@ -68,7 +68,7 @@ export default Plugin.define({
             formID,
             signal,
             io: {
-              get: () => ctx.session.form.get({ sessionID, formID }),
+              get: (signal) => ctx.session.form.get({ sessionID, formID }, { signal }),
               cancel: async (message) => {
                 await ctx.session.form.cancel({ sessionID, formID, message })
               },

@@ -98,6 +98,18 @@ export function createDesktopData(input: { data: Data; remove: (sessionID: strin
       }),
     ),
   )
+  // The shared data layer drops events without a location. Server plugins run with a location-less Effect context, so
+  // their form.created events arrive without one and the shared layer never records the form. Read the form list back
+  // for the form's own session, whichever session this window currently routes, so any pending plugin form reaches the
+  // store (and its panel, pill, or inbox reader) while its tool call is waiting.
+  onCleanup(
+    input.data.on("form.created", (event) => {
+      if (event.location) return
+      const sessionID = event.data.form.sessionID
+      input.data.session.form.invalidate(sessionID)
+      void input.data.session.form.sync(sessionID).catch(() => undefined)
+    }),
+  )
 
   function session(sessionID: string) {
     return input.data.session.get(sessionID) ?? input.data.session.list().find((item) => item.id === sessionID)

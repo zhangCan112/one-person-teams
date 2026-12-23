@@ -131,6 +131,40 @@ test("treats SessionNotFoundError on removal as already deleted", async () => {
   expect(mutation.apply([session])).toEqual([])
 })
 
+test("syncs a plugin form from a location-less form.created event for its own session", async () => {
+  const form = {
+    id: "frm_1",
+    sessionID: "ses_other",
+    title: "Review",
+    metadata: { kind: "pinpoint", version: 1, points: [{ id: "p1", content: "Point" }] },
+    fields: [{ key: "feedback", type: "string", title: "Pinpoint feedback", hidden: true }],
+  } as const
+  const requests: string[] = []
+  const setup = setupDesktop(async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input))
+    requests.push(url.pathname)
+    if (url.pathname === "/api/session/ses_other/form") return Response.json({ data: [form] })
+    return Response.json({ data: [] })
+  })
+
+  try {
+    setup.emit("form.created", 10, { form })
+    await until(() => setup.data.session.form.list("ses_other")?.length === 1)
+    expect(requests).toContain("/api/session/ses_other/form")
+    expect(setup.data.session.form.list("ses_other")?.map((item) => item.id)).toEqual(["frm_1"])
+  } finally {
+    setup.dispose()
+  }
+})
+
+async function until(condition: () => boolean) {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (condition()) return
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  throw new Error("condition was not met")
+}
+
 test("passive session events do not promote a session", () => {
   const setup = setupDesktop(async () => Response.json({ data: { ...session, time: { created: 0, updated: 10 } } }))
 

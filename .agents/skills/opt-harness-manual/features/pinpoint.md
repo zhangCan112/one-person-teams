@@ -15,12 +15,13 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - `plugins/pinpoint-tool/index.ts` — 服务端入口：注册 `pinpoint` 工具，拒绝子会话/自动化，创建表单、等待结果并返回给模型
 - `plugins/pinpoint-tool/review.ts` — 工具描述与 JSON Schema、输入校验与要点 id 生成、`feedback` JSON 解析（含图表目标与逐点同意）、目标快照校验、给模型的结果摘要与格式化
 - `plugins/pinpoint-tool/mermaid.ts` — 纯逻辑：扫描 Markdown 里的 Mermaid 围栏，供服务端校验 `diagram.block/line` 与摘要定位源码行
-- `plugins/pinpoint-tool/forms.ts` — 创建 `session.form` 输入的载荷构造、等待结果（初始读取 + `form.replied`/`form.cancelled` 事件 + 低频轮询兜底 + 中断取消）
+- `plugins/pinpoint-tool/forms.ts` — 创建 `session.form` 输入的载荷构造、等待结果（`form.replied`/`form.cancelled` 事件订阅、立即读取与独立低频轮询兜底，单次读取卡住不阻塞另一条路径 + 中断取消）
 - `apps/gui-plugins/src/pinpoint/index.ts` — 内置插件声明：图标、文案、会话级 `drafts` 存储 schema
 - `apps/gui-plugins/src/pinpoint/codec.ts` — 从表单 `metadata` 收窄评审快照、批注计数、构造 `answer.feedback` JSON
 - `apps/gui-plugins/src/pinpoint/drafts.ts` — 草稿读取、空草稿、清理已结束评审的草稿
 - `apps/gui-plugins/src/pinpoint/review-machine.ts` — 提交/取消生命周期状态机（attempt 防迟到结果）
-- `apps/gui-plugins/src/pinpoint/renderer.tsx` — 面板注册（`transient`、`closeSideOnLastTab`）、表单同步/自动打开/通知、草稿清理、胶囊、命令
+- `apps/gui-plugins/src/pinpoint/renderer.tsx` — 面板注册（`transient`、`closeSideOnLastTab`）、会话挂载/重连时的表单同步、自动打开/通知、草稿清理、胶囊、命令
+- `apps/app/src/runtime/server/data.ts` — 窗口宿主数据层：对不带 `location` 的原始 `form.created` 事件，按事件自己的 `sessionID` 调用 `session.form.invalidate` + `form.sync`（不依赖当前路由会话，也不限 Pinpoint）
 - `apps/gui-plugins/src/pinpoint/panel.tsx` — 评审面板：要点卡片与就地批注编辑器、纯文本要点「同意」、选择题选项/推荐答案/自定义输入、总体意见、固定操作栏；用 `MarkdownProvider codeBlocks` 把 mermaid 围栏交给 `PinpointMermaid`，批注卡支持元素/行 meta
 - `apps/gui-plugins/src/pinpoint/mermaid-block.tsx` — Pinpoint Mermaid 卡片：Pele 渲染、图表/源码切换、最大化、点击元素/源码行/空白处批注、高亮与响应式宽度
 - `apps/gui-plugins/src/pinpoint/mermaid-source.ts` — 纯函数：Mermaid 围栏扫描、元素描述→源码行映射（flowchart/sequence/state/class/er + 通用回退）
@@ -40,7 +41,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 
 - 官方表单 `session.form`：工具调用创建，`metadata` 为 `{ kind: "pinpoint", version: 1, summary?, points: [{ id, title?, content, choices? }] }`；`choices` 是 `{ multiple, options: [{ id, label, description?, recommended? }] }`（`recommended: true` 标记可选的推荐答案）；`fields` 只有一个隐藏字符串字段 `feedback`
 - 用户提交：界面调 `session.form.reply`，`answer.feedback` 是 JSON 字符串 `{ version: 1, annotations: [{ pointId, comment, quote?, diagram?: { block, line?, id?, label?, kind? } }], answers?: [{ pointId, selected, custom? }], agreed?: string[], overall?, unannotated: "undecided" | "agreed" }`；同一要点可有多条批注（整点批注不带 `quote`/`diagram`，所选文字批注带 `quote`（≤1000 字符），图表批注带 `diagram`：`block` 是 1 起的 Mermaid 块序号，`line` 是 1 起源码行（省略=整图），`id`/`label`/`kind` 是元素信息）；`agreed` 是逐点同意的纯文本要点 id（与批注独立，可并存）；服务端按不可变快照校验 `block`、`line` 与 `agreed` 目标；`answers` 按要点顺序，`selected` 是选项 id（按选项顺序），`custom` 是自定义答案（≤2000 字符），空答案不提交；取消调 `session.form.cancel`
-- 事件：`form.replied`/`form.cancelled` 与带 `location` 的 `form.created` 由公开事件流与 `ServerRef.data.session.form` 维护；服务端插件创建的 `form.created` 不带 `location`（数据层会忽略），窗口在 `renderer.tsx` 里另听原始 `form.created`，对 Pinpoint 表单调用 `invalidate` + `form.sync` 拉取；会话挂载/重连时也会 `form.sync`
+- 事件：`form.replied`/`form.cancelled` 与带 `location` 的 `form.created` 由公开事件流与 `ServerRef.data.session.form` 维护；服务端插件创建的 `form.created` 不带 `location`（共享数据层会忽略），窗口宿主的 `createDesktopData` 另听原始 `form.created`，对任意会话（包括当前未路由但仍在后台运行的会话）调用 `invalidate` + `form.sync` 拉取表单；会话挂载/重连时 `renderer.tsx` 也会 `form.sync`
 - 窗口持久化：`Store.session` 的 `drafts` 键，形状 `{ reviews: { [formID]: { overall, points, selections?, answers?, agreed?, unannotated } } }`，`selections[pointID]` 为 `{ id, quote, comment, diagram? }[]`（`diagram` 可选，触发图表批注），`answers[pointID]` 为 `{ selected, custom, customSelected }`，`agreed[pointID]` 为布尔值；`selections`、`answers`、`agreed` 可选以兼容旧草稿；提交/取消/表单消失后清理
 - 服务端插件无存储、无 RPC；`pinpoint-tool` 不写插件 storage
 
@@ -58,7 +59,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - 待处理表单是托管服务里的运行时请求：刷新页面不丢，但托管服务重启、插件重载或工具调用被中断会结束本次评审，需要 Agent 重新调用 `pinpoint`；没有跨会话的评审历史，历史留在会话的工具调用记录里。
 - `transient` 面板在表单加载完成前保留隐藏的已存页签，避免刷新后表单还没同步就被清理；自动打开用 `opened` 集合记录，用户手动关掉页签后不反复弹开
 - 提交反馈或取消表单后页签从 `list` 消失，宿主 transient 清理将其从已存页签移除；若它是该面板最后一个已存页签且该会话侧栏打开，`apps/app/src/runtime/plugin/transient-panel-machine.ts` 的通用状态机发出收起侧栏效果（无论是否还有其他非固定已存页签、无论当前选中哪个页签；其他已存页签保留，固定页签如阶段目标不算已存页签；New tab 和原本关闭的侧栏不强行收起）；若仍有其他待处理 Pinpoint 页签，保持侧栏打开并选中下一个 Pinpoint 页签；`183b6c8` 的无其他已存页签/仅固定页签/New tab 既有行为由 `new-tab-machine.ts` 继续覆盖；手动关闭普通页签不走 transient 自动清理路径
-- 不要依赖数据层把服务端插件创建的 `form.created` 写进 store（事件无 `location`）；删掉 `renderer.tsx` 的原始事件监听会让工具调用后界面一直等不到评审面板
+- 不要依赖共享数据层把服务端插件创建的 `form.created` 写进 store（事件无 `location`）；`apps/app/src/runtime/server/data.ts` 的原始 `form.created` 兜底负责实时发现当前未路由/后台会话里的 Pinpoint 表单，删掉它会让这类会话上的工具调用一直等不到评审面板
 - 依赖官方 `session.form` 的表单字段校验与 `form.created`/`form.replied`/`form.cancelled` 事件载荷；升级官方 OpenCode 后要复核契约形状和 `session.form.create` 行为
 - 评审快照不可变，批注按要点 id 对应；修订由 Agent 再次调用 `pinpoint`，不要引入原 pinpoint 的 master 标记协议
 - 选中文字批注从 `.pp-point-content[data-point-id]` 内的浏览器选区捕获（只认完全落在同一要点内的选区），保存规范化后的纯文本引用，不保存字符偏移；浮动按钮 `批注所选` 由选区矩形相对面板定位，选区折叠、滚动或点击别处收起；多条引用批注 + 一条整点批注同属该要点

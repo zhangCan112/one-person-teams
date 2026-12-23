@@ -105,7 +105,7 @@ export interface FormEventLike {
 }
 
 export interface FormIO {
-  readonly get: () => Promise<FormDetailLike>
+  readonly get: (signal?: AbortSignal) => Promise<FormDetailLike>
   readonly cancel: (message: string) => Promise<void>
   readonly events: (signal: AbortSignal) => AsyncIterable<FormEventLike>
 }
@@ -128,8 +128,9 @@ export function settledOutcome(state: unknown): WaitOutcome | undefined {
 const POLL_INTERVAL_MS = 2_000
 
 /**
- * 等待一次评审的结果：先查一次详情覆盖“事件发出时订阅还没建好”的竞态，
- * 再听 form.replied / form.cancelled；事件流断了时用低频轮询兜底。
+ * 等待一次评审的结果：先听 form.replied / form.cancelled，同时立即查一次详情，
+ * 之后每 2 秒轮询兜底。事件订阅和轮询都不等待任何一次详情读取，所以一次卡住的
+ * 读取既不会错过回复事件，也不会让轮询链停止。
  * 调用被停止时取消表单，并按取消返回，不把中断当作同意。
  */
 export async function waitForForm(input: {
@@ -141,14 +142,6 @@ export async function waitForForm(input: {
   const { sessionID, formID, signal, io } = input
   const cancelQuietly = () => io.cancel(FORM_CANCEL_MESSAGE).catch(() => undefined)
 
-  if (signal.aborted) {
-    await cancelQuietly()
-    return { type: "aborted" }
-  }
-
-  const initial = await io.get().catch(() => undefined)
-  const initialOutcome = initial ? settledOutcome(initial.state) : undefined
-  if (initialOutcome) return initialOutcome
   if (signal.aborted) {
     await cancelQuietly()
     return { type: "aborted" }
@@ -175,27 +168,28 @@ export async function waitForForm(input: {
 
     signal.addEventListener("abort", onAbort, { once: true })
 
-    const check = async (): Promise<boolean> => {
-      if (done) return true
-      const detail = await io.get().catch(() => undefined)
-      if (detail) {
-        const outcome = settledOutcome(detail.state)
-        if (outcome) {
-          finish(outcome)
-          return true
-        }
-      }
-      return done
+    const check = () => {
+      if (done) return
+      void Promise.resolve()
+        .then(() => io.get(local.signal))
+        .then(
+          (detail) => {
+            if (done) return
+            const outcome = settledOutcome(detail.state)
+            if (outcome) finish(outcome)
+          },
+          () => undefined,
+        )
     }
 
     const poll = () => {
+      if (done) return
       pollTimer = setTimeout(() => {
-        void check().then((finished) => {
-          if (!finished) poll()
-        })
+        if (done) return
+        check()
+        poll()
       }, POLL_INTERVAL_MS)
     }
-    poll()
 
     void (async () => {
       try {
@@ -208,8 +202,11 @@ export async function waitForForm(input: {
           else if (event.type === "form.cancelled") finish({ type: "cancelled" })
         }
       } catch {
-        // 事件流断了或订阅失败时，已经开始的轮询会继续查详情，不在这里报错。
+        // 事件流断了或订阅失败时，轮询会继续查详情，不在这里报错。
       }
     })()
+
+    check()
+    poll()
   })
 }

@@ -188,4 +188,50 @@ describe("waitForForm", () => {
     ).resolves.toEqual({ type: "aborted" })
     expect(message).toBe(FORM_CANCEL_MESSAGE)
   })
+
+  test("an event still settles the form while the first detail read hangs", async () => {
+    const answer = { feedback: "event-first" }
+    const io: FormIO = {
+      get: () => new Promise<FormDetailLike>(() => {}),
+      cancel: async () => {},
+      events: scriptedEvents([{ type: "form.replied", data: { id: "frm_1", sessionID: "ses_1", answer } }]),
+    }
+
+    const outcome = await settledWithin(waitForForm({ sessionID: "ses_1", formID: "frm_1", signal: signal(), io }))
+    expect(outcome).toEqual({ type: "answered", answer })
+  })
+
+  test("aborting while the first detail read hangs cancels the form and resolves aborted", async () => {
+    const controller = new AbortController()
+    let message: string | undefined
+    const io: FormIO = {
+      get: () => new Promise<FormDetailLike>(() => {}),
+      cancel: async (text) => {
+        message = text
+      },
+      events: scriptedEvents([]),
+    }
+
+    const waiting = waitForForm({ sessionID: "ses_1", formID: "frm_1", signal: controller.signal, io })
+    await Promise.resolve()
+    controller.abort()
+
+    await expect(settledWithin(waiting)).resolves.toEqual({ type: "aborted" })
+    expect(message).toBe(FORM_CANCEL_MESSAGE)
+  })
+
 })
+
+async function settledWithin<T>(promise: Promise<T>, ms = 100): Promise<T | "timeout"> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), ms)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
