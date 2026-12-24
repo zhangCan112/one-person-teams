@@ -1,5 +1,6 @@
 import type {
   JobInfo,
+  JobProgress,
   JsonValue,
   SessionInfo,
   SessionMessageAssistant,
@@ -8,6 +9,17 @@ import type {
 } from "@opencode/client/promise"
 import { Option, Schema } from "effect"
 import { createMemo, mapArray } from "solid-js"
+
+// Job progress the activity rows show. Values cross the wire as open JSON, so fields are read defensively once here;
+// the percent and ETA helpers tolerate out-of-range and non-finite numbers when rendering.
+export type ActivityProgress = {
+  readonly progress?: number
+  readonly total?: number
+  readonly message?: string
+  readonly phase?: string
+  readonly etaSeconds?: number
+  readonly previews?: readonly string[]
+}
 
 // `started` is when the work began running: the latest call's run time, the child session's creation, or the shell's
 // start.
@@ -20,11 +32,30 @@ type Subagent = {
   started: number
   // Running jobs in its tree, which its Stop cancels.
   jobs?: string[]
+  progress?: ActivityProgress
 }
 
-type Task = Subagent | { id: string; type: "shell"; label: string; started: number }
+type Task =
+  | Subagent
+  | {
+      id: string
+      type: "shell"
+      label: string
+      started: number
+      progress?: ActivityProgress
+      persistent?: boolean
+    }
 
-type Script = { id: string; type: "script"; label: string; started: number }
+type Script = { id: string; type: "script"; label: string; started: number; progress?: ActivityProgress }
+
+type MediaTask = {
+  id: string
+  type: "media"
+  media: "image" | "video"
+  label: string
+  started: number
+  progress?: ActivityProgress
+}
 
 // The turn's foreground work. A script blocks along with the shells it is running.
 export type BlockingTask = {
@@ -170,6 +201,7 @@ export function createSessionBackground(input: {
       if (!running && owned.length === 0) return []
 
       const latest = current.calls.get(info.id)
+      const job = owned.find((job) => job.kind === "subagent" && job.childSessionID === info.id)
 
       const item: Subagent = {
         id: info.id,
@@ -178,6 +210,7 @@ export function createSessionBackground(input: {
         label: latest?.label ?? info.title ?? info.id,
         agent: latest?.agent,
         started: latest?.started ?? info.time.created,
+        ...jobProgressField(job),
       }
 
       if (owned.length > 0) item.jobs = owned.map((job) => job.id)
@@ -193,9 +226,13 @@ export function createSessionBackground(input: {
     if (!id) return []
     const current = history()
 
+    const jobs = input.jobs?.() ?? []
     // A shell whose call ended while it runs has a running job.
     const moved = new Set(
-      (input.jobs?.() ?? []).flatMap((job) => (job.kind === "shell" && job.status === "running" ? [job.shellID] : [])),
+      jobs.flatMap((job) => (job.kind === "shell" && job.status === "running" ? [job.shellID] : [])),
+    )
+    const shellJobs = new Map(
+      jobs.flatMap((job) => (job.kind === "shell" && job.status === "running" ? [[job.shellID, job] as const] : [])),
     )
 
     const shells = oldestFirst(input.shells(), (shell) => shell.time.started).flatMap((shell) => {
@@ -212,7 +249,18 @@ export function createSessionBackground(input: {
       )
         return []
 
-      return [{ id: shell.id, type: "shell" as const, label: shell.command, started: shell.time.started }]
+      const job = shellJobs.get(shell.id)
+
+      return [
+        {
+          id: shell.id,
+          type: "shell" as const,
+          label: shell.command,
+          started: shell.time.started,
+          ...jobProgressField(job),
+          ...(job?.kind === "shell" && job.persistent ? { persistent: true } : {}),
+        },
+      ]
     })
 
     return [...subagents(), ...shells]
@@ -236,12 +284,36 @@ export function createSessionBackground(input: {
           type: "script" as const,
           label: current.scripts.get(job.id) ?? job.id,
           started: job.time.started,
+          ...jobProgressField(job),
         },
       ]
     })
   })
 
-  return { blocking, tasks, scripts }
+  // Image and video generation jobs belong to the session that asked for them and have no shell or subagent row.
+  const media = createMemo((): MediaTask[] => {
+    const id = input.sessionID()
+
+    if (!id) return []
+
+    return oldestFirst(input.jobs?.() ?? [], (job) => job.time.started).flatMap((job) => {
+      if ((job.kind !== "image" && job.kind !== "video") || job.status !== "running" || job.sessionID !== id) return []
+      const label = nonEmpty(job.title) ?? nonEmpty(fileName(job.path)) ?? job.id
+
+      return [
+        {
+          id: job.id,
+          type: "media" as const,
+          media: job.kind,
+          label,
+          started: job.time.started,
+          ...jobProgressField(job),
+        },
+      ]
+    })
+  })
+
+  return { blocking, tasks, scripts, media }
 }
 
 type SubagentCall = { label: string | undefined; agent: string | undefined; started: number }
@@ -291,6 +363,76 @@ function firstLine(code: string | undefined) {
     ?.split("\n")
     .map((line) => line.trim())
     .find((line) => line.length > 0)
+}
+
+function nonEmpty(value: unknown) {
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined
+}
+
+function fileName(path: unknown) {
+  if (typeof path !== "string") return undefined
+
+  return path
+    .split(/[\\/]/)
+    .filter((part) => part.length > 0)
+    .at(-1)
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value)
+}
+
+function jobProgressField(job: Pick<JobInfo, "progress"> | undefined): { progress?: ActivityProgress } {
+  const progress = jobProgress(job?.progress)
+
+  return progress ? { progress } : {}
+}
+
+// Keeps only the fields the activity rows can show, so an empty or malformed payload reads as no progress.
+function jobProgress(value: JobProgress | undefined): ActivityProgress | undefined {
+  if (!value) return undefined
+
+  const progress: { -readonly [K in keyof ActivityProgress]: ActivityProgress[K] } = {}
+  let present = false
+
+  if (isFiniteNumber(value.progress)) {
+    progress.progress = value.progress
+    present = true
+  }
+
+  if (isFiniteNumber(value.total)) {
+    progress.total = value.total
+    present = true
+  }
+
+  if (isFiniteNumber(value.etaSeconds)) {
+    progress.etaSeconds = value.etaSeconds
+    present = true
+  }
+
+  const message = nonEmpty(value.message)
+  const phase = nonEmpty(value.phase)
+
+  if (message) {
+    progress.message = message
+    present = true
+  }
+
+  if (phase) {
+    progress.phase = phase
+    present = true
+  }
+
+  if (Array.isArray(value.previews)) {
+    const previews = value.previews.filter((item): item is string => typeof item === "string" && item.length > 0)
+
+    if (previews.length > 0) {
+      progress.previews = previews
+      present = true
+    }
+  }
+
+  return present ? progress : undefined
 }
 
 // The commands of the shells a running script has started and not finished.

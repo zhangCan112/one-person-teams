@@ -388,4 +388,151 @@ describe("createSessionBackground", () => {
       dispose()
     })
   })
+
+  test("carries job progress and persistent shells onto the matching rows and lists media jobs", () => {
+    createRoot((dispose) => {
+      const preview = "data:image/png;base64,AAAA"
+      const jobs: JobInfo[] = [
+        {
+          kind: "subagent",
+          id: "job_sub",
+          sessionID: "root",
+          status: "running",
+          time: { started: 5 },
+          childSessionID: "child",
+          agent: "explore",
+          description: "Inspect",
+          progress: { progress: 1, total: 2, phase: "Inspecting" },
+        },
+        {
+          kind: "shell",
+          id: "job_shell",
+          sessionID: "root",
+          status: "running",
+          time: { started: 6 },
+          shellID: "serve",
+          command: "serve",
+          persistent: true,
+          progress: { message: "Listening", etaSeconds: 30 },
+        },
+        {
+          kind: "codemode",
+          id: "cm_script",
+          sessionID: "root",
+          status: "running",
+          time: { started: 7 },
+          progress: { progress: 2, total: 3 },
+        },
+        {
+          kind: "image",
+          id: "img_1",
+          sessionID: "root",
+          status: "running",
+          time: { started: 8 },
+          path: "/out/pic.png",
+          model: "image-model",
+          progress: {
+            progress: 2,
+            total: 4,
+            phase: "Rendering",
+            message: "Frame 2",
+            etaSeconds: 5,
+            previews: [preview],
+          },
+        },
+        {
+          kind: "video",
+          id: "vid_1",
+          sessionID: "root",
+          status: "running",
+          time: { started: 9 },
+          title: "Trailer",
+          path: "/out/clip.mp4",
+          // Malformed or empty progress reads as absent.
+          progress: { progress: Number.NaN, total: Number.POSITIVE_INFINITY, message: "   " },
+        },
+        {
+          kind: "image",
+          id: "img_other",
+          sessionID: "other",
+          status: "running",
+          time: { started: 10 },
+          path: "/out/other.png",
+          model: "image-model",
+        },
+        {
+          kind: "image",
+          id: "img_done",
+          sessionID: "root",
+          status: "completed",
+          time: { started: 11 },
+          path: "/out/done.png",
+          model: "image-model",
+        },
+      ]
+
+      const background = createSessionBackground({
+        sessionID: () => "root",
+        messages: () => [
+          assistant(
+            "launch",
+            [tool("script-part", "execute", { jobID: "cm_script" }, { code: "await render()" })],
+            1,
+          ),
+        ],
+        sessions: () => [session("child", "root", 1)],
+        status: (id) => (id === "child" ? "running" : "idle"),
+        shells: () => [shell("serve", "serve")],
+        jobs: () => jobs,
+      })
+
+      expect(background.tasks()).toEqual([
+        {
+          id: "child",
+          type: "subagent",
+          sessionID: "child",
+          label: "child",
+          started: 1,
+          jobs: ["job_sub"],
+          progress: { progress: 1, total: 2, phase: "Inspecting" },
+        },
+        {
+          id: "serve",
+          type: "shell",
+          label: "serve",
+          started: 0,
+          progress: { message: "Listening", etaSeconds: 30 },
+          persistent: true,
+        },
+      ])
+      expect(background.scripts()).toEqual([
+        {
+          id: "cm_script",
+          type: "script",
+          label: "await render()",
+          started: 7,
+          progress: { progress: 2, total: 3 },
+        },
+      ])
+      expect(background.media()).toEqual([
+        {
+          id: "img_1",
+          type: "media",
+          media: "image",
+          label: "pic.png",
+          started: 8,
+          progress: {
+            progress: 2,
+            total: 4,
+            phase: "Rendering",
+            message: "Frame 2",
+            etaSeconds: 5,
+            previews: [preview],
+          },
+        },
+        { id: "vid_1", type: "media", media: "video", label: "Trailer", started: 9 },
+      ])
+      dispose()
+    })
+  })
 })

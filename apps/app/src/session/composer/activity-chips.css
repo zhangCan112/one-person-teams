@@ -68,6 +68,9 @@
   }
 
   [data-component="menu-v2-item"] {
+    height: auto;
+    min-height: 28px;
+    padding-block: 4px;
     padding-inline: 4px;
     border-radius: 4px;
   }
@@ -102,6 +105,7 @@
    */
   [data-slot="session-activity-end"] {
     grid-column: 3;
+    grid-row: 1;
     display: grid;
     align-items: center;
     justify-items: end;
@@ -110,6 +114,100 @@
     > * {
       grid-area: 1 / 1;
     }
+  }
+
+  [data-slot="session-activity-persistent"] {
+    flex: none;
+    padding-inline: 4px;
+    border-radius: 4px;
+    background: var(--v2-background-bg-layer-02);
+    color: var(--v2-text-text-muted);
+    font-size: 11px;
+    line-height: var(--line-height-compact);
+    white-space: nowrap;
+  }
+
+  /* A job that reported progress adds a second line under the row's label, aligned with the label column. */
+  [data-slot="session-activity-progress"] {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 2px;
+  }
+
+  [data-slot="session-activity-progress-head"] {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    color: var(--v2-text-text-muted);
+    font-size: 11px;
+    line-height: var(--line-height-compact);
+  }
+
+  [data-slot="session-activity-progress-text"] {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  [data-slot="session-activity-progress-phase"] {
+    color: var(--v2-text-text-base);
+    font-weight: 500;
+  }
+
+  [data-slot="session-activity-progress-phase"] + [data-slot="session-activity-progress-message"] {
+    margin-inline-start: 4px;
+  }
+
+  [data-slot="session-activity-progress-meta"] {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  [data-slot="session-activity-progress-percent"] {
+    color: var(--v2-text-text-base);
+  }
+
+  [data-slot="session-activity-previews"] {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+
+    img {
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      background: var(--v2-background-bg-layer-02);
+      object-fit: cover;
+    }
+  }
+
+  [data-slot="session-activity-progress-track"] {
+    height: 4px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--v2-background-bg-layer-02);
+  }
+
+  [data-slot="session-activity-progress-bar"] {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--v2-icon-icon-base);
+    transition: width 160ms ease-out;
+  }
+
+  [data-slot="session-activity-progress"][data-indeterminate] [data-slot="session-activity-progress-bar"] {
+    width: 35%;
+    animation: session-activity-progress-indeterminate 1.4s ease-in-out infinite;
   }
 
   [data-slot="session-activity-stop"] {
@@ -258,5 +356,26 @@
 
   :root[data-motion="reduce"] & {
     animation: none;
+
+    [data-slot="session-activity-progress-bar"] {
+      transition: none;
+    }
+
+    [data-slot="session-activity-progress"][data-indeterminate] [data-slot="session-activity-progress-bar"] {
+      width: 35%;
+      opacity: 0.5;
+      animation: none;
+      transform: none;
+    }
+  }
+}
+
+@keyframes session-activity-progress-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(300%);
   }
 }

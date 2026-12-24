@@ -10,9 +10,9 @@ import type { ShellOutputInput, ShellOutputOutput } from "@opencode/client/promi
 import { stripAnsi } from "@opt-harness/session-ui/tools/ansi"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { Key } from "@solid-primitives/keyed"
-import { Match } from "effect"
-import { createEffect, createMemo, createSignal, on, onCleanup, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack, type JSX } from "solid-js"
 import { useLanguage } from "@/runtime/i18n/language"
+import type { ActivityProgress } from "@/session/requests/background"
 import { useSettings } from "@/settings/model"
 import { composerLanePlacement, useComposerLaneAlignment } from "./composer-lane"
 import { createShellPanel, createShellTail } from "./shell-panel"
@@ -32,6 +32,7 @@ export type SessionActivityItem = {
   target: string
   // When the work started running, from the server's record of it.
   started: number
+  progress?: ActivityProgress
 } & (
   | {
       type: "subagent"
@@ -40,8 +41,9 @@ export type SessionActivityItem = {
       // Running jobs in its tree, which its Stop cancels.
       jobs?: readonly string[]
     }
-  | { type: "shell" }
+  | { type: "shell"; persistent?: boolean }
   | { type: "script" }
+  | { type: "media"; media: "image" | "video" }
 )
 
 /** Reuses unchanged item references (and the previous array when every entry matches) so keyed rows stay quiet. */
@@ -75,9 +77,14 @@ function sameActivityItem(a: SessionActivityItem, b: SessionActivityItem) {
     a.label !== b.label ||
     a.agent !== b.agent ||
     a.target !== b.target ||
-    a.started !== b.started
+    a.started !== b.started ||
+    !sameProgress(a.progress, b.progress)
   )
     return false
+
+  if (a.type === "shell" && b.type === "shell") return a.persistent === b.persistent
+
+  if (a.type === "media" && b.type === "media") return a.media === b.media
 
   if (a.type !== "subagent" || b.type !== "subagent") return true
 
@@ -91,6 +98,29 @@ function sameActivityItem(a: SessionActivityItem, b: SessionActivityItem) {
   if (!aJobs || !bJobs || aJobs.length !== bJobs.length) return false
 
   return aJobs.every((job, index) => job === bJobs[index])
+}
+
+function sameProgress(a: ActivityProgress | undefined, b: ActivityProgress | undefined) {
+  if (a === b) return true
+
+  if (!a || !b) return false
+
+  return (
+    a.progress === b.progress &&
+    a.total === b.total &&
+    a.message === b.message &&
+    a.phase === b.phase &&
+    a.etaSeconds === b.etaSeconds &&
+    sameList(a.previews, b.previews)
+  )
+}
+
+function sameList(a: readonly string[] | undefined, b: readonly string[] | undefined) {
+  if (a === b) return true
+
+  if (!a || !b || a.length !== b.length) return false
+
+  return a.every((value, index) => value === b[index])
 }
 
 function sameActivityModel(a: SessionActivityModel | undefined, b: SessionActivityModel | undefined) {
@@ -125,11 +155,56 @@ export function formatElapsed(ms: number, t: (key: DurationKey, params: Record<s
   })
 }
 
+type EtaKey = DurationKey | "session.activity.job.eta"
+
+// A countdown never reads 0s while time remains, and rounds up as the remaining time ticks down.
+export function formatEta(
+  etaSeconds: number | undefined,
+  t: (key: EtaKey, params: Record<string, string>) => string,
+) {
+  if (etaSeconds === undefined || !Number.isFinite(etaSeconds) || etaSeconds <= 0) return undefined
+
+  return t("session.activity.job.eta", { duration: formatElapsed(Math.ceil(etaSeconds) * 1000, t) })
+}
+
+export function progressRatio(progress: Pick<ActivityProgress, "progress" | "total"> | undefined) {
+  const done = progress?.progress
+  const total = progress?.total
+
+  if (
+    typeof done !== "number" ||
+    typeof total !== "number" ||
+    !Number.isFinite(done) ||
+    !Number.isFinite(total) ||
+    total <= 0
+  )
+    return undefined
+
+  return Math.min(1, Math.max(0, done / total))
+}
+
+export function progressPercent(progress: Pick<ActivityProgress, "progress" | "total"> | undefined) {
+  const ratio = progressRatio(progress)
+
+  return ratio === undefined ? undefined : Math.round(ratio * 100)
+}
+
+const SAFE_PREVIEW = /^(?:data:image\/(?:png|jpe?g|gif|webp|avif);base64,|blob:)/i
+const PREVIEW_LIMIT = 3
+
+// Only inline raster images and blob URLs may reach an element; remote preview URLs would fetch from another host.
+export function safePreviewUrls(previews: readonly string[] | undefined) {
+  if (!Array.isArray(previews)) return []
+
+  return previews.filter((url) => typeof url === "string" && SAFE_PREVIEW.test(url)).slice(0, PREVIEW_LIMIT)
+}
+
 // Live work above the composer, one capsule like the iOS app's background-work summary, in the composer lane.
 export function SessionActivityChips(props: {
   subagents: readonly SessionActivityItem[]
   shells: readonly SessionActivityItem[]
   scripts?: readonly SessionActivityItem[]
+  media?: readonly SessionActivityItem[]
   shell: {
     directory: string
     output: (input: ShellOutputInput) => Promise<ShellOutputOutput>
@@ -152,6 +227,7 @@ export function SessionActivityChips(props: {
     subagents: () => props.subagents,
     shells: () => props.shells,
     scripts: () => props.scripts ?? [],
+    media: () => props.media ?? [],
     stop: props.onStop,
     ended: props.shell.ended,
     focus: {
@@ -182,7 +258,10 @@ export function SessionActivityChips(props: {
 
   const counts = createMemo(() => view().counts, undefined, {
     equals: (previous, next) =>
-      previous.subagents === next.subagents && previous.scripts === next.scripts && previous.shells === next.shells,
+      previous.subagents === next.subagents &&
+      previous.scripts === next.scripts &&
+      previous.media === next.media &&
+      previous.shells === next.shells,
   })
 
   const active = () => view().active
@@ -239,14 +318,7 @@ export function SessionActivityChips(props: {
   // The run time and the stop button share the row's end; hovering a row swaps one for the other.
   const end = (item: () => SessionActivityItem) => {
     const key = untrack(() => item().key)
-
-    const stopLabel = language.t(
-      Match.value(untrack(() => item().type)).pipe(
-        Match.when("shell", () => "session.running.stop.shell" as const),
-        Match.when("script", () => "session.running.stop.script" as const),
-        Match.orElse(() => "session.running.stop.subagent" as const),
-      ),
-    )
+    const stopLabel = language.t(stopLabelKey(untrack(item)))
 
     return (
       <span data-slot="session-activity-end">
@@ -282,7 +354,22 @@ export function SessionActivityChips(props: {
     )
   }
 
-  const label = () => language.activitySummary(counts())
+  const summaryGroups = () => {
+    const current = counts()
+
+    return [
+      current.subagents ? language.plural("session.activity.subagents", current.subagents) : undefined,
+      current.scripts ? language.plural("session.activity.scripts", current.scripts) : undefined,
+      current.media ? language.plural("session.activity.media", current.media) : undefined,
+      current.shells ? language.plural("session.activity.shells", current.shells) : undefined,
+    ].filter((group): group is string => group !== undefined)
+  }
+
+  const label = () =>
+    summaryGroups().reduceRight(
+      (rest, group) => (rest ? language.t("session.activity.summary", { subagents: group, shells: rest }) : group),
+      "",
+    )
 
   // Each session mounts its own composer, so a capsule that is already there on a switch stays at rest; only work
   // that starts while the session is open fades in.
@@ -303,11 +390,15 @@ export function SessionActivityChips(props: {
               <SessionProgressIndicatorV2 />
             </span>
             <span data-slot="session-activity-summary" class="flex min-w-0 items-center gap-2 overflow-hidden">
-              {language.activitySummaryRich(counts(), (text) => (
-                <span class="truncate">
-                  <bdi>{text}</bdi>
-                </span>
-              ))}
+              {summaryGroups().reduceRight<JSX.Element | undefined>((rest, group) => {
+                const part = (
+                  <span class="truncate">
+                    <bdi>{group}</bdi>
+                  </span>
+                )
+
+                return rest ? language.rich("session.activity.summary", { subagents: part, shells: rest }) : part
+              }, undefined)}
             </span>
           </Menu.Trigger>
           <Menu.Portal>
@@ -405,13 +496,19 @@ export function SessionActivityChips(props: {
                                 </span>
                               </div>
                               {end(item)}
+                              <ActivityProgressView progress={item().progress} />
                             </Menu.Item>
                           </Tooltip>
                         )
                       }}
                     </Key>
                     <Show
-                      when={props.subagents.length > 0 && ((props.scripts?.length ?? 0) > 0 || props.shells.length > 0)}
+                      when={
+                        props.subagents.length > 0 &&
+                        ((props.scripts?.length ?? 0) > 0 ||
+                          (props.media?.length ?? 0) > 0 ||
+                          props.shells.length > 0)
+                      }
                     >
                       <Menu.Separator />
                     </Show>
@@ -430,6 +527,45 @@ export function SessionActivityChips(props: {
                               {item().label}
                             </span>
                             {end(item)}
+                            <ActivityProgressView progress={item().progress} />
+                          </Menu.Item>
+                        )
+                      }}
+                    </Key>
+                    <Key each={props.media} by="key">
+                      {(item) => {
+                        const handlers = row(item, false)
+                        const current = () => {
+                          const value = item()
+
+                          return value.type === "media" ? value : undefined
+                        }
+
+                        return (
+                          <Menu.Item {...handlers}>
+                            <Show
+                              when={current()?.media === "video"}
+                              fallback={<Icon name="photo" class="shrink-0 text-v2-icon-icon-muted" />}
+                            >
+                              <Icon name="outline-video" class="shrink-0 text-v2-icon-icon-muted" />
+                            </Show>
+                            <div
+                              data-slot="session-activity-media-label"
+                              class="flex min-w-0 flex-1 items-center gap-1.5"
+                            >
+                              <span class="shrink-0 text-[13px] text-v2-text-text-muted">
+                                {language.t(
+                                  current()?.media === "video"
+                                    ? "session.activity.media.video"
+                                    : "session.activity.media.image",
+                                )}
+                              </span>
+                              <span dir="auto" class="min-w-0 flex-1 truncate text-[13px] text-v2-text-text-base">
+                                {item().label}
+                              </span>
+                            </div>
+                            {end(item)}
+                            <ActivityProgressView progress={item().progress} />
                           </Menu.Item>
                         )
                       }}
@@ -438,17 +574,30 @@ export function SessionActivityChips(props: {
                       {(item) => {
                         const handlers = row(item, false)
                         const key = untrack(() => item().key)
+                        const persistent = () => {
+                          const value = item()
+
+                          return value.type === "shell" ? value.persistent : undefined
+                        }
 
                         return (
                           <Menu.Item {...handlers} ref={registerRow(key)}>
                             <Icon name="terminal" class="shrink-0 text-v2-icon-icon-muted" />
-                            <span
-                              dir="ltr"
-                              class="min-w-0 flex-1 truncate font-mono text-[13px] tracking-[-0.04px] text-v2-text-text-base"
-                            >
-                              {item().label}
-                            </span>
+                            <div data-slot="session-activity-shell-label" class="flex min-w-0 flex-1 items-center gap-1.5">
+                              <span
+                                dir="ltr"
+                                class="min-w-0 flex-1 truncate font-mono text-[13px] tracking-[-0.04px] text-v2-text-text-base"
+                              >
+                                {item().label}
+                              </span>
+                              <Show when={persistent()}>
+                                <span data-slot="session-activity-persistent">
+                                  {language.t("session.activity.job.persistent")}
+                                </span>
+                              </Show>
+                            </div>
                             {end(item)}
+                            <ActivityProgressView progress={item().progress} />
                           </Menu.Item>
                         )
                       }}
@@ -518,6 +667,89 @@ export function SessionActivityChips(props: {
             </Menu.Content>
           </Menu.Portal>
         </Menu>
+      </div>
+    </Show>
+  )
+}
+
+function stopLabelKey(item: SessionActivityItem) {
+  if (item.type === "shell") return "session.running.stop.shell" as const
+
+  if (item.type === "script") return "session.running.stop.script" as const
+
+  if (item.type === "media")
+    return item.media === "video" ? ("session.running.stop.video" as const) : ("session.running.stop.image" as const)
+
+  return "session.running.stop.subagent" as const
+}
+
+function nonEmptyText(value: unknown) {
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined
+}
+
+function ActivityProgressView(props: { progress?: ActivityProgress }) {
+  const language = useLanguage()
+  const ratio = createMemo(() => progressRatio(props.progress))
+  const percent = createMemo(() => progressPercent(props.progress))
+  const percentText = createMemo(() => {
+    const value = percent()
+
+    return value === undefined
+      ? undefined
+      : new Intl.NumberFormat(language.intl(), { style: "percent" }).format(value / 100)
+  })
+  const eta = createMemo(() => formatEta(props.progress?.etaSeconds, language.t))
+  const phase = () => nonEmptyText(props.progress?.phase)
+  const message = () => nonEmptyText(props.progress?.message)
+  const previews = createMemo(() => safePreviewUrls(props.progress?.previews))
+  const previewCount = () => (Array.isArray(props.progress?.previews) ? props.progress.previews.length : 0)
+
+  return (
+    <Show when={props.progress}>
+      <div data-slot="session-activity-progress" data-indeterminate={ratio() === undefined || undefined}>
+        <div data-slot="session-activity-progress-head">
+          <Show when={phase() || message()}>
+            <span data-slot="session-activity-progress-text" class="min-w-0 flex-1 truncate" dir="auto">
+              <Show when={phase()}>
+                <span data-slot="session-activity-progress-phase">{phase()}</span>
+              </Show>
+              <Show when={message()}>
+                <span data-slot="session-activity-progress-message">{message()}</span>
+              </Show>
+            </span>
+          </Show>
+          <Show when={previews().length > 0}>
+            <span data-slot="session-activity-previews" aria-hidden="true">
+              <For each={previews()}>{(url) => <img src={url} alt="" decoding="async" />}</For>
+            </span>
+          </Show>
+          <span data-slot="session-activity-progress-meta">
+            <Show when={percentText()}>
+              {(text) => <span data-slot="session-activity-progress-percent">{text()}</span>}
+            </Show>
+            <Show when={eta()}>
+              {(text) => <span data-slot="session-activity-progress-eta">{text()}</span>}
+            </Show>
+            <Show when={previews().length === 0 && previewCount() > 0}>
+              <span data-slot="session-activity-progress-previews">
+                {language.plural("session.activity.job.previews", previewCount())}
+              </span>
+            </Show>
+          </span>
+        </div>
+        <div
+          data-slot="session-activity-progress-track"
+          role="progressbar"
+          aria-label={language.t("session.activity.job.progress")}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent()}
+        >
+          <div
+            data-slot="session-activity-progress-bar"
+            style={percent() === undefined ? undefined : { width: `${percent()}%` }}
+          />
+        </div>
       </div>
     </Show>
   )

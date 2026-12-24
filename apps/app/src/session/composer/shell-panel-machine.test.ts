@@ -249,6 +249,28 @@ test("going back lists the remaining work, or closes the menu when nothing is le
   expect(closed.effects).toContainEqual({ type: "focus.empty" })
 })
 
+test("a media row keeps the capsule active and its Stop cancels the job", () => {
+  const media: SessionActivityItem = {
+    key: "img_1",
+    type: "media",
+    media: "image",
+    label: "pic.png",
+    target: "img_1",
+    started: 1,
+  }
+  const withMedia: ShellPanelWork = { ...work([]), media: [media] }
+
+  expect(selectShellPanelView(createShellPanelState({ active: false }), withMedia)).toMatchObject({
+    active: true,
+    counts: { media: 1 },
+  })
+
+  const listed = replay([{ type: "menu.toggled", open: true, work: withMedia }]).state
+  const stopped = transitionShellPanel(listed, { type: "stop.requested", item: media, work: withMedia })
+
+  expect(stopped.effects).toContainEqual(expect.objectContaining({ type: "stop.run", item: media }))
+})
+
 test("disposing cancels every timer and the pending focus and ignores later results", () => {
   const ending = replay([{ type: "shell.selected", item: watcher, work: work([server]) }]).state
   const disposed = transitionShellPanel(ending, { type: "disposed" })

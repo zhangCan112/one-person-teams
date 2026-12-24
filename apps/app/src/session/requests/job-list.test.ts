@@ -15,4 +15,11 @@ describe("mergeJobList", () => {
 
     expect([...jobs.keys()]).toEqual(["job_a", "job_b"])
   })
+
+  test("keeps the latest progress a job reported", () => {
+    const running = (progress: number) => ({ id: "job_a", status: "running", progress: { progress, total: 4 } })
+    const jobs = mergeJobList([running(1)], new Map([["job_a", running(2)]]))
+
+    expect(jobs.get("job_a")?.progress).toEqual({ progress: 2, total: 4 })
+  })
 })
