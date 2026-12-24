@@ -70,6 +70,66 @@ describe("model variant", () => {
     expect(cycleModelVariant({ variants: [], selected: INHERIT_VARIANT, configured: undefined })).toBeUndefined()
   })
 
+  test.each([
+    {
+      name: "falls back to the provider default when nothing else selects a variant",
+      selected: INHERIT_VARIANT,
+      configured: undefined,
+      preferred: undefined,
+      expected: "high",
+    },
+    {
+      name: "keeps a configured variant ahead of the provider default",
+      selected: INHERIT_VARIANT,
+      configured: "low",
+      preferred: undefined,
+      expected: "low",
+    },
+    {
+      name: "keeps a saved preference ahead of the provider default",
+      selected: INHERIT_VARIANT,
+      configured: undefined,
+      preferred: "low",
+      expected: "low",
+    },
+    {
+      name: "keeps an explicit Default ahead of the provider default",
+      selected: DEFAULT_VARIANT,
+      configured: undefined,
+      preferred: undefined,
+      expected: undefined,
+    },
+    {
+      name: "keeps a saved Default preference ahead of the provider default",
+      selected: INHERIT_VARIANT,
+      configured: "low",
+      preferred: "default",
+      expected: undefined,
+    },
+    {
+      name: "ignores a provider default that is not a variant",
+      selected: INHERIT_VARIANT,
+      configured: undefined,
+      preferred: undefined,
+      expected: undefined,
+    },
+  ])("resolve $name", ({ selected, configured, preferred, expected }) => {
+    const defaultVariant = expected === undefined ? "max" : "high"
+
+    expect(resolveModelVariant({ variants, selected, configured, preferred, defaultVariant })).toBe(expected)
+  })
+
+  test("cycles from the provider default to the next variant", () => {
+    expect(
+      cycleModelVariant({
+        variants,
+        selected: INHERIT_VARIANT,
+        configured: undefined,
+        defaultVariant: "high",
+      }),
+    ).toBe("xhigh")
+  })
+
   test("reads the prompt mirror's null as the explicit Default and a committed absence or 'default' as Default too", () => {
     expect(normalizeVariant(undefined)).toBeUndefined()
     expect(normalizeVariant("default")).toBeUndefined()

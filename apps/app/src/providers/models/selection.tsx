@@ -697,6 +697,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
             selected: same ? selectVariant(scope(), durable(), agent.current()?.name, validModel) : INHERIT_VARIANT,
             configured: configured(model),
             preferred: model ? models.variant.get({ providerID: model.provider.id, modelID: model.id }) : undefined,
+            defaultVariant: model?.defaultVariant,
           })
         },
         list() {

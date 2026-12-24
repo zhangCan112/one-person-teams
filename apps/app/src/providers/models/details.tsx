@@ -4,6 +4,7 @@ import type { IconName } from "@opt-harness/ui/icons/catalog"
 import { useLanguage } from "@/runtime/i18n/language"
 import type { ModelUsageLabel } from "@/usage/model"
 import type { ModelSelection } from "./selection"
+import { normalizeVariant } from "./variant"
 import { ProviderModelIcon } from "./provider-group"
 
 type ModelInfo = NonNullable<ReturnType<ModelSelection["current"]>>
@@ -35,6 +36,8 @@ export function ModelDetails(props: {
     inputs.filter((type) => props.model.capabilities.input[type] || props.model.capabilities.output[type])
 
   const label = (type: Input) => language.t(`model.details.input.${type}`)
+
+  const defaultEffort = () => normalizeVariant(props.model.defaultVariant)
 
   const summary = () =>
     new Intl.ListFormat(language.intl(), { style: "short", type: "unit" }).format([
@@ -69,6 +72,16 @@ export function ModelDetails(props: {
                 </dt>
                 <dd class="shrink-0">{props.model.limit.context.toLocaleString(language.intl())}</dd>
               </div>
+              <Show when={defaultEffort()}>
+                {(value) => (
+                  <div class="flex h-6 min-w-0 items-center gap-2 px-2">
+                    <dt class="min-w-0 flex-1 truncate font-[530] text-v2-text-text-faint">
+                      {language.t("model.details.defaultEffort")}
+                    </dt>
+                    <dd class="min-w-0 truncate text-end capitalize">{value()}</dd>
+                  </div>
+                )}
+              </Show>
             </dl>
             <Show when={props.usage}>
               {(usage) => (

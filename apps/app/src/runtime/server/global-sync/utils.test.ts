@@ -94,6 +94,43 @@ describe("normalizeProviderList", () => {
   })
 
   test.each([
+    {
+      name: "keeps the provider default effort when it names a variant",
+      experimental: { defaultVariant: "high" },
+      expected: "high",
+    },
+    { name: "drops the default sentinel", experimental: { defaultVariant: "default" }, expected: undefined },
+    { name: "drops an unavailable variant", experimental: { defaultVariant: "max" }, expected: undefined },
+    { name: "ignores a missing experimental block", experimental: undefined, expected: undefined },
+  ])("$name", ({ experimental, expected }) => {
+    const providers: ProviderListOutput["data"] = [
+      { id: "openai", name: "OpenAI", activation: "auto", package: "@ai-sdk/openai" },
+    ]
+
+    const models: ModelListOutput["data"] = [
+      {
+        id: "gpt-5",
+        modelID: "gpt-5",
+        providerID: "openai",
+        name: "GPT-5",
+        experimental,
+        capabilities: { tools: true, input: ["text"], output: ["text"] },
+        variants: [{ id: "low" }, { id: "high" }],
+        time: { released: 1 },
+        cost: [],
+        status: "active",
+        enabled: true,
+        limit: { context: 128_000, output: 8_192 },
+      },
+    ]
+
+    const result = normalizeProviderList(providers, models)
+
+    expect(result.all.get("openai")?.models["gpt-5"]?.defaultVariant).toBe(expected)
+    expect(Object.keys(result.all.get("openai")?.models["gpt-5"]?.variants ?? {})).toEqual(["low", "high"])
+  })
+
+  test.each([
     ["effort variant", [{ id: "low" }], undefined, true],
     ["toggle variant", [{ id: "none" }, { id: "thinking" }], undefined, true],
     ["reasoningField without variants", [], { reasoningField: "reasoning_content" }, true],

@@ -103,6 +103,8 @@ type Model = {
   headers: Record<string, string>
   release_date: string
   variants?: Record<string, Record<string, unknown>>
+  /** The provider's default effort, when it names one of this model's variants. */
+  defaultVariant?: string
 }
 
 export type Provider = {

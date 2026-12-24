@@ -101,6 +101,7 @@ export function createComposerControls(input: { model?: ModelSelection; sessionI
           selected: expected.selected,
           configured: undefined,
           preferred: models.store.variant?.[`${expected.model.providerID}/${expected.model.modelID}`],
+          defaultVariant: match.model.defaultVariant,
         }) ?? "default",
     }
   })
@@ -289,6 +290,7 @@ export function createComposerModelSelection(input: {
                 { siblingFallback: configured === undefined },
               )
             : undefined,
+          defaultVariant: model?.defaultVariant,
         })
       },
       list() {

@@ -28,6 +28,8 @@ type VariantInput = {
   selected: VariantSelection
   configured: string | undefined
   preferred?: string
+  /** The provider's default effort, used when nothing else selects a variant. */
+  defaultVariant?: string
 }
 
 /** Normalizes a variant name, treating the server's `"default"` sentinel as no named variant. */
@@ -67,9 +69,13 @@ export function getConfiguredAgentVariant(input: { agent: Agent | undefined; mod
 
 export function resolveModelVariant(input: VariantInput) {
   if (input.selected.type === "default") return undefined
-  const value = input.selected.type === "named" ? input.selected.value : (input.preferred ?? input.configured)
+  const value =
+    input.selected.type === "named"
+      ? input.selected.value
+      : (input.preferred ?? input.configured ?? input.defaultVariant)
+  const normalized = normalizeVariant(value)
 
-  return value && value !== "default" && input.variants.includes(value) ? value : undefined
+  return normalized && input.variants.includes(normalized) ? normalized : undefined
 }
 
 export function cycleModelVariant(input: VariantInput) {

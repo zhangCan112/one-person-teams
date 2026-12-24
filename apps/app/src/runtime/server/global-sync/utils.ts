@@ -1,6 +1,7 @@
 import type { AgentListOutput, ModelListOutput, ProviderListOutput } from "@opencode/client/promise"
 import type { Agent, Project, Provider, ProviderListResponse } from "@/runtime/server/types"
 import type { Project as CurrentProject } from "@opencode/client/promise"
+import { normalizeVariant } from "@/providers/models/variant"
 import { unwrap } from "solid-js/store"
 
 export { pathKey as directoryKey, type PathKey as DirectoryKey } from "@/workspaces/path-key"
@@ -72,6 +73,8 @@ export function normalizeProviderList(
 
     if (!provider || model.status === "deprecated") continue
     const cost = model.cost.find((item) => item.tier === undefined) ?? model.cost[0]
+    const variants = Object.fromEntries(model.variants.map((variant) => [variant.id, variant.settings ?? {}]))
+    const defaultVariant = normalizeVariant(model.experimental?.defaultVariant)
     provider.models[model.id] = {
       id: model.id,
       providerID: model.providerID,
@@ -119,7 +122,8 @@ export function normalizeProviderList(
       options: model.settings ?? {},
       headers: model.headers ?? {},
       release_date: model.time.released === 0 ? "" : new Date(model.time.released).toISOString().slice(0, 10),
-      variants: Object.fromEntries(model.variants.map((variant) => [variant.id, variant.settings ?? {}])),
+      variants,
+      defaultVariant: defaultVariant && Object.hasOwn(variants, defaultVariant) ? defaultVariant : undefined,
     }
   }
 

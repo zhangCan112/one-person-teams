@@ -715,6 +715,7 @@ export const dict = {
   "model.details.supported": "Supported",
   "model.details.summary": "{{provider}} · {{context}} context",
   "model.details.left": "Left",
+  "model.details.defaultEffort": "Default effort",
   "model.details.resets": "Resets",
   "model.details.usage": "{{label}} · resets {{time}}",
 
