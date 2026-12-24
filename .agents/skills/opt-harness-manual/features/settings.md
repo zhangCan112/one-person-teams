@@ -46,6 +46,7 @@
 
 - 官方 `packages/app/src/settings/`（初始快照 v2.4.5）；2.4.6 的设置快捷键 `Mod+Shift+,` 与 Go 用量入口未搬，见 `docs/upstream-2.4.6-review.md` 第四节第 5 项。
 - 2.6.5 的 Prompt 快捷键（#73023）接入 Shortcuts 面板的 `prompt.*` 行，见 [composer](composer.md)。
+- 2.6.7 的 MCP Sign out（#74812）与 2.6.3 的集成登录提示在设置 › 供应商 / 扩展的 MCP 行提供入口，见 [providers-models](providers-models.md)。
 
 ## 测试
 

@@ -19,7 +19,8 @@
 - `apps/app/src/session/session-frame.tsx` — 会话面板外观
 - `apps/app/src/session/session-identity-header.tsx` — 会话标题、位置、分支与菜单
 - `apps/app/src/session/header/` — 头部动作、适配测量、工作指示器
-- `apps/app/src/session/commands/` — 会话命令（导出、分叉、跳转、重命名、重新生成标题）
+- `apps/app/src/session/commands/` — 会话命令（导出 JSON / Markdown、分叉、跳转、重命名、重新生成标题）
+- `apps/app/src/session/session-export-menu.tsx` — 会话菜单里的 `Export` 子菜单（JSON / Markdown）
 - `apps/app/src/session/` 根目录 — `fork*`、`revert*`、`handoff*`、`delete-machine.ts`、`session-copy-menu.tsx` 等会话操作
 - `apps/app/src/session/route-error.tsx`、`server-unavailable-panel.tsx` — 找不到会话、server 不可用、登录失效
 
@@ -28,7 +29,7 @@
 - 会话与消息通过 `useData()`（`apps/app/src/runtime/server/current.tsx`）读取；查询、乐观更新与事件合并在 `runtime/server/data.ts` 和 `runtime/server/sync.tsx`
 - server 连接由路由里的 `serverKey` 解析到 `runtime/server/registry.tsx`，再经 `ServerProvider` 提供当前 server
 - 会话列表排序、归档、删除等集合级状态在 `runtime/server/data.ts`，不要在页面复制
-- 导出会话走 `session/commands/export.ts`；分叉、回退、交接都调用公开 HTTP API，具体方法看各自模块
+- 导出会话走 `session/commands/export.ts`（读取、序列化、MIME 与文件名）和 `export-markdown.ts`（Markdown 序列化）；导出状态机按 server + session + 格式记录进行中的导出，JSON 与 Markdown 可并行；分叉、回退、交接都调用公开 HTTP API，具体方法看各自模块
 
 ## 状态机
 
@@ -47,6 +48,7 @@
 ## 官方对应
 
 - 官方 `packages/app/src/session/`（初始快照 v2.4.5）；本仓库随 2.4.6 适配移除了模型速度档位，并把 `provider.go-access` 加入失败召回。
+- 2.6.7 搬入：会话导出 Markdown（#74448，命令面板、会话头、Home 行、标签/置顶/侧栏/Inbox 菜单与 Context 面板），见 `docs/upstream-2.6.7-review.md`。
 - 侧边面板体系与官方一致，但第三方插件的界面代码包改由托管服务的公开接口获取，见 ADR 0002。
 
 ## 测试
