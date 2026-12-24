@@ -4,7 +4,7 @@ import { onGoalChanged, planSucceeded, stop } from "./machine"
 import type { GoalState } from "./official"
 import type { Queue } from "./stages"
 import { createQueue } from "./stages"
-import { load, loadDraft, save, type QueueIO } from "./store"
+import { load, loadDraft, save, saveDraft, type QueueIO } from "./store"
 import { DRAFT_PROMPT, briefMessage, type DraftOptions } from "./transfer"
 
 const T0 = 1_000
@@ -328,6 +328,30 @@ describe("queue driver", () => {
     expect(h.commands).toEqual([{ sessionID: "ses_1", text: "clear" }])
     expect(await load(h.io, "ses_1")).toBeUndefined()
     expect(h.notifications).toEqual([{ sessionID: "ses_1", queue: null, draft: null }])
+  })
+
+  test("会话被删除时清掉阶段队列与交接计划草稿并通知界面", async () => {
+    const h = harness()
+    await save(h.io, stoppedQueue())
+    await saveDraft(h.io, {
+      sessionID: "ses_1",
+      directory: "/repo",
+      objective: "Build the shop",
+      brief: "## Background",
+      stages: [{ id: "s1", objective: "Stage one" }],
+      confirmAfterOpening: true,
+      createdAt: T0,
+      updatedAt: T0,
+    })
+
+    await h.driver.forgetSession("ses_1")
+
+    expect(await load(h.io, "ses_1")).toBeUndefined()
+    expect(await loadDraft(h.io, "ses_1")).toBeUndefined()
+    expect(h.notifications).toEqual([{ sessionID: "ses_1", queue: null, draft: null }])
+
+    await h.driver.forgetSession("ses_1")
+    expect(h.notifications).toHaveLength(1)
   })
 })
 

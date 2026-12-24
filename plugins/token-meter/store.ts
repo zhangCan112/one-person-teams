@@ -8,7 +8,8 @@
 //   · 不丢更新：同一个存储键上的读-改-写经 coord.serial 串行，多个实例同时写不交错。
 //   · 读走 storage：任何实例应答 RPC 都报得出全部会话。
 // 存储（`ctx.storage`）：
-//   meter:<sessionID>     该会话的用途累计——10 个数（七类 prompt + 思考回放摊分 + 思考/回复生成真值），约 160 字节，不随步数增长
+//   meter:<sessionID>     该会话的用途累计——10 个数（七类 prompt + 思考回放摊分 + 思考/回复生成真值），约 160 字节，不随步数增长；
+//                         会话被删除时由 session.deleted 清理，终身层不受影响
 //   meter:scope:<目录>    每个 location 一份终身累计（含 steps、firstAt），只有该 location 的实例写
 //   meter:totals          旧版的全局累计，只读保留、汇总时相加（已记的账不丢）
 // 旧版的逐步记录数组（也是 meter:<sessionID>）读时按需折成累计，启动清理时改写掉。
@@ -302,6 +303,23 @@ export class TokenStore {
         }
       })
     }
+  }
+
+  /** 会话被删除：清掉该会话的累计与挂起计量；终身桶（meter:scope:…）与其他会话不动。 */
+  async forgetSession(sessionID: string): Promise<void> {
+    if (!sessionID) return
+
+    this.#coord.shared.delete(PENDING_PREFIX + sessionID)
+
+    const key = storageKey(sessionID)
+
+    await this.#coord.serial(key, async () => {
+      try {
+        await this.#io.remove(key)
+      } catch {
+        this.#safeProbe({ hook: "session.forget.failed", sessionID })
+      }
+    })
   }
 
   /** 按前缀枚举 storage 的键值；扫描不可用/中途失败就停在已得的部分（绝不抛）。 */

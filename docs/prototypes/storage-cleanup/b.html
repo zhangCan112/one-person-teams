@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>方案 B · 占比条式</title>
+  <link rel="stylesheet" href="./shared.css" />
+  <style>
+    .overview-card {
+      border: 0.5px solid #dedee1;
+      border-radius: 12px;
+      padding: 20px 22px 18px;
+      background: #fff;
+      margin-bottom: 22px;
+    }
+    .overview-top { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; margin-bottom: 16px; }
+    .overview-block { min-width: 0; }
+    .overview-label { color: #7b7b82; font-size: 11.5px; margin-bottom: 3px; }
+    .overview-value { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 26px; font-weight: 650; letter-spacing: -0.02em; line-height: 32px; }
+    .overview-right { text-align: right; }
+    .overview-right .overview-value { color: #2c4f62; }
+    .arrow { color: #b0b0b6; font-size: 18px; padding-bottom: 4px; }
+    .usage-bar {
+      position: relative;
+      display: flex;
+      height: 26px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #eef2f4;
+      box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.06);
+    }
+    .usage-bar .cleanable {
+      width: 24.5%;
+      background: #e8a096;
+      box-shadow: inset 0 0 0 0.5px rgba(159,51,41,.15);
+    }
+    .usage-bar .current-total { width: 100%; position: absolute; inset: 0; pointer-events: none; }
+    .bar-label-clean {
+      position: absolute; left: 12px; top: 0; height: 26px; display: flex; align-items: center;
+      color: #fff; font-size: 10.5px; font-weight: 600; letter-spacing: .01em;
+    }
+    .bar-scale { position: relative; height: 16px; margin-top: 6px; color: #9a9aa1; font-size: 10px; }
+    .bar-scale span { position: absolute; top: 0; }
+    .legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+    .legend-item { display: flex; flex-direction: column; gap: 2px; }
+    .legend-item .l-label { display: flex; align-items: center; gap: 6px; color: #77777d; font-size: 11px; }
+    .legend-item .l-value { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 15px; font-weight: 600; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+    .dot.clean { background: #e8a096; }
+    .dot.remain { background: #c5d5dc; }
+    .dot.total { background: #8f8f96; }
+    .legend-note { color: #9a9aa1; font-size: 10.5px; line-height: 15px; margin-top: 10px; }
+
+    .control-card { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 14px; }
+    .control-title { font-weight: 600; margin-bottom: 3px; }
+    .control-desc { color: #85858c; font-size: 11.5px; }
+    .control-right { display: flex; align-items: center; gap: 8px; flex: none; }
+    .control-right .presets { display: inline-flex; gap: 5px; flex: none; }
+    .control-right .chip { padding: 0 8px; }
+    .preview-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border-radius: 10px; background: #fafafa; border: 0.5px solid #e6e6e9; margin-bottom: 20px; }
+    .preview-main { font-size: 12px; color: #55555c; }
+    .preview-main b { color: #222; font-weight: 600; }
+    .preview-side { color: #8a8a91; font-size: 11px; text-align: right; }
+    .bottom-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .bottom-copy { color: #85858c; font-size: 11px; line-height: 16px; max-width: 430px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">O</span>One Person Teams</div>
+      <div class="nav-group">
+        <div class="nav-label">偏好</div>
+        <div class="nav-item"><span class="nav-dot"></span>通用</div>
+        <div class="nav-item"><span class="nav-dot"></span>外观</div>
+        <div class="nav-item"><span class="nav-dot"></span>通知</div>
+        <div class="nav-item"><span class="nav-dot"></span>快捷键</div>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">本机</div>
+        <div class="nav-item"><span class="nav-dot"></span>供应商</div>
+        <div class="nav-item"><span class="nav-dot"></span>模型</div>
+        <div class="nav-item"><span class="nav-dot"></span>模型价格</div>
+        <div class="nav-item"><span class="nav-dot"></span>主动压缩</div>
+        <div class="nav-item active"><span class="nav-dot"></span>存储清理</div>
+        <div class="nav-item"><span class="nav-dot"></span>扩展</div>
+        <div class="nav-item"><span class="nav-dot"></span>项目</div>
+        <div class="nav-item"><span class="nav-dot"></span>Worktrees</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="page-head">
+        <h1>存储清理</h1>
+        <p>删除旧会话，同时清理插件为这些会话保存的附加数据。</p>
+      </header>
+
+      <section class="overview-card">
+        <div class="overview-top">
+          <div class="overview-block">
+            <div class="overview-label">当前占用</div>
+            <div class="overview-value">5.05 GB</div>
+          </div>
+          <div class="arrow">→</div>
+          <div class="overview-block overview-right">
+            <div class="overview-label">清理后预计剩余</div>
+            <div class="overview-value">3.81 GB</div>
+          </div>
+        </div>
+
+        <div class="usage-bar" role="img" aria-label="当前占用 5.05 GB，其中预计可清除 1.24 GB">
+          <div class="cleanable"></div>
+          <div class="bar-label-clean">预计可清除 1.24 GB</div>
+        </div>
+
+        <div class="legend">
+          <div class="legend-item">
+            <div class="l-label"><span class="dot total"></span>当前占用</div>
+            <div class="l-value">5.05 GB</div>
+          </div>
+          <div class="legend-item">
+            <div class="l-label"><span class="dot clean"></span>预计可清除</div>
+            <div class="l-value" style="color:#9f3329">1.24 GB</div>
+          </div>
+          <div class="legend-item">
+            <div class="l-label"><span class="dot remain"></span>清理后剩余</div>
+            <div class="l-value" style="color:#2c4f62">3.81 GB</div>
+          </div>
+        </div>
+        <div class="legend-note">当前占用包含数据目录全部内容：会话库 2.83 GB · 快照 1.84 GB · 其他 389 MB。预计可清除量按待清理会话占比估算；数据库文件会先复用已删页面，不会立即缩小。</div>
+      </section>
+
+      <section class="panel control-card">
+        <div>
+          <div class="control-title">删除早于多少天的会话</div>
+          <div class="control-desc">最后更新早于该天数的会话会被选中；正在运行的会话及其子会话始终保留。</div>
+        </div>
+        <div class="control-right">
+          <div class="step"><button>−</button><span>30 天</span><button>+</button></div>
+          <div class="presets">
+            <span class="chip">7</span>
+            <span class="chip active">30</span>
+            <span class="chip">90</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="preview-row">
+        <div class="preview-main">将清理 <b>186 个顶层会话</b>，共 <b>412 个会话</b>（含子会话）</div>
+        <div class="preview-side">3 个旧会话仍在运行，已保留<br />最后更新早于 30 天前</div>
+      </div>
+
+      <div class="bottom-row">
+        <div class="bottom-copy">清理会删除会话记录、工具输出，以及 token-meter、shadow-clone、staged-goals 等插件为这些会话保存的记录；终身统计保留。快照、日志和缓存不在本次清理范围内。</div>
+        <button class="btn btn-primary">清理旧会话…</button>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

@@ -19,6 +19,7 @@ import { ensureBundledPluginsOrExplain } from "./bundled-plugins"
 import { t } from "./cli-i18n"
 import { isLoopback, lanAddresses, lanArgs, lanWarning, listenHost, loopback } from "./listen-address"
 import { managedServiceAuthorization, managedServiceUrl } from "./service-url"
+import { storageUsage } from "../apps/app/storage-usage.ts"
 import { renderQr } from "./qr"
 
 const hostname = listenHost(process.env.UI_HOST, lanArgs())
@@ -193,9 +194,23 @@ const server = Bun.serve({
   hostname,
   port,
   idleTimeout: 0,
-  fetch(request, server) {
+  async fetch(request, server) {
     const url = new URL(request.url)
     const path = url.pathname
+
+    if (path.endsWith("/local/storage-usage")) {
+      if (request.method !== "GET" && request.method !== "HEAD") return plainResponse("Method Not Allowed", 405)
+      try {
+        const body = JSON.stringify(await storageUsage())
+        return new Response(request.method === "HEAD" ? null : body, {
+          headers: secure(
+            new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }),
+          ),
+        })
+      } catch {
+        return plainResponse("Storage usage unavailable", 502)
+      }
+    }
 
     if (isForwarded(path)) {
       // 终端走 WebSocket（/api/experimental/persistent-pty/:id/connect），在 open 里接到托管服务。

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>存储清理 · 原型对比</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 36px; background: #f3f4f6; color: #1c1c1e; font-family: ui-sans-serif, system-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+    h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -0.02em; }
+    .lead { margin: 0 0 28px; color: #6f6f76; font-size: 13px; line-height: 20px; max-width: 760px; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: start; }
+    .card { background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 28px rgba(0,0,0,.08); display: flex; flex-direction: column; }
+    .shot { display: block; width: 100%; aspect-ratio: 1240 / 960; object-fit: cover; border-bottom: 0.5px solid #e5e5e8; }
+    .copy { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 8px; }
+    .name { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 650; }
+    .tag { padding: 2px 7px; border-radius: 999px; background: #edf5ef; color: #2d6c3d; font-size: 10px; font-weight: 600; }
+    .tag.alt { background: #f4f1fa; color: #6b4fa0; }
+    .desc { margin: 0; color: #6c6c73; font-size: 12px; line-height: 18px; }
+    .points { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; color: #77777e; font-size: 11.5px; line-height: 17px; }
+    .points li::before { content: "· "; color: #b0b0b6; }
+    .links { display: flex; gap: 12px; margin-top: 4px; font-size: 11.5px; }
+    .links a { color: #b84237; text-decoration: none; font-weight: 550; }
+    .links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <h1>存储清理 · 原型对比</h1>
+  <p class="lead">三项数字：当前占用 5.05 GB、预计可清除 1.24 GB、清理后预计剩余 3.81 GB。点击方案标题或链接可以看原尺寸截图和交互原型（静态 HTML）。</p>
+  <div class="grid">
+    <article class="card">
+      <img class="shot" src="./prototype-a.png" alt="方案 A 仪表盘式" />
+      <div class="copy">
+        <div class="name">A · 仪表盘式 <span class="tag">推荐</span></div>
+        <p class="desc">三张并排数字卡，第一眼直接回答“现在多少、能清多少、还剩多少”。</p>
+        <ul class="points">
+          <li>三项数字扫读最快，层级清楚</li>
+          <li>可清除用暖色、剩余用冷色，结果有方向感</li>
+          <li>卡片略多，比现有设置页稍“重”</li>
+        </ul>
+        <div class="links"><a href="./a.html">打开原型</a><a href="./prototype-a.png">原尺寸截图</a></div>
+      </div>
+    </article>
+    <article class="card">
+      <img class="shot" src="./prototype-b.png" alt="方案 B 占比条式" />
+      <div class="copy">
+        <div class="name">B · 占比条式</div>
+        <p class="desc">把“当前 → 清理 → 剩余”画成一条占比条，强调清理前后的关系。</p>
+        <ul class="points">
+          <li>最有“删掉一块、剩下多少”的直观感受</li>
+          <li>数字在图例里，需要多看一眼</li>
+          <li>整体更轻、更有存储工具的辨识度</li>
+        </ul>
+        <div class="links"><a href="./b.html">打开原型</a><a href="./prototype-b.png">原尺寸截图</a></div>
+      </div>
+    </article>
+    <article class="card">
+      <img class="shot" src="./prototype-c.png" alt="方案 C 原生设置列表式" />
+      <div class="copy">
+        <div class="name">C · 原生设置列表式 <span class="tag alt">最稳妥</span></div>
+        <p class="desc">沿用现有设置页的行式结构，把三项数字收进一条紧凑摘要条。</p>
+        <ul class="points">
+          <li>和周边设置页最一致，几乎零学习成本</li>
+          <li>视觉噪音最低，适合不想“做 Dashboard”的产品气质</li>
+          <li>三项数字不够突出，第一眼冲击较弱</li>
+        </ul>
+        <div class="links"><a href="./c.html">打开原型</a><a href="./prototype-c.png">原尺寸截图</a></div>
+      </div>
+    </article>
+  </div>
+</body>
+</html>

@@ -28,7 +28,7 @@
 
 ## 数据
 
-- 插件存储：每个会话至多一条队列（`queue/<sessionID>`）与至多一份交接计划草稿（`transfer/<sessionID>`），全 location 实例共用；结束超过 30 天（`ENDED_TTL_MS`）的队列自动清理
+- 插件存储：每个会话至多一条队列（`queue/<sessionID>`）与至多一份交接计划草稿（`transfer/<sessionID>`），全 location 实例共用；结束超过 30 天（`ENDED_TTL_MS`）的队列自动清理；`session.deleted` 时 `driver.forgetSession` 删除该会话的两类键并通知界面
 - 交接计划草稿：`{ sessionID, directory, objective, brief, stages: [{ id, objective }], confirmAfterOpening, createdAt, updatedAt, dispatched?: { sessionID, at } }`；`stages[0]` 是第一个阶段，阶段具体内容由对话决定，其目标不带编号；是否需用户确认记为必填布尔 `confirmAfterOpening`
 - 执行队列在跨会话派发时携带 `confirmAfterOpening?: true`；第一个阶段达成时若为 true，队列进入 `awaiting` 等待用户确认，不接下一阶段；用户点「确认并继续」调 `Stages.confirm` 后才接下一阶段；为 false/缺省时照旧自动推进
 - RPC `staged-goals`：方法 `get`（返回 `{ queue, draft }` 快照）、`plan`、`update`、`skip`、`stop`、`resume`、`confirm`、`retry`、`discard`、`requestDraft`、`dispatch`、`options`，事件 `changed`（载荷 `{ sessionID, queue, draft }`）；窗口调用均携带 `{ location: { directory }, signal }` 落在会话所属实例

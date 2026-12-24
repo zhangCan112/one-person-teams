@@ -258,9 +258,26 @@ export default Plugin.define({
       })
     })
 
+    const deleted = new AbortController()
+    void (async () => {
+      try {
+        for await (const event of ctx.event.subscribe({
+          types: ["session.deleted"],
+          signal: deleted.signal,
+        })) {
+          const sessionID = (event as { data?: { sessionID?: unknown } }).data?.sessionID
+          if (typeof sessionID !== "string" || sessionID === "") continue
+          void driver.forgetSession(sessionID)
+        }
+      } catch {
+        // 事件流不可用时只留下存储记录，不影响其它功能
+      }
+    })()
+
     void driver.housekeep()
 
     return () => {
+      deleted.abort()
       unfollow()
       void commands.dispose()
       void tools.dispose()

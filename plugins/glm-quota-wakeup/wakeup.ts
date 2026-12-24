@@ -129,6 +129,26 @@ export class Wakeups {
     log.info(`会话 ${input.sessionID} 已正常收尾或被打断，删掉唤醒任务 ${existing.id}`)
   }
 
+  /** 会话被删除：删掉该会话的唤醒任务（含暂停的）并清掉存储记录。 */
+  async forget(input: { readonly sessionID: string; readonly directory?: string }): Promise<void> {
+    const { log } = this.deps
+
+    try {
+      const ours = (await this.deps.automation.list({ directory: input.directory }))
+        .filter((info) => isOurs(info, input.sessionID))
+
+      for (const info of ours) await this.delete(info)
+    } catch (error) {
+      log.warn(`清理会话 ${input.sessionID} 的唤醒任务失败：${describe(error)}`)
+    }
+
+    try {
+      await this.deps.storage.remove(this.key(input.sessionID))
+    } catch (error) {
+      log.warn(`清理会话 ${input.sessionID} 的唤醒记录失败：${describe(error)}`)
+    }
+  }
+
   /** 该会话属于本插件的任务；多于一条时只留 id 最小的那条，其余删掉。 */
   private async existing(input: { readonly id: string; readonly directory?: string }): Promise<AutomationInfo | undefined> {
     const ours = (await this.deps.automation.list({ directory: input.directory }))

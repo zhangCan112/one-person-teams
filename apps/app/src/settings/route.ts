@@ -11,6 +11,7 @@ export type SettingsRootTab =
   | "models"
   | "pricing"
   | "proactive-compaction"
+  | "storage"
   | "extensions"
   | "servers"
   | "experimental"
@@ -29,6 +30,7 @@ export type SettingsServerTab =
   | "models"
   | "pricing"
   | "proactive-compaction"
+  | "storage"
   | "extensions"
 
 export type SettingsProjectTab = "general" | "workspaces" | "extensions"
@@ -65,6 +67,7 @@ const rootTabs: Record<SettingsRootTab, true> = {
   models: true,
   pricing: true,
   "proactive-compaction": true,
+  storage: true,
   extensions: true,
   servers: true,
   experimental: true,

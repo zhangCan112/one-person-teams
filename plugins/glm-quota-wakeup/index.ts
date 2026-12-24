@@ -63,10 +63,18 @@ export default Plugin.define({
     void (async () => {
       try {
         for await (const event of ctx.event.subscribe({
-          types: ["session.execution.failed", "session.execution.succeeded", "session.execution.interrupted"],
+          types: ["session.execution.failed", "session.execution.succeeded", "session.execution.interrupted", "session.deleted"],
           signal: controller.signal,
         })) {
           const { sessionID } = event.data
+          if (event.type === "session.deleted") {
+            const eventDirectory = (event as { location?: { directory?: unknown } }).location?.directory
+            if (typeof eventDirectory === "string" && !own(eventDirectory)) continue
+            void serialize(sessionID, async () => {
+              await wakeups.forget({ sessionID, directory: typeof eventDirectory === "string" ? eventDirectory : undefined })
+            })
+            continue
+          }
           if (event.type === "session.execution.failed") {
             const { error } = event.data
             void serialize(sessionID, async () => {

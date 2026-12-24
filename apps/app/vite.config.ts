@@ -4,6 +4,7 @@ import { defineConfig, type Plugin, type UserConfig } from "vite"
 import desktopPlugin, { channel } from "./vite.js"
 import { icons } from "./vite.icons"
 import { serviceWorker } from "./vite.pwa"
+import { storageUsage } from "./storage-usage"
 
 // 官方托管服务的地址：`bun dev`（scripts/dev.ts）和 `bun run build`（scripts/build.ts）会先用 scripts/service-url.ts
 // 查好放进 OPENCODE_SERVER_URL；直接在 apps/app 里跑 `vite` 时才在这里现查（`opencode service status` 是公开命令，
@@ -66,6 +67,33 @@ const basePath: Plugin = {
   },
 }
 
+const storageUsageEndpoint: Plugin = {
+  name: "opencode-app:storage-usage",
+  configureServer(server) {
+    server.middlewares.use((request, response, next) => {
+      const path = request.url?.split("?")[0] ?? ""
+      if (!path.endsWith("/local/storage-usage")) return next()
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        response.statusCode = 405
+        response.end("Method Not Allowed")
+        return
+      }
+      void storageUsage().then(
+        (usage) => {
+          response.statusCode = 200
+          response.setHeader("content-type", "application/json; charset=utf-8")
+          response.setHeader("cache-control", "no-store")
+          response.end(request.method === "HEAD" ? undefined : JSON.stringify(usage))
+        },
+        () => {
+          response.statusCode = 502
+          response.end("Storage usage unavailable")
+        },
+      )
+    })
+  },
+}
+
 const build: UserConfig["build"] = { assetsDir: "_assets", target: "esnext", sourcemap: true }
 
 export default defineConfig({
@@ -73,6 +101,7 @@ export default defineConfig({
   // use hooks this Vite runs.
   plugins: [
     basePath,
+    storageUsageEndpoint,
     desktopPlugin,
     icons(channel),
     serviceWorker(fileURLToPath(new URL("./dist", import.meta.url))),

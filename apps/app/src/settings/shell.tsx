@@ -17,6 +17,7 @@ import { SettingsProviders } from "./providers/providers"
 import { SettingsModels } from "./models/models"
 import { SettingsPricing } from "./pricing/pricing"
 import { SettingsProactiveCompaction } from "./proactive-compaction/proactive-compaction"
+import { SettingsStorage } from "./storage/storage"
 import { SettingsServerGeneral, SettingsServerList } from "./servers/servers"
 import { SettingsServerUnavailable } from "./servers/unavailable"
 import { useSettingsServers, useSettingsServersLoaded } from "./servers/inventory"
@@ -48,6 +49,7 @@ const serverTabs = [
   { value: "models", icon: pageIcons.models, label: "settings.models.title" },
   { value: "pricing", icon: pageIcons.pricing, label: "settings.pricing.title" },
   { value: "proactive-compaction", icon: pageIcons["proactive-compaction"], label: "settings.proactiveCompaction.title" },
+  { value: "storage", icon: pageIcons.storage, label: "settings.storage.title" },
   { value: "extensions", icon: pageIcons.extensions, label: "settings.tab.extensions" },
   { value: "projects", icon: pageIcons.projects, label: "settings.tab.projects" },
   { value: "workspaces", icon: pageIcons.workspaces, label: "settings.tab.workspaces" },
@@ -59,6 +61,7 @@ const serverPages = {
   models: { title: "settings.models.title", description: "settings.models.description" },
   pricing: { title: "settings.pricing.title", description: "settings.pricing.description" },
   "proactive-compaction": { title: "settings.proactiveCompaction.title", description: "settings.proactiveCompaction.description" },
+  storage: { title: "settings.storage.title", description: "settings.storage.description" },
   extensions: { title: "settings.tab.extensions", description: "settings.extensions.description" },
   projects: { title: "settings.projects.title", description: "settings.projects.description" },
   workspaces: { title: "settings.tab.workspaces", description: "settings.workspaces.description" },
@@ -320,6 +323,9 @@ function RootSettings() {
             </SettingsPanel>
             <SettingsPanel value="proactive-compaction">
               <SettingsProactiveCompaction />
+            </SettingsPanel>
+            <SettingsPanel value="storage">
+              <SettingsStorage />
             </SettingsPanel>
             <SettingsPanel value="extensions">
               <SettingsExtensions

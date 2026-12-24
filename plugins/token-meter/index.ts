@@ -91,7 +91,7 @@ export default Plugin.define({
       void (async () => {
         try {
           const stream = ctx?.event?.subscribe?.({
-            types: ["session.step.ended", "session.step.failed"],
+            types: ["session.step.ended", "session.step.failed", "session.deleted"],
             signal: controller.signal,
           })
 
@@ -99,8 +99,16 @@ export default Plugin.define({
 
           for await (const ev of stream) {
             try {
+              const eventType = (ev as { type?: unknown })?.type
               const data = (ev as { data?: unknown })?.data as { sessionID?: unknown; assistantMessageID?: unknown; tokens?: unknown } | undefined
               const sessionID = str(data?.sessionID)
+
+              if (eventType === "session.deleted") {
+                await store.forgetSession(sessionID)
+                probe({ hook: "session.deleted", sessionID })
+                continue
+              }
+
               const messageID = str(data?.assistantMessageID)
               const ok = store.commitStep(sessionID, messageID, data?.tokens)
               probe({ hook: "step", sessionID, messageID, committed: ok })

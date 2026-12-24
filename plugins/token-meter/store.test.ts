@@ -109,6 +109,24 @@ test("hold → commitStep 配对缩放入账；会话累计与终身桶落盘", 
   ])
 })
 
+test("会话删除：清掉该会话累计与挂起计量，终身桶和其他会话不动", async () => {
+  const io = memoryIO()
+  const store = instance(io)
+
+  step(store, "s1", "m1", "system", 300)
+  step(store, "s2", "m2", "user", 50)
+  await settle()
+  store.holdMeasure("s1", { user: 100 }, "glm-5")
+
+  await store.forgetSession("s1")
+
+  assert.equal(io.data.has("meter:s1"), false)
+  assert.equal(store.pendingCount(), 0)
+  assert.equal(io.data.has("meter:s2"), true)
+  assert.equal((await store.summary()).sessions.some((s) => s.sessionID === "s1"), false)
+  assert.equal(stored<{ steps: number }>(io, scopeKey("E:\\repo")).steps, 2)
+})
+
 test("同一个 step 事件送到多个实例，只入账一次", async () => {
   const io = memoryIO()
   const shared = createCoord()

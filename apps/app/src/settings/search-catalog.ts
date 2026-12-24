@@ -367,6 +367,12 @@ export const serverSettings: Entry<SettingsServerTab | "servers">[] = [
     description: "settings.proactiveCompaction.description",
     keywords: "proactive compaction proactive compaction threshold water level summary prompt keep recent shadow clone subagent_fork fork",
   },
+  {
+    tab: "storage",
+    label: "settings.storage.title",
+    description: "settings.storage.description",
+    keywords: "storage cleanup sessions delete purge old disk space retention plugin data",
+  },
   { tab: "extensions", label: "settings.tab.extensions" },
   {
     tab: "extensions",

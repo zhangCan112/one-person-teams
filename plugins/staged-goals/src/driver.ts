@@ -106,6 +106,7 @@ export interface QueueDriver {
   dispatch(input: unknown): Promise<DraftActionResult>
   follow(sessionID: string, goal: GoalState | null): Promise<void>
   housekeep(): Promise<void>
+  forgetSession(sessionID: string): Promise<void>
 }
 
 const NO_QUEUE: ActionResult = { ok: false, code: "no-queue" }
@@ -611,6 +612,30 @@ export function createQueueDriver(ports: QueueDriverPorts): QueueDriver {
     }
   }
 
+  /** 会话被删除：清掉它的阶段队列与交接计划草稿；有东西被删才通知界面。 */
+  const forgetSession = (sessionID: string): Promise<void> =>
+    serial(sessionID, async () => {
+      let had = false
+
+      try {
+        had = Boolean(await store.load(io, sessionID))
+      } catch {
+        // 读失败时仍然尝试删键
+      }
+
+      if (!had) {
+        try {
+          had = Boolean(await store.loadDraft(io, sessionID))
+        } catch {
+          // 同上
+        }
+      }
+
+      await store.remove(io, sessionID)
+      await store.removeDraft(io, sessionID)
+      if (had) await publishSnapshot(sessionID, null, null)
+    }).catch((error) => log("forgetting the session", describe(error)))
+
   return {
     get,
     plan,
@@ -627,5 +652,6 @@ export function createQueueDriver(ports: QueueDriverPorts): QueueDriver {
     dispatch,
     follow,
     housekeep,
+    forgetSession,
   }
 }

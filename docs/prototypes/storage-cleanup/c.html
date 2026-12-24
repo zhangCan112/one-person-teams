@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>方案 C · 原生设置列表式</title>
+  <link rel="stylesheet" href="./shared.css" />
+  <style>
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border: 0.5px solid #e1e1e4;
+      border-radius: 10px;
+      background: #fbfbfc;
+      margin-bottom: 24px;
+    }
+    .summary-cell { padding: 13px 15px 12px; border-right: 0.5px solid #e5e5e8; min-width: 0; }
+    .summary-cell:last-child { border-right: 0; }
+    .summary-label { display: flex; align-items: center; gap: 5px; color: #84848b; font-size: 11px; margin-bottom: 4px; }
+    .summary-value { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 18px; font-weight: 620; line-height: 25px; letter-spacing: -0.01em; }
+    .summary-value.clean { color: #9f3329; }
+    .summary-value.remain { color: #2c4f62; }
+    .summary-sub { color: #9a9aa1; font-size: 10.5px; line-height: 15px; margin-top: 2px; }
+    .setting-list { border: 0.5px solid #e1e1e4; border-radius: 10px; background: #fff; overflow: hidden; margin-bottom: 26px; }
+    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 16px; border-bottom: 0.5px solid #e8e8eb; }
+    .setting-row:last-child { border-bottom: 0; }
+    .setting-row.stacked { align-items: flex-start; }
+    .row-title { font-size: 12.5px; font-weight: 560; color: #2a2a2e; margin-bottom: 2px; }
+    .row-desc { font-size: 11.5px; color: #85858c; line-height: 17px; }
+    .row-control { display: flex; align-items: center; gap: 8px; flex: none; }
+    .select {
+      display: inline-flex; align-items: center; justify-content: space-between; gap: 16px;
+      min-width: 108px; height: 30px; padding: 0 10px; border: 0.5px solid #d7d7da; border-radius: 6px;
+      background: #fff; font-size: 12.5px;
+    }
+    .select .caret { color: #9a9aa1; font-size: 10px; }
+    .pretty-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .pretty-list li { display: flex; align-items: flex-start; gap: 7px; color: #6f6f76; font-size: 11.5px; line-height: 17px; }
+    .pretty-list li::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #c4c4c9; margin-top: 6.5px; flex: none; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">O</span>One Person Teams</div>
+      <div class="nav-group">
+        <div class="nav-label">偏好</div>
+        <div class="nav-item"><span class="nav-dot"></span>通用</div>
+        <div class="nav-item"><span class="nav-dot"></span>外观</div>
+        <div class="nav-item"><span class="nav-dot"></span>通知</div>
+        <div class="nav-item"><span class="nav-dot"></span>快捷键</div>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">本机</div>
+        <div class="nav-item"><span class="nav-dot"></span>供应商</div>
+        <div class="nav-item"><span class="nav-dot"></span>模型</div>
+        <div class="nav-item"><span class="nav-dot"></span>模型价格</div>
+        <div class="nav-item"><span class="nav-dot"></span>主动压缩</div>
+        <div class="nav-item active"><span class="nav-dot"></span>存储清理</div>
+        <div class="nav-item"><span class="nav-dot"></span>扩展</div>
+        <div class="nav-item"><span class="nav-dot"></span>项目</div>
+        <div class="nav-item"><span class="nav-dot"></span>Worktrees</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="page-head">
+        <h1>存储清理</h1>
+        <p>删除旧会话，以及这些会话在插件 storage 中保存的附加数据。</p>
+      </header>
+
+      <div class="summary-strip">
+        <div class="summary-cell">
+          <div class="summary-label">当前占用</div>
+          <div class="summary-value">5.05 GB</div>
+          <div class="summary-sub">会话库 2.83 GB · 快照 1.84 GB · 其他 389 MB</div>
+        </div>
+        <div class="summary-cell">
+          <div class="summary-label">预计可清除</div>
+          <div class="summary-value clean">1.24 GB</div>
+          <div class="summary-sub">按待清理会话占比估算（约 44%）</div>
+        </div>
+        <div class="summary-cell">
+          <div class="summary-label">清理后预计剩余</div>
+          <div class="summary-value remain">3.81 GB</div>
+          <div class="summary-sub">数据库复用空间，文件不会立即缩小</div>
+        </div>
+      </div>
+
+      <div class="section-title">清理设置</div>
+      <div class="setting-list">
+        <div class="setting-row">
+          <div>
+            <div class="row-title">删除早于</div>
+            <div class="row-desc">按会话最后更新时间计算；运行中的会话及其子会话不会被删除。</div>
+          </div>
+          <div class="row-control">
+            <div class="select"><span>30 天</span><span class="caret">▾</span></div>
+          </div>
+        </div>
+        <div class="setting-row stacked">
+          <div>
+            <div class="row-title">预计删除</div>
+            <div class="row-desc">186 个顶层会话 · 共 412 个会话（含子会话）<br />3 个旧会话仍在运行，已保留。</div>
+          </div>
+          <div class="row-control">
+            <button class="btn btn-primary soft">清理旧会话…</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-title">清理范围</div>
+      <div class="panel">
+        <ul class="pretty-list">
+          <li>会删除：会话消息、工具输出，以及 token-meter、shadow-clone、staged-goals、quota wake-up 等插件为这些会话保存的记录。</li>
+          <li>会保留：终身统计（如词元去向、技能统计），正在运行的会话，以及所有活跃会话树。</li>
+          <li>不会清理：官方文件快照、日志、缓存和旧版遗留数据；数据库文件会先复用已释放页面，不会立即缩小。</li>
+          <li>当前占用只统计本机 OpenCode 数据目录的实际文件大小；预计可清除量按待清理会话占全部会话的比例估算。</li>
+        </ul>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

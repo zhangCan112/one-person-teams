@@ -14,6 +14,7 @@
 | 提问、权限与审批浮层 | [requests](features/requests.md) | 会话页输入区上方 | `apps/app/src/session/requests` |
 | 设置窗口 | [settings](features/settings.md) | 路由 `/settings` | `apps/app/src/settings` |
 | 模型价格与参考成本 | [model-pricing](features/model-pricing.md) | 设置 › 模型价格（`/settings?tab=pricing`） | `apps/app/src/settings/pricing`、`apps/plugin/src/gui/pricing.ts` |
+| 存储清理（按天数删除旧会话） | [storage-cleanup](features/storage-cleanup.md) | 设置 › 存储清理（`/settings?tab=storage`） | `apps/app/src/settings/storage`、`plugins/token-meter`、`plugins/staged-goals`、`plugins/glm-quota-wakeup` |
 | 供应商连接与模型选择 | [providers-models](features/providers-models.md) | 模型选择器、设置 › 供应商/模型 | `apps/app/src/providers` |
 | 自动化任务 | [automations](features/automations.md) | 路由 `/automations` | `apps/app/src/automations` |
 | 洞察页（上下文洞察） | [insights](features/insights.md) | 路由 `/insights`、左侧栏顶部行 | `apps/app/src/insights` |
@@ -62,6 +63,7 @@
 | 提问、问题卡片、权限、permission、审批、plan、自动批准、elicitation、websearch 授权 | [requests](features/requests.md) |
 | 设置、Settings、偏好、外观、主题设置、快捷键、keybind、通知、扩展、实验性、关于 | [settings](features/settings.md) |
 | 模型价格、价目表、参考价、参考成本、pricing、model pricing、单价、成本口径、实际、参考 | [model-pricing](features/model-pricing.md) |
+| 存储清理、清理旧会话、按天删除会话、storage cleanup、purge sessions、磁盘占用、storage 额外数据 | [storage-cleanup](features/storage-cleanup.md) |
 | 供应商、provider、模型、model、模型选择器、登录、API key、OAuth、模型变体、effort | [providers-models](features/providers-models.md) |
 | 自动化、automation、定时任务、Run now、cron | [automations](features/automations.md) |
 | 洞察、上下文洞察、统计、用量统计、技能统计、insights、看板、编辑看板、单卡配置、布局风格、恢复默认 | [insights](features/insights.md) |

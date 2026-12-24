@@ -20,7 +20,7 @@ harness 自带的服务端自定义插件：把每次 LLM 请求的词元按**�
 - **计量模型**：prompt 总量（input+cacheRead+cacheWrite）是真值，按各类别**字符占比**摊分（估算——跨语言/JSON 有畸变）；「模型思考」是两股账合并展示——prompt 里的回放摊分（reasoning 部件确实随请求计费，估算）+ 生成真值（usage 的 reasoning，存储分键 `reasoningGen`）；「模型回复」直接取 usage 真值。界面注明「总量为真值 · 分项为估算」。
 - **分桶（2026-12-10 实证，官方 2.4.6 的钩子载荷形状）**：`messages` 是模型消息（role + content 部件）——user 文本记「用户消息」，带 `metadata.instruction` 标记的记「注入内容」（子目录指令文件以 user 消息进入上下文）；assistant 的 reasoning 部件记「模型思考」回放、text 部件记「会话历史」、tool-call 与 tool-result 记「工具调用」；role "tool" 的 tool-result 同上，工具名为 skill 的记「技能注入」。系统提示词照分段文本记（其中一段的 `metadata.experimental.instructions` 数组带 core/* 六个来源清单，整体不按来源拆）。媒体部件没有字符可量，进不了任何桶（已知盲区）。未知 role/部件跳过不记（宁缺毋错）。
 - 配对：context 钩子的计量按会话挂起（覆盖式），挂在进程级键值表上（重载不丢）；step 事件谁先取到谁入账，取走即删——同一个事件送到多个实例也只入账一次。
-- 存储（`ctx.storage`，所有 location 的实例共用）：`meter:<sessionID>` 该会话的用途累计（八类 prompt + 思考/回复生成真值共 10 个数，约 160 字节，不随步数增长）；`meter:scope:<目录>` 每个 location 一份终身累计；`meter:totals` 旧版的全局累计，只读保留、汇总时相加。没有「每会话最多几步」「最多留几个会话」的上限。
+- 存储（`ctx.storage`，所有 location 的实例共用）：`meter:<sessionID>` 该会话的用途累计（八类 prompt + 思考/回复生成真值共 10 个数，约 160 字节，不随步数增长），会话被删除时由 `session.deleted` 清理；`meter:scope:<目录>` 每个 location 一份终身累计；`meter:totals` 旧版的全局累计，只读保留、汇总时相加。没有「每会话最多几步」「最多留几个会话」的上限。
 - RPC `summary` = 全部终身桶 + 本实例未落盘的增量，以及全部会话的用途构成（`sessions[]`，洞察页会话卡迷你环按 sessionID 取用；环覆盖整个会话）。只有插件装载之后有请求的会话才有数据，无数据不渲染环——缺数据≠零值。
 
 ## 状态机

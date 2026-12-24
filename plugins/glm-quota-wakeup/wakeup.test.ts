@@ -114,6 +114,22 @@ describe("Wakeups.place", () => {
   })
 })
 
+describe("Wakeups.forget", () => {
+  test("会话删除：删掉任务（包括暂停的）并清掉存储记录", async () => {
+    const { deps, rows, deleted, storage } = fake()
+    const wakeups = new Wakeups(deps, normalizeConfig({}), () => NOW)
+    await place(wakeups)
+    const info = [...rows.values()][0]!
+    info.status = "paused"
+
+    await wakeups.forget({ sessionID: "ses_1", directory: DIRECTORY })
+
+    expect(rows.size).toBe(0)
+    expect(deleted).toEqual(["auto_1"])
+    expect(storage.has("wake/ses_1")).toBe(false)
+  })
+})
+
 describe("Wakeups.cancel", () => {
   test("紧跟失败而来的收尾事件不取消：OpenCode 会在失败后补发收尾，那不算恢复", async () => {
     const { deps, rows } = fake()

@@ -11,6 +11,7 @@ import type { Duplex } from "node:stream"
 import { fileURLToPath } from "node:url"
 import WebSocket, { WebSocketServer } from "ws"
 import { t } from "../cli-i18n"
+import { storageUsage } from "../../apps/app/storage-usage.ts"
 import { ensureManagedServiceUrl, managedServiceAuthorization } from "./opencode-service"
 
 const root = dirname(fileURLToPath(import.meta.url))
@@ -257,6 +258,26 @@ function createApp(target: string, authorization?: string) {
   const server = createServer((req, res) => {
     secure(res)
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`)
+    if (url.pathname.endsWith("/local/storage-usage")) {
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        plain(res, 405, "Method Not Allowed")
+        return
+      }
+      void storageUsage().then(
+        (usage) => {
+          const body = Buffer.from(JSON.stringify(usage))
+          res.writeHead(200, {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+            "content-length": body.length,
+          })
+          if (req.method === "HEAD") res.end()
+          else res.end(body)
+        },
+        () => plain(res, 502, "Storage usage unavailable"),
+      )
+      return
+    }
     if (isForwarded(url.pathname)) {
       forward(req, res, target, url, authorization)
       return
