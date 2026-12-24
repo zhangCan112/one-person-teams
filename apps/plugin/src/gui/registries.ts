@@ -421,14 +421,15 @@ export interface SettingsPage {
    * Adds a section to a host page. Omit it to add a page.
    * - `general`: the General page.
    * - `servers`: the Servers page.
+   * - `experimental`: the Experimental page.
    */
-  readonly page?: "general" | "servers"
+  readonly page?: "general" | "servers" | "experimental"
   /**
-   * `general`: with `page: "general"`, adds rows to that page's General section instead of a section of its own:
-   * `render` returns settings rows, which the host places in its list. Search lists the entries under the host
-   * section.
+   * `general` or `experimental`: with the matching `page`, adds rows to that page's main list instead of a
+   * section of its own: `render` returns settings rows, which the host places in its list. Search lists the
+   * entries under the host section.
    */
-  readonly section?: "general"
+  readonly section?: "general" | "experimental"
   /**
    * The nav group of a page. Omit it to list the page after the app's own pages, such as Shortcuts.
    * - `about`: below About, in its group, for pages about the app itself such as release notes.

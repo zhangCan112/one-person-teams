@@ -6,6 +6,10 @@ export default {
   "toggle.tooltipRoot": "Shadow clone mode can only be changed on the root session",
   "toggle.tooltipBusy": "Saving Shadow clone mode…",
 
+  "settings.experimental.title": "Shadow clone mode",
+  "settings.experimental.description":
+    "Experimental. Off by default. Turn it on to show the Shadow clone mode switch in the composer and the Shadow clone workbench.",
+
   "toast.enabled.title": "Shadow clone mode enabled",
   "toast.enabled.description": "The next request carries the shadow-clone:policy guidance.",
   "toast.disabled.title": "Shadow clone mode disabled",

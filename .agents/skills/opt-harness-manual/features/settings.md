@@ -25,7 +25,7 @@
 
 - 偏好通过 `persisted(...)` 存在 `runtime/persistence`，键与 schema 在 `settings/model.tsx`
 - 设置不直接读后端；供应商、模型、服务器、工作区页面各自用公开 HTTP API 查询（见各页面）
-- 插件设置页由插件宿主提供，设置窗口只渲染；插件自己拥有存储键
+- 插件设置页由插件宿主提供，设置窗口只渲染；插件自己拥有存储键；插件可用 `SettingsPage` 作为独立页、宿主页分区（`general`、`servers`、`experimental`），或用 `section` 把设置行放进宿主页主列表（`general`、`experimental`）
 - 独立设置窗口通过 `platform.settingsWindow` 分支（`shell/shell.tsx`），同一套路由在窗口里复用
 
 ## 状态机

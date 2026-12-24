@@ -90,7 +90,12 @@ export function settingsSearchIndex(input: {
       server,
       topLevel: !view.target,
       // Rows placed in a host section read like the host's own rows there.
-      icon: item.value.section ? pageIcons.general : (item.value.icon ?? pageIcons.extensions),
+      icon:
+        item.value.page === "experimental"
+          ? pageIcons.experimental
+          : item.value.section
+            ? pageIcons.general
+            : (item.value.icon ?? pageIcons.extensions),
       view,
     })
 
@@ -122,6 +127,16 @@ export function settingsSearchIndex(input: {
           `${input.translate(pageLabels.general)} / ${section}`,
           "",
         ),
+      )
+    }
+
+    if (setting.page === "experimental") {
+      const page = setting.section
+        ? input.translate(pageLabels.experimental)
+        : `${input.translate(pageLabels.experimental)} / ${setting.title}`
+
+      return setting.entries?.forEach((entry) =>
+        addPlugin(item, entry, { type: "root", tab: "experimental", target: entry.id }, page, ""),
       )
     }
 

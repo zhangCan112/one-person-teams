@@ -4,6 +4,7 @@
 
 ## 入口
 
+- 实验开关（设置 › 实验 › 影分身模式）：`apps/gui-plugins/src/shadow-clone/settings.tsx` 渲染插件设置行，读写全局存储 `plugin.shadow-clone.experimental`（默认 `enabled: false`）。关闭时不显示输入框的影分身模式开关（草稿/已有会话控制都不挂载），不列出影分身工作台页，`BuiltinPromptGate` 也不应用草稿里的影分身选择并清除待提交标记；开启后这些入口正常出现。
 - 新建会话草稿输入框底部控制行（`composer.controls` 内置 slot，与 Build / 模型 / Max 同排）：`apps/gui-plugins/src/shadow-clone/renderer.tsx` 注册 `ShadowCloneControl`；包含「影分身模式」开关，影分身模式开启时才显示「查看提示词变更」图标按钮。
 - 已有会话 composer 同一位置：显示根会话有效模式，开始前可切换，开始后/子会话只读；个人状态通过 `ShadowCloneRpc` 读取。
 - 提示词变更弹层：`policy-dialog.tsx`，由 `ctx.dialogs.open` 打开，展示固定 policy 全文、`subagent_fork` 工具与缓存说明。
@@ -11,8 +12,9 @@
 
 ## 代码地图
 
-- `apps/gui-plugins/src/shadow-clone/index.ts` — 内置 GUI 插件声明：`draft` 全局存储、`fresh` 插件图标（`icons/fresh.svg`，Fresh 子 Agent 星光）与 `en`/`zh`/`zht` 文案目录
-- `apps/gui-plugins/src/shadow-clone/renderer.tsx` — 注册 `composer.controls` `BuiltinSlot`、`BuiltinPromptGate`（草稿选择在首条 prompt 前写入 `setStartMode`）、`BuiltinPanel` 影分身工作台与按会话可见性缓存、样式注入与打开 `policy-dialog`
+- `apps/gui-plugins/src/shadow-clone/index.ts` — 内置 GUI 插件声明：`draft`/`experimental` 全局存储、`fresh` 插件图标（`icons/fresh.svg`，Fresh 子 Agent 星光）与 `en`/`zh`/`zht` 文案目录
+- `apps/gui-plugins/src/shadow-clone/settings.tsx` — 设置 › 实验 › 影分身模式开关（读写 `experimental` 存储）
+- `apps/gui-plugins/src/shadow-clone/renderer.tsx` — 注册 `composer.controls` `BuiltinSlot`、实验开关的 `SettingsPage` 行（`page: "experimental"`, `section: "experimental"`）、`BuiltinPromptGate`（草稿选择在首条 prompt 前写入 `setStartMode`）、`BuiltinPanel` 影分身工作台与按会话可见性缓存、样式注入与打开 `policy-dialog`；实验开关关闭时 `ShadowCloneControl`、工作台列表与草稿 gate 均不生效
 - `apps/gui-plugins/src/shadow-clone/control.tsx` — `ShadowCloneControl`：草稿模式（读写草稿选择）与会话模式（快照/订阅/toggle 状态机）共用的开关与策略按钮
 - `apps/gui-plugins/src/shadow-clone/draft.ts` — 草稿选择键、`draftChoiceOf`、`nextDraftOf`：按 server 记录下一个提交草稿及其开关值
 - `apps/gui-plugins/src/shadow-clone/policy-dialog.tsx` — 通过 `getPolicyDelta` 读取并展示提示词变更，含加载失败重试

@@ -34,27 +34,31 @@ export type ShadowCloneControlProps = {
 }
 
 export function ShadowCloneControl(props: ShadowCloneControlProps) {
+  const ctx = usePlugin<typeof definition>()
+
   return (
-    <Show
-      when={props.session}
-      keyed
-      fallback={
-        <DraftShadowCloneControl
-          server={props.server}
-          directory={props.directory}
-          draftID={props.draftID}
-          onOpenPolicy={props.onOpenPolicy}
-        />
-      }
-    >
-      {(session) => (
-        <SessionShadowCloneControl
-          session={session}
-          server={props.server}
-          directory={props.directory}
-          onOpenPolicy={props.onOpenPolicy}
-        />
-      )}
+    <Show when={ctx.stores.experimental.value.enabled}>
+      <Show
+        when={props.session}
+        keyed
+        fallback={
+          <DraftShadowCloneControl
+            server={props.server}
+            directory={props.directory}
+            draftID={props.draftID}
+            onOpenPolicy={props.onOpenPolicy}
+          />
+        }
+      >
+        {(session) => (
+          <SessionShadowCloneControl
+            session={session}
+            server={props.server}
+            directory={props.directory}
+            onOpenPolicy={props.onOpenPolicy}
+          />
+        )}
+      </Show>
     </Show>
   )
 }

@@ -17,6 +17,7 @@ import { EMPTY_PINS, PinsStateSchema } from "@/shell/tabs/pins"
 import { useTabs } from "@/shell/tabs/tabs"
 import { DEFAULT_TAB_GROUPS_STATE, TabGroupsStateSchema } from "@/shell/titlebar/tab-groups"
 import { createCustomizedSubagents } from "@/shell/titlebar/sidebar-customized"
+import { PluginSettingsSections } from "@/runtime/plugin/settings-page-view"
 import "@/settings/settings.css"
 
 export const experimentalSettingsAvailable = true
@@ -199,8 +200,10 @@ export const SettingsExperimental: Component = () => {
                 </Switch>
               </div>
             </SettingsRow>
+            <PluginSettingsSections page="experimental" section="experimental" />
           </SettingsList>
         </div>
+        <PluginSettingsSections page="experimental" />
       </div>
     </>
   )

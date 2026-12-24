@@ -6,6 +6,10 @@ export default {
   "toggle.tooltipRoot": "影分身模式只能在根会话上更改",
   "toggle.tooltipBusy": "正在保存影分身模式…",
 
+  "settings.experimental.title": "影分身模式",
+  "settings.experimental.description":
+    "实验性功能，默认关闭。开启后才会在输入框显示影分身模式开关，并可查看影分身工作台。",
+
   "toast.enabled.title": "已开启影分身模式",
   "toast.enabled.description": "下一次请求将携带 shadow-clone:policy 指引。",
   "toast.disabled.title": "已关闭影分身模式",

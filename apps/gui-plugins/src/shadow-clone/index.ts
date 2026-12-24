@@ -9,11 +9,17 @@ export const ShadowCloneDraftState = Schema.Struct({
   next: Schema.Record(Schema.String, Schema.String),
 })
 
+const ShadowCloneExperimentalState = Schema.Struct({
+  enabled: Schema.Boolean,
+})
+
 export default Plugin.define({
   icons: { fresh },
   stores: {
     // New-session draft choices and the draft whose first prompt is next on each server; see draft.ts.
     draft: Store.global(ShadowCloneDraftState, { drafts: {}, next: {} }, "plugin.team-mode.draft"),
+    // Experimental switch in Settings > Experimental; Shadow clone mode entry points are hidden until it is on.
+    experimental: Store.global(ShadowCloneExperimentalState, { enabled: false }),
   },
   i18n: builtinCatalog({
     en,

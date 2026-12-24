@@ -1,5 +1,5 @@
 import { createSignal, lazy, onCleanup, Suspense } from "solid-js"
-import { Style, type Plugin } from "@opencode/plugin/gui"
+import { SettingsPage, Style, type Plugin } from "@opencode/plugin/gui"
 import { BuiltinPanel, BuiltinPromptGate, BuiltinSlot, onIdle, type BuiltinPanelTab } from "@opencode/plugin/gui/builtin"
 import { ShadowCloneRpc } from "@opt-harness/plugin-shadow-clone/rpc"
 import { decodeChanged, decodeModeAnswer, type ShadowCloneSnapshot } from "./codec"
@@ -20,8 +20,10 @@ type VisibilityEntry = {
 const setup: Plugin.Setup<typeof definition> = (ctx) => {
   const PolicyDeltaDialog = lazy(() => import("./policy-dialog"))
   const ShadowCloneWorkbench = lazy(() => import("./workbench"))
+  const ShadowCloneExperimentalRow = lazy(() => import("./settings"))
   onCleanup(onIdle(() => void PolicyDeltaDialog.preload()))
   onCleanup(onIdle(() => void ShadowCloneWorkbench.preload()))
+  onCleanup(onIdle(() => void ShadowCloneExperimentalRow.preload()))
 
   ctx.add(Style, styles)
   ctx.add(Style, workbenchStyles)
@@ -44,6 +46,30 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
         draftID={input.draftID}
         onOpenPolicy={openPolicy}
       />
+    ),
+  })
+
+  ctx.add(SettingsPage, {
+    id: "shadow-clone-experimental",
+    page: "experimental",
+    section: "experimental",
+    get title() {
+      return ctx.t("settings.experimental.title")
+    },
+    get entries() {
+      return [
+        {
+          id: "settings-shadow-clone",
+          title: ctx.t("settings.experimental.title"),
+          description: ctx.t("settings.experimental.description"),
+          keywords: "shadow clone subagent fork experimental",
+        },
+      ]
+    },
+    render: () => (
+      <Suspense>
+        <ShadowCloneExperimentalRow />
+      </Suspense>
     ),
   })
 
@@ -165,6 +191,7 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
     region: "main",
     mobile: { title: ctx.t("workbench.mobileTitle"), order: 60, kind: "menu", icon: "branch-out" },
     list: (input) => {
+      if (!ctx.stores.experimental.value.enabled) return []
       visibilityVersion()
       const session = input.session
       const key = sessionKey(session)
@@ -203,14 +230,19 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
       const pending = nextDraftOf(ctx.stores.draft.value, session.server.id)
       if (!pending) return
 
-      const client = ctx.servers.get(session.server.id)?.client
-      if (!client) return
-
       const clearNext = () => {
         ctx.stores.draft.update((draft) => {
           if (draft.next[session.server.id] === pending.draftKey) delete draft.next[session.server.id]
         })
       }
+
+      if (!ctx.stores.experimental.value.enabled) {
+        clearNext()
+        return
+      }
+
+      const client = ctx.servers.get(session.server.id)?.client
+      if (!client) return
 
       try {
         let directory = session.location?.directory

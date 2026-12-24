@@ -96,6 +96,36 @@ describe("settings search index", () => {
     expect(items.some((item) => item.view.target === "settings-project-startup")).toBe(false)
   })
 
+  test("indexes plugin rows placed on the Experimental page under that page", () => {
+    const row = {
+      plugin: "shadow-clone",
+      value: {
+        id: "shadow-clone-experimental",
+        page: "experimental" as const,
+        section: "experimental" as const,
+        title: "Shadow clone mode",
+        entries: [
+          {
+            id: "settings-shadow-clone",
+            title: "Shadow clone mode",
+            description: "Experimental switch",
+            keywords: "shadow clone fork subagent",
+          },
+        ],
+        render: () => null,
+      },
+    }
+
+    const match = rankSettings("shadow clone", index({ plugins: [row] })).find(
+      (item) => item.view.type === "root" && item.view.tab === "experimental",
+    )
+
+    expect(match).toMatchObject({
+      page: "Experimental",
+      view: { type: "root", tab: "experimental", target: "settings-shadow-clone" },
+    })
+  })
+
   test("retains project avatars and excludes color when a custom icon owns its appearance", () => {
     const withIcon = { ...project, icon: { color: "orange", override: "data:image/png;base64,example" } }
     const items = index({ servers: [{ ...servers[0], projects: [withIcon] }] })
