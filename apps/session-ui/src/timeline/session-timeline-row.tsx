@@ -74,6 +74,7 @@ import {
   type ReasoningMode,
 } from "./projection"
 import { IDLE_TURN_PHASE, sameRef, viewTurnPhase } from "./turn-phase-machine"
+import { quotaWindowKeys } from "./usage-limit"
 import {
   DISPOSED_STEER_ARRIVAL_EVENT,
   INITIAL_STEER_ARRIVAL_STATE,
@@ -1446,7 +1447,7 @@ export function createSessionTimelineRowRenderer(input: {
         kind === "go-limit"
           ? ({ title: "ui.sessionTurn.goLimit.title", lineReset: "ui.sessionTurn.goLimit.lineReset" } as const)
           : kind === "quota"
-            ? ({ title: "ui.sessionTurn.quota.title", lineReset: "ui.sessionTurn.quota.lineReset" } as const)
+            ? quotaWindowKeys(current().quotaWindow)
             : ({ title: "ui.sessionTurn.freeLimit.title", lineReset: "ui.sessionTurn.freeLimit.lineReset" } as const)
 
       const at = current().resetAt

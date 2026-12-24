@@ -104,6 +104,17 @@ const source = {
   "ui.sessionTurn.goLimit.lineReset": "You've reached your OpenCode Go usage limit. It resets at {{time}}.",
   "ui.sessionTurn.quota.title": "You've reached your plan's usage limit.",
   "ui.sessionTurn.quota.lineReset": "You've reached your plan's usage limit. It resets at {{time}}.",
+  "ui.sessionTurn.quota.fiveHour.title": "You've reached your plan's 5-hour usage limit.",
+  "ui.sessionTurn.quota.fiveHour.lineReset": "You've reached your plan's 5-hour usage limit. It resets at {{time}}.",
+  "ui.sessionTurn.quota.sevenDay.title": "You've reached your plan's weekly usage limit.",
+  "ui.sessionTurn.quota.sevenDay.lineReset": "You've reached your plan's weekly usage limit. It resets at {{time}}.",
+  "ui.sessionTurn.quota.sevenDayOpus.title": "You've reached your plan's weekly Opus usage limit.",
+  "ui.sessionTurn.quota.sevenDayOpus.lineReset": "You've reached your plan's weekly Opus usage limit. It resets at {{time}}.",
+  "ui.sessionTurn.quota.sevenDaySonnet.title": "You've reached your plan's weekly Sonnet usage limit.",
+  "ui.sessionTurn.quota.sevenDaySonnet.lineReset":
+    "You've reached your plan's weekly Sonnet usage limit. It resets at {{time}}.",
+  "ui.sessionTurn.quota.overage.title": "You've reached your plan's extra usage limit.",
+  "ui.sessionTurn.quota.overage.lineReset": "You've reached your plan's extra usage limit. It resets at {{time}}.",
   "ui.sessionTurn.error.freeUsageExceeded": "Free usage exceeded",
   "ui.sessionTurn.error.addCredits": "Add credits",
 

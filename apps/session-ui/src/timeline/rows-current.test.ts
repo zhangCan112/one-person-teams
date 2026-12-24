@@ -1741,6 +1741,147 @@ describe("current session timeline rows", () => {
     )
   })
 
+  test("reads a Claude quota window and its reset from the refusal body", () => {
+    const user = { id: "msg_user", type: "user", text: "prompt", time: { created: 1 } } satisfies SessionMessageInfo
+    const resetSeconds = 1_800_000_000
+    const resetAt = resetSeconds * 1000
+
+    const refused = (error: SessionMessageAssistant["error"]) =>
+      Timeline.constructSessionMessageRows(
+        [
+          user,
+          {
+            id: "msg_assistant",
+            type: "assistant",
+            agent: "build",
+            model: { id: "claude-opus-5", providerID: "anthropic" },
+            content: [],
+            finish: "error",
+            error,
+            time: { created: 2, completed: 1_000 },
+          },
+        ] satisfies SessionMessageInfo[],
+        true,
+        { type: "idle" },
+      ).rows.at(-1)
+
+    const quota = (rest: Record<string, unknown>) => ({
+      type: "provider.quota",
+      message: "Claude Code subscription limit reached.",
+      ...rest,
+    })
+
+    const window = (rateLimitType: string) =>
+      quota({
+        response: { body: JSON.stringify({ status: "rejected", rateLimitType, resetsAt: resetSeconds }) },
+      })
+
+    expect(refused(window("five_hour"))).toEqual(
+      new TimelineRow.Error({
+        userMessageID: "msg_user",
+        text: "Claude Code subscription limit reached.",
+        kind: "quota",
+        resetAt,
+        quotaWindow: "five_hour",
+      }),
+    )
+
+    // A retry delay already in the error keeps its reset; the window name still shows.
+    expect(refused(quota({ retryAfterMs: 60_000, ...window("seven_day") }))).toEqual(
+      new TimelineRow.Error({
+        userMessageID: "msg_user",
+        text: "Claude Code subscription limit reached.",
+        kind: "quota",
+        resetAt: 61_000,
+        quotaWindow: "seven_day",
+      }),
+    )
+
+    expect(refused({ type: "provider.quota", message: "Credit limit exceeded.", retryAfterMs: 60_000 })).toEqual(
+      new TimelineRow.Error({
+        userMessageID: "msg_user",
+        text: "Credit limit exceeded.",
+        kind: "quota",
+        resetAt: 61_000,
+      }),
+    )
+    expect(refused({ type: "provider.quota", message: "Credit limit exceeded." })).toEqual(
+      new TimelineRow.Error({ userMessageID: "msg_user", text: "Credit limit exceeded.", kind: "quota" }),
+    )
+
+    // Without a valid retry delay the structured reset is the fallback.
+    expect(
+      refused(quota({ response: { body: JSON.stringify({ status: "rejected", resetsAt: resetSeconds }) } })),
+    ).toEqual(
+      new TimelineRow.Error({
+        userMessageID: "msg_user",
+        text: "Claude Code subscription limit reached.",
+        kind: "quota",
+        resetAt,
+      }),
+    )
+    expect(
+      refused(
+        quota({
+          response: { body: JSON.stringify({ status: "rejected", rateLimitType: "overage" }) },
+        }),
+      ),
+    ).toEqual(
+      new TimelineRow.Error({
+        userMessageID: "msg_user",
+        text: "Claude Code subscription limit reached.",
+        kind: "quota",
+        quotaWindow: "overage",
+      }),
+    )
+
+    // Unknown windows and malformed fields fall back to what is valid, never throw.
+    expect(refused(window("monthly"))).toEqual(
+      new TimelineRow.Error({
+        userMessageID: "msg_user",
+        text: "Claude Code subscription limit reached.",
+        kind: "quota",
+        resetAt,
+      }),
+    )
+    for (const body of [
+      JSON.stringify({ status: "rejected", rateLimitType: "seven_day_opus", resetsAt: -1 }),
+      JSON.stringify({ status: "rejected", rateLimitType: "seven_day_sonnet", resetsAt: "1800000000" }),
+    ]) {
+      const row = refused(quota({ response: { body } }))
+      expect(row).toMatchObject({ kind: "quota" })
+      expect(row).not.toHaveProperty("resetAt")
+    }
+    expect(
+      refused(
+        quota({
+          response: { body: JSON.stringify({ status: "rejected", rateLimitType: 5, resetsAt: resetSeconds }) },
+        }),
+      ),
+    ).toEqual(
+      new TimelineRow.Error({
+        userMessageID: "msg_user",
+        text: "Claude Code subscription limit reached.",
+        kind: "quota",
+        resetAt,
+      }),
+    )
+    for (const body of [
+      '{"status":"rejected"',
+      JSON.stringify({ status: "rejected", resetsAt: 1e300 }),
+      JSON.stringify(["status", "rejected"]),
+      "null",
+    ]) {
+      expect(refused(quota({ response: { body } }))).toEqual(
+        new TimelineRow.Error({
+          userMessageID: "msg_user",
+          text: "Claude Code subscription limit reached.",
+          kind: "quota",
+        }),
+      )
+    }
+  })
+
   test("marks a Console budget refusal with the reset its envelope names", () => {
     const user = { id: "msg_user", type: "user", text: "prompt", time: { created: 1 } } satisfies SessionMessageInfo
 

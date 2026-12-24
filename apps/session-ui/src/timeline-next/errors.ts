@@ -1,6 +1,6 @@
-import type { SessionMessageAssistant } from "@opencode/client/promise"
 import { Effect, Option, Schema } from "effect"
 import type { TurnErrorInfo } from "../timeline/turn-phase-machine"
+import { budgetLimit, usageLimit } from "../timeline/usage-limit"
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
@@ -26,50 +26,6 @@ export function errorInfo(message: Parameters<typeof usageLimit>[0]): TurnErrorI
     ...usageLimit(message),
     ...budgetLimit(message),
   }
-}
-
-const MAX_RETRY_AFTER_MS = 45 * 86_400_000
-
-function usageLimit(
-  message: Pick<SessionMessageAssistant, "error"> & { time: { created: number; completed?: number } },
-) {
-  const type = message.error?.type
-
-  if (type !== "provider.free-limit" && type !== "provider.go-limit" && type !== "provider.quota") return {}
-
-  const kind =
-    type === "provider.go-limit"
-      ? ("go-limit" as const)
-      : type === "provider.quota"
-        ? ("quota" as const)
-        : ("free-limit" as const)
-  const delay = message.error?.retryAfterMs
-  const base = message.time.completed ?? message.time.created
-
-  if (
-    delay === undefined ||
-    !Number.isFinite(delay) ||
-    delay < 0 ||
-    delay > MAX_RETRY_AFTER_MS ||
-    !Number.isFinite(base) ||
-    Number.isNaN(new Date(base + delay).getTime())
-  )
-    return { kind }
-
-  return { kind, resetAt: base + delay }
-}
-
-// OpenCode Console says when the budget resets in its refusal's metadata, which every protocol's envelope names `resetsAt`.
-function budgetLimit(message: Pick<SessionMessageAssistant, "error">) {
-  const type = message.error?.type
-
-  if (type !== "provider.budget-limit" && type !== "provider.model-budget-limit") return {}
-  const kind = type === "provider.budget-limit" ? ("budget-limit" as const) : ("model-budget-limit" as const)
-  const at = Date.parse(/"resetsAt"\s*:\s*"([^"]+)"/.exec(message.error?.response?.body ?? "")?.[1] ?? "")
-
-  if (Number.isNaN(at)) return { kind }
-
-  return { kind, resetAt: at }
 }
 
 export function unwrapErrorMessage(message: string) {

@@ -400,6 +400,82 @@ describe("New timeline projection", () => {
     ])
   })
 
+  test("a quota refusal reads its Claude usage window and structured reset from the error body", () => {
+    const resetSeconds = 1_800_000_000
+    const quotaRow = (error: SessionMessageAssistant["error"]) => {
+      const messages: SessionMessageInfo[] = [
+        { id: "user", type: "user", text: "Go", time: { created: 0 } },
+        step("failed", 2, { error, time: { created: 2, completed: 1_000 } }),
+      ]
+
+      return createRoot((dispose) => {
+        const projection = createNextTimelineProjection({
+          sessionMessages: () => messages,
+          status: () => ({ type: "idle" }),
+          timelineDetail: () => detailed,
+        })
+
+        const result = projection.rows().filter((row) => Predicate.isTagged(row, "Error")).at(-1)
+        dispose()
+
+        return result
+      })
+    }
+
+    expect(
+      quotaRow({
+        type: "provider.quota",
+        message: "Claude Code subscription limit reached.",
+        response: {
+          body: JSON.stringify({ status: "rejected", rateLimitType: "five_hour", resetsAt: resetSeconds }),
+        },
+      }),
+    ).toEqual(
+      new TimelineRow.Error({
+        userMessageID: "user",
+        text: "Claude Code subscription limit reached.",
+        kind: "quota",
+        resetAt: resetSeconds * 1000,
+        quotaWindow: "five_hour",
+      }),
+    )
+    expect(
+      quotaRow({
+        type: "provider.quota",
+        message: "Claude Code subscription limit reached.",
+        retryAfterMs: 60_000,
+        response: {
+          body: JSON.stringify({ status: "rejected", rateLimitType: "seven_day_sonnet", resetsAt: resetSeconds }),
+        },
+      }),
+    ).toEqual(
+      new TimelineRow.Error({
+        userMessageID: "user",
+        text: "Claude Code subscription limit reached.",
+        kind: "quota",
+        resetAt: 61_000,
+        quotaWindow: "seven_day_sonnet",
+      }),
+    )
+    expect(
+      quotaRow({ type: "provider.quota", message: "Credit limit exceeded.", retryAfterMs: 60_000 }),
+    ).toEqual(
+      new TimelineRow.Error({
+        userMessageID: "user",
+        text: "Credit limit exceeded.",
+        kind: "quota",
+        resetAt: 61_000,
+      }),
+    )
+    expect(
+      quotaRow({
+        type: "provider.quota",
+        message: "Credit limit exceeded.",
+        response: { body: "not json" },
+      }),
+    ).toEqual(new TimelineRow.Error({ userMessageID: "user", text: "Credit limit exceeded.", kind: "quota" }))
+  })
+
   test("a move shows only when it changes where the session is", () => {
     const moved = (id: string, created: number, from: string, to: string): SessionMessageInfo => ({
       id,

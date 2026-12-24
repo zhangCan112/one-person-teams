@@ -34,6 +34,7 @@ import {
   type TurnPhaseEvent,
   type TurnThinkingPlacement,
 } from "./turn-phase-machine"
+import { budgetLimit, usageLimit } from "./usage-limit"
 
 export { TimelineRow, type PartGroup, type PartRef, type TimelineRowMap, type TurnPhase }
 
@@ -688,50 +689,6 @@ export namespace Timeline {
       content,
     }))
   }
-}
-
-const MAX_RETRY_AFTER_MS = 45 * 86_400_000
-
-function usageLimit(
-  message: Pick<SessionMessageAssistant, "error"> & { time: { created: number; completed?: number } },
-) {
-  const type = message.error?.type
-
-  if (type !== "provider.free-limit" && type !== "provider.go-limit" && type !== "provider.quota") return {}
-
-  const kind =
-    type === "provider.go-limit"
-      ? ("go-limit" as const)
-      : type === "provider.quota"
-        ? ("quota" as const)
-        : ("free-limit" as const)
-  const delay = message.error?.retryAfterMs
-  const base = message.time.completed ?? message.time.created
-
-  if (
-    delay === undefined ||
-    !Number.isFinite(delay) ||
-    delay < 0 ||
-    delay > MAX_RETRY_AFTER_MS ||
-    !Number.isFinite(base) ||
-    Number.isNaN(new Date(base + delay).getTime())
-  )
-    return { kind }
-
-  return { kind, resetAt: base + delay }
-}
-
-// OpenCode Console says when the budget resets in its refusal's metadata, which every protocol's envelope names `resetsAt`.
-function budgetLimit(message: Pick<SessionMessageAssistant, "error">) {
-  const type = message.error?.type
-
-  if (type !== "provider.budget-limit" && type !== "provider.model-budget-limit") return {}
-  const kind = type === "provider.budget-limit" ? ("budget-limit" as const) : ("model-budget-limit" as const)
-  const at = Date.parse(/"resetsAt"\s*:\s*"([^"]+)"/.exec(message.error?.response?.body ?? "")?.[1] ?? "")
-
-  if (Number.isNaN(at)) return { kind }
-
-  return { kind, resetAt: at }
 }
 
 // Each step replaces the phase the steps before it left, so the turn ends in the phase of its last step.
