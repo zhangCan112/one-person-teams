@@ -18,6 +18,7 @@
 - `apps/app/src/composer/editor/` — 富文本编辑器、DOM 操作、mention 搜索、交互
 - `apps/app/src/composer/prompt.ts`、`prompt-parts.ts`、`schema.ts` — 提示词与附件引用结构、序列化
 - `apps/app/src/composer/request.ts`、`submit.ts` — 组装请求、发送、重试
+- `apps/app/src/composer/prompt-shortcuts.ts` — 发送/换行快捷键的五种动作、默认键位与按键意图解析（覆盖值存在 `settings.keybinds` 的 `prompt.submit` 等 id）
 - `apps/app/src/composer/adapter.ts` — 会话与草稿两种宿主的适配层
 - `apps/app/src/composer/placeholder.ts` — 输入框空着时的占位文字：自带的两个模式用本地化的标签与说明，其他带说明的非官方模式用托管服务给出的描述（见 [modes](modes.md)）
 - `apps/app/src/composer/minimal-control.tsx`、`minimal-control.css`、`minimal-setup.ts` — 极简模式的胶囊与右侧边栏配置界面（Portal 挂到页面右侧、`data-floating-overlay`、可拖动宽度、Escape/X 关闭、技能描述走马灯和原文对话框）与目录/选择/风险纯函数（见 [modes](modes.md)）
@@ -70,6 +71,7 @@
 
 - 官方 `packages/app/src/composer/` 与 `packages/app/src/session/composer/`（初始快照 v2.4.5）
 - 2.4.6 搬入：`@` 提及已附加的附件（#68157）、子代理活动胶囊的供应商图标与模型提示（#68460）；见 `docs/upstream-2.4.6-review.md`
+- 2.6.5 搬入：Prompt 发送/换行快捷键可配置（#73023），五种动作 `send`、`alternate-send`、`queue-first`、`send-in-place`、`newline` 按自有编辑器与 `settings.keybinds` 体系重做，见 `docs/upstream-2.6.6-review.md`
 
 ## 测试
 
