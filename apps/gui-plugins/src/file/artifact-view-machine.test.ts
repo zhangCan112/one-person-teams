@@ -79,6 +79,20 @@ describe("artifact viewer", () => {
     expect(selectArtifactStageKind(createArtifactViewerState(content), "sample.bin", content)).toBe("binary")
   })
 
+  test("htm files preview inline as HTML like html files", () => {
+    const content: FileContent = { type: "text", content: "<p>Hello</p>", mimeType: "text/html" }
+
+    for (const path of ["report.htm", "REPORT.HTM", "report.html"]) {
+      const state = createArtifactViewerState(content)
+      const kind = selectArtifactStageKind(state, path, content)
+
+      expect(kind).toBe("html")
+      expect(fixedArtifactMode(path, content)).toBeUndefined()
+      expect(selectArtifactMode(state, content)).toBe("preview")
+      expect(selectArtifactFullWidth(kind, "preview")).toBe(true)
+    }
+  })
+
   test("offers full width only for rendered Markdown and HTML previews", () => {
     expect(selectArtifactFullWidth("markdown", "preview")).toBe(true)
     expect(selectArtifactFullWidth("html", "preview")).toBe(true)
