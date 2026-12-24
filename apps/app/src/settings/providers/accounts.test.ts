@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { IntegrationInfo } from "@opencode/client/promise"
-import { activeProviderAccount, providerAccounts } from "./accounts"
+import { activeProviderAccount, integrationSignIn, providerAccounts } from "./accounts"
 
 const integration = (connections: IntegrationInfo["connections"]): IntegrationInfo => ({
   id: "openai",
@@ -26,4 +26,19 @@ test("provider accounts keep the server's active-first credential order and igno
   expect(providerAccounts(env)).toEqual([])
   expect(activeProviderAccount(env)).toBeUndefined()
   expect(providerAccounts(undefined)).toEqual([])
+})
+
+test("reports an integration's sign-in status only when it asks for authentication", () => {
+  const status = { status: "needs_auth" as const, message: "Sign in to continue", url: "https://id.example.test" }
+
+  expect(integrationSignIn({ ...integration([]), experimental: { status } })).toEqual(status)
+  expect(integrationSignIn(integration([]))).toBeUndefined()
+  expect(integrationSignIn({ ...integration([]), experimental: {} })).toBeUndefined()
+  expect(
+    integrationSignIn({
+      ...integration([]),
+      experimental: { status: { status: "expired", message: "x" } },
+    } as unknown as IntegrationInfo),
+  ).toBeUndefined()
+  expect(integrationSignIn(undefined)).toBeUndefined()
 })

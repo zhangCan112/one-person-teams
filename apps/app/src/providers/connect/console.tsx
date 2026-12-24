@@ -1,11 +1,12 @@
 import { For, Show } from "solid-js"
 import { Button } from "@opt-harness/ui/button"
 import { useLanguage } from "@/runtime/i18n/language"
-import { StepActions, WaitingButton } from "./step-actions"
+import { StepActions, StepNotice, WaitingButton } from "./step-actions"
 
 export function ConsoleAuthorization(props: {
   /** Undefined until the server returns the sign-in attempt. */
   code: string | undefined
+  notice?: string
   browserFailed: boolean
   copied: boolean
   copyFailed: boolean
@@ -24,6 +25,7 @@ export function ConsoleAuthorization(props: {
           props.browserFailed ? "provider.connect.console.browserFailed" : "provider.connect.console.instructions",
         )}
       </p>
+      <Show when={props.notice}>{(notice) => <StepNotice>{notice()}</StepNotice>}</Show>
       <Show when={props.code}>
         {(code) => (
           <div class="flex w-full flex-col gap-2">

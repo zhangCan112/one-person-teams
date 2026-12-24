@@ -17,11 +17,12 @@ const oauth: ProviderConnectMethod = { id: "oauth", type: "oauth", label: "Sign 
 
 const command: ProviderConnectMethod = { id: "cli", type: "command", label: "CLI", command: ["login"] }
 
-const authorization = (mode: "auto" | "code", attemptID = "att_1"): ProviderAuthorization => ({
+const authorization = (mode: "auto" | "code", attemptID = "att_1", notice?: string): ProviderAuthorization => ({
   attemptID,
   url: `https://auth.example.test/${attemptID}`,
   instructions: "",
   mode,
+  ...(notice === undefined ? {} : { notice }),
   time: { created: 0, expires: 1 },
 })
 
@@ -500,6 +501,90 @@ test("a form with nothing to ask starts the method at once", () => {
   }
 
   expect(replay([loaded([hidden])]).state).toMatchObject({ status: "entering", answer: { region: "eu" } })
+})
+
+test("OAuth notice follows the active attempt and clears when the user goes back", () => {
+  const started = replay([loaded([oauth]), { type: "method.selected", index: 0 }])
+  const start = started.effects.find((effect) => effect.type === "start")
+
+  if (start?.type !== "start") throw new Error("expected a start effect")
+  const entering = replay(
+    [{ type: "oauth.started", attempt: start.attempt, authorization: authorization("code", "att_1", "  Terms apply  ") }],
+    started.state,
+  )
+
+  expect(selectProviderConnectView(entering.state)).toMatchObject({ screen: "code", notice: "Terms apply" })
+
+  const submitting = transitionProviderConnect(entering.state, { type: "entry.submitted", value: "123456" })
+  expect(selectProviderConnectView(submitting.state)).toMatchObject({ screen: "code", notice: "Terms apply" })
+  const submit = submitting.effects.find((effect) => effect.type === "submit")
+
+  if (submit?.type !== "submit") throw new Error("expected a submit effect")
+  const rejected = transitionProviderConnect(submitting.state, {
+    type: "submit.failed",
+    attempt: submit.attempt,
+    error: "Invalid code",
+  })
+
+  expect(selectProviderConnectView(rejected.state)).toMatchObject({ screen: "code", notice: "Terms apply" })
+  expect(selectProviderConnectView(transitionProviderConnect(rejected.state, { type: "back" }).state).notice).toBeUndefined()
+})
+
+test("a browser sign-in notice survives an unreachable retry and clears once sign-in completes", () => {
+  const started = replay([loaded([oauth]), { type: "method.selected", index: 0 }])
+  const start = started.effects.find((effect) => effect.type === "start")
+
+  if (start?.type !== "start") throw new Error("expected a start effect")
+  const waiting = transitionProviderConnect(started.state, {
+    type: "oauth.started",
+    attempt: start.attempt,
+    authorization: authorization("auto", "att_1", "Terms apply"),
+  })
+
+  expect(selectProviderConnectView(waiting.state)).toMatchObject({ screen: "browser", notice: "Terms apply" })
+
+  const failed = transitionProviderConnect(waiting.state, {
+    type: "polled",
+    attempt: start.attempt,
+    outcome: { status: "unreachable", error: "offline" },
+  })
+
+  expect(selectProviderConnectView(failed.state)).toMatchObject({ screen: "failed", notice: undefined })
+
+  const resumed = transitionProviderConnect(failed.state, { type: "retry" })
+  expect(selectProviderConnectView(resumed.state)).toMatchObject({ screen: "browser", notice: "Terms apply" })
+  const poll = resumed.effects.find((effect) => effect.type === "poll")
+
+  if (poll?.type !== "poll") throw new Error("expected a poll effect")
+  const complete = transitionProviderConnect(resumed.state, {
+    type: "polled",
+    attempt: poll.attempt,
+    outcome: { status: "complete" },
+  })
+
+  expect(selectProviderConnectView(complete.state)).toMatchObject({ status: "refreshing", notice: undefined })
+})
+
+test("a new OAuth attempt without a notice shows none after leaving the previous one", () => {
+  const started = replay([loaded([oauth]), { type: "method.selected", index: 0 }])
+  const start = started.effects.find((effect) => effect.type === "start")
+
+  if (start?.type !== "start") throw new Error("expected a start effect")
+  const waiting = replay(
+    [{ type: "oauth.started", attempt: start.attempt, authorization: authorization("auto", "att_1", "Terms apply") }],
+    started.state,
+  )
+  const back = replay([{ type: "back" }], waiting.state)
+  const again = replay([{ type: "method.selected", index: 0 }], back.state)
+  const nextStart = again.effects.find((effect) => effect.type === "start")
+
+  if (nextStart?.type !== "start") throw new Error("expected a start effect")
+  const next = replay(
+    [{ type: "oauth.started", attempt: nextStart.attempt, authorization: authorization("auto", "att_2") }],
+    again.state,
+  )
+
+  expect(selectProviderConnectView(next.state).notice).toBeUndefined()
 })
 
 test("Back while the form opens the browser ignores the late result", () => {

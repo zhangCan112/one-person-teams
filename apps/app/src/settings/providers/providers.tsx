@@ -10,13 +10,14 @@ import { popularProviders, useProviders } from "@/providers/catalog/providers"
 import { useIntegrations } from "@/providers/catalog/integrations"
 import { createEffect, createMemo, createSignal, on, untrack, type Component, For, type JSX, Show } from "solid-js"
 import { useLanguage } from "@/runtime/i18n/language"
+import { usePlatform } from "@/runtime/platform/platform"
 import { useServerSDK } from "@/runtime/server/client"
 import { formatServerError } from "@/runtime/server/errors"
 import { CONSOLE_INTEGRATION } from "@/providers/connect/dialog-machine"
 import { DialogConnectProvider, useProviderConnectController } from "@/providers/connect/dialog"
 import { ProviderModelIcon } from "@/providers/models/provider-group"
 import { SettingsList } from "@/settings/list"
-import { activeProviderAccount, providerAccounts, type ProviderAccount } from "./accounts"
+import { activeProviderAccount, integrationSignIn, providerAccounts, type ProviderAccount } from "./accounts"
 import { AccountNameInput } from "./account-name"
 import { useProviderAccountActions } from "./account-actions"
 import {
@@ -52,6 +53,7 @@ export const SettingsProviders: Component<{
 }> = (props) => {
   const dialog = useDialog()
   const language = useLanguage()
+  const platform = usePlatform()
   const serverSdk = useServerSDK()
   const providers = useProviders(() => props.directory)
   const integrations = useIntegrations(() => props.directory)
@@ -176,7 +178,15 @@ export const SettingsProviders: Component<{
 
   // The list stays as it was while the dialog connects, so a new sign-in that briefly drops the
   // Console workspace providers from the catalog can't flash rows behind the dialog.
-  const connect = (provider?: string) => dispatch({ type: "dialog.opened", provider, catalog: untrack(available) })
+  const connect = (provider?: string) => {
+    const integrationID = provider ? (providers.all().get(provider)?.integrationID ?? provider) : undefined
+    const status = integrationID
+      ? integrationSignIn(integrations.list().find((entry) => entry.id === integrationID))
+      : undefined
+
+    if (status?.url) return void platform.openExternal(status.url)
+    dispatch({ type: "dialog.opened", provider, catalog: untrack(available) })
+  }
 
   const liveAvailable = createMemo(() => {
     const connected = providers.connected()
@@ -286,6 +296,9 @@ export const SettingsProviders: Component<{
   }
 
   const canManageAccounts = (item: ProviderItem) => providerAccounts(integration(item)).length > 0
+
+  const signInStatus = (item: ProviderItem) =>
+    activeProviderAccount(integration(item))?.status ?? integrationSignIn(integration(item))
 
   const note = (id: string) => PROVIDER_NOTES.find((item) => item.match(id))?.key
 
@@ -515,6 +528,19 @@ export const SettingsProviders: Component<{
                         </Show>
                       }
                     >
+                      <Show when={signInStatus(item)}>
+                        {(status) => (
+                          <Button
+                            size="normal"
+                            variant="ghost-muted"
+                            class="text-[var(--v2-state-fg-warning)]"
+                            title={status().message}
+                            onClick={() => connect(item.id)}
+                          >
+                            {language.t("dialog.provider.needsSignIn")}
+                          </Button>
+                        )}
+                      </Show>
                       <Show
                         when={canManageAccounts(item)}
                         fallback={
@@ -532,19 +558,6 @@ export const SettingsProviders: Component<{
                           </Show>
                         }
                       >
-                        <Show when={activeProviderAccount(integration(item))?.status}>
-                          {(status) => (
-                            <Button
-                              size="normal"
-                              variant="ghost-muted"
-                              class="text-[var(--v2-state-fg-warning)]"
-                              title={status().message}
-                              onClick={() => connect(item.id)}
-                            >
-                              {language.t("dialog.provider.needsSignIn")}
-                            </Button>
-                          )}
-                        </Show>
                         <AccountMenu provider={item} />
                       </Show>
                     </Show>

@@ -689,3 +689,22 @@ test("the Console sign-in link copy result belongs to its attempt", () => {
   const stale = replay([{ type: "link.copied", session, attemptID: "att_0", copied: false }], copied.state)
   expect(stale.state).toBe(copied.state)
 })
+
+test("the dialog view carries an OAuth attempt notice and drops it when leaving the attempt", () => {
+  const picked = replay([selected("google", true)])
+  const started = replay([loaded(picked.state, [oauth])], picked.state)
+  const start = connectEffect(started.effects, "start")
+  const waiting = replay(
+    [
+      result(started.state, {
+        type: "oauth.started",
+        attempt: start.attempt,
+        authorization: { ...authorization("att_1"), notice: "Terms apply" },
+      }),
+    ],
+    started.state,
+  )
+
+  expect(selectProviderDialogView(waiting.state).connect?.notice).toBe("Terms apply")
+  expect(selectProviderDialogView(replay([goBack(waiting.state)], waiting.state).state).connect?.notice).toBeUndefined()
+})

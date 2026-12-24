@@ -29,11 +29,11 @@ import { CONSOLE_INTEGRATION, type ProviderDialogBody } from "./dialog-machine"
 import { connectMethods, selectProviderConnectView, type ProviderConnectMethod } from "./machine"
 import type { ProviderFormInput, ProviderFormView } from "./form-machine"
 import { ConsoleAuthorization } from "./console"
-import { StepActions, WaitingButton } from "./step-actions"
+import { StepActions, StepNotice, WaitingButton } from "./step-actions"
 import { DialogChatGPTPlanWelcome } from "./chatgpt-welcome"
 import { authServerName, RemoteServerLabel } from "./remote"
 import { ConnectedModelPicker } from "./connected-models"
-import { providerAccounts } from "@/settings/providers/accounts"
+import { integrationSignIn, providerAccounts } from "@/settings/providers/accounts"
 import { AccountNameInput } from "@/settings/providers/account-name"
 import { IconButton } from "@opt-harness/ui/icon-button"
 import { Menu } from "@opt-harness/ui/menu"
@@ -289,6 +289,7 @@ const rank = (id: string) => (popularProviders.includes(id) ? popularProviders.i
 function ProviderPicker(props: { directory?: string; onSelect: (provider: string) => void; onPrepare?: () => void }) {
   const integrations = useIntegrations(() => props.directory)
   const language = useLanguage()
+  const platform = usePlatform()
 
   const [store, setStore] = createStore<{
     filter: string
@@ -347,6 +348,9 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
   onMount(() => search?.focus({ preventScroll: true }))
 
   const connect = (provider: string) => {
+    const status = integrationSignIn(integrations.list().find((row) => row.id === provider))
+
+    if (status?.url) return void platform.openExternal(status.url)
     props.onPrepare?.()
     props.onSelect(provider)
   }
@@ -402,6 +406,7 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
                   <For each={group.items()}>
                     {(provider) => {
                       const connection = () => provider.connections[0]
+                      const status = () => connection()?.status ?? integrationSignIn(provider)
 
                       // The server lists the active account first.
                       const account = () => {
@@ -454,13 +459,16 @@ function ProviderPicker(props: { directory?: string; onSelect: (provider: string
                               </Badge>
                             )}
                           </Show>
-                          <Show when={!!connection()?.status}>
-                            <span
-                              data-slot="provider-status"
-                              class="ms-auto shrink-0 font-[440] text-[var(--v2-state-fg-warning)]"
-                            >
-                              {language.t("dialog.provider.needsSignIn")}
-                            </span>
+                          <Show when={status()}>
+                            {(value) => (
+                              <span
+                                data-slot="provider-status"
+                                title={value().message}
+                                class="ms-auto shrink-0 font-[440] text-[var(--v2-state-fg-warning)]"
+                              >
+                                {language.t("dialog.provider.needsSignIn")}
+                              </span>
+                            )}
                           </Show>
                         </button>
                       )
@@ -494,6 +502,11 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
   const view = props.controller.view
   const connect = () => view().connect ?? NO_CONNECT
   const body = createMemo(() => view().body)
+  const signIn = createMemo(() => {
+    const current = connect()
+
+    return current.status === "choosing" || current.status === "form" ? integrationSignIn(current.integration) : undefined
+  })
 
   const copyText = async (text: string) => {
     const written = await (
@@ -1089,6 +1102,7 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
     return (
       <form onSubmit={(event) => submitEntry(event, "code")} class={STEP_CLASS}>
         <p>{language.t("provider.connect.oauth.code.description", { provider: name() })}</p>
+        <Show when={connect().notice}>{(notice) => <StepNotice>{notice()}</StepNotice>}</Show>
         <EntryField
           name="code"
           label={language.t("provider.connect.oauth.code.label", { method: connect().method?.label ?? "" })}
@@ -1115,6 +1129,7 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
     return (
       <div class={STEP_CLASS}>
         <p>{language.t("provider.connect.oauth.auto.description", { provider: name() })}</p>
+        <Show when={connect().notice}>{(notice) => <StepNotice>{notice()}</StepNotice>}</Show>
         <Show when={code()}>
           {(value) => (
             <label class="flex w-full flex-col gap-2 font-[530] leading-4 text-v2-text-text-base">
@@ -1433,6 +1448,7 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
               <div class="px-2">
                 <ConsoleAuthorization
                   code={code()}
+                  notice={connect().notice}
                   browserFailed={connect().browserFailed}
                   copied={current().copy === "copied"}
                   copyFailed={current().copy === "failed"}
@@ -1482,5 +1498,28 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
     )
   }
 
-  return <StepContent />
+  return (
+    <div class="flex min-h-0 flex-1 flex-col">
+      <Show when={signIn()}>
+        {(status) => (
+          <div class="px-2 pb-2">
+            <StepNotice
+              action={
+                <Show when={status().url}>
+                  {(url) => (
+                    <Button variant="ghost" size="small" onClick={() => platform.openExternal(url())}>
+                      {language.t("provider.connect.form.open")}
+                    </Button>
+                  )}
+                </Show>
+              }
+            >
+              {status().message}
+            </StepNotice>
+          </div>
+        )}
+      </Show>
+      <StepContent />
+    </div>
+  )
 }

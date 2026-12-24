@@ -342,6 +342,8 @@ export function selectProviderConnectView(state: ProviderConnectState) {
   const methodIndex = "methodIndex" in state ? state.methodIndex : undefined
   const signIn = "signIn" in state ? state.signIn : undefined
   const authorization = signIn?.kind === "browser" || signIn?.kind === "code" ? signIn.authorization : undefined
+  const active = state.status === "entering" || state.status === "submitting" || state.status === "waiting"
+  const notice = active ? authorization?.notice?.trim() : undefined
 
   return {
     status: state.status,
@@ -351,6 +353,7 @@ export function selectProviderConnectView(state: ProviderConnectState) {
     methodIndex,
     method: methodIndex === undefined ? undefined : catalog?.methods.at(methodIndex),
     authorization,
+    notice: notice || undefined,
     browserFailed: signIn?.kind === "browser" && signIn.browserFailed,
     commandOutput: signIn?.kind === "command" ? signIn.output : "",
     form: state.status === "form" ? selectProviderFormView(state.form) : undefined,
