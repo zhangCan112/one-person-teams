@@ -41,7 +41,7 @@
 
 - `apps/app/src/session/composer/region.tsx`、`session-composer-region.tsx` — 会话输入区装配
 - `apps/app/src/session/composer/queue-machine.ts`、`queue-panel.tsx` — 排队消息与编辑
-- `apps/app/src/session/composer/activity-chips.tsx`、`subagent-bar.tsx`、`todo-pill.tsx` — 运行中状态
+- `apps/app/src/session/composer/activity-chips.tsx`、`activity-chips.css`、`subagent-bar.tsx`、`todo-pill.tsx` — 运行中状态与后台任务进度（subagent/shell/script/image/video：phase、message、百分比、ETA、进度条、持久 shell 标记、受限预览缩略图）
 - `apps/app/src/session/composer/selection.ts`、`focus.tsx` — 模型/代理选择与焦点
 
 ## 数据
@@ -51,6 +51,7 @@
 - 附件上传与引用：本地草稿里存引用，发送时上传或带上 media ref；见 `composer/attachments/` 与 `composer/prompt-parts.ts`
 - 草稿持久化在 `runtime/persistence/drafts.ts`；模型选择、最近使用等偏好走 `persisted(...)`；极简模式的会话配置暂存在草稿 `ComposerStore.minimal`（见 [modes](modes.md)）
 - 模型、代理、变体列表来自 [providers-models](providers-models.md)
+- 后台任务进度来自 `JobInfo.progress`（`runtime/server/data.ts` 的 job 列表与 `experimental.job.updated` 事件），在 `session/requests/background.ts` 边界清洗成活动项的可选 `progress`；进度变化才替换对应行，未变化时保持引用稳定
 
 ## 状态机
 
@@ -72,6 +73,7 @@
 - 官方 `packages/app/src/composer/` 与 `packages/app/src/session/composer/`（初始快照 v2.4.5）
 - 2.4.6 搬入：`@` 提及已附加的附件（#68157）、子代理活动胶囊的供应商图标与模型提示（#68460）；见 `docs/upstream-2.4.6-review.md`
 - 2.6.5 搬入：Prompt 发送/换行快捷键可配置（#73023），五种动作 `send`、`alternate-send`、`queue-first`、`send-in-place`、`newline` 按自有编辑器与 `settings.keybinds` 体系重做，见 `docs/upstream-2.6.6-review.md`
+- 2.6.3 遗留搬入：Job 实时进度展示（`JobInfo.progress` 接入后台活动菜单行，补 image/video 行与取消），见 `docs/upstream-2.6.3-review.md`
 
 ## 测试
 

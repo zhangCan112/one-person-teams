@@ -18,7 +18,7 @@
 - `apps/app/src/session/requests/elicitation-machine.ts`、`elicitation-controller.ts` — elicitation
 - `apps/app/src/session/requests/websearch-machine.ts`、`websearch.ts` — 网页搜索授权
 - `apps/app/src/session/requests/session-request-tree.ts` — 一个会话里的请求树与顺序
-- `apps/app/src/session/requests/background.ts`、`job-list.ts`、`steer-background.ts` — 后台任务与插入
+- `apps/app/src/session/requests/background.ts`、`job-list.ts`、`steer-background.ts` — 后台任务、`JobProgress` 清洗与插入
 - `apps/app/src/session/requests/model.ts` — 把服务端请求投影成浮层
 
 ## 数据
@@ -26,6 +26,7 @@
 - 请求来自 `runtime/server/data.ts` 的会话请求集合，事件流在 `runtime/server/client.tsx` 接收；回答通过公开 HTTP API 提交
 - 自动批准与问题状态存在 `runtime/persistence`；不要只放组件 signal，否则刷新后请求会重复出现
 - 请求树决定先显示哪一个；同一会话可能有多个请求，回答一个后要推进到下一个
+- 后台 job 列表与 `JobInfo.progress` 来自公开 HTTP API 与 `experimental.job.updated` 事件（`session/requests/model.ts` 的 `runningJobs`）；`background.ts` 按 `childSessionID` / `shellID` / 脚本映射把进度挂到活动项，image/video job 以 `media` 活动项展示
 
 ## 状态机
 
@@ -48,6 +49,7 @@
 
 - 官方 `packages/app/src/session/requests/`（初始快照 v2.4.5）；2.4.6 的折叠卡片来自 `packages/app/src/session/requests/session-question-dock-classic.tsx` 与 `question-answer-composer.css`。
 - `provider.go-access` 失败类型在 2.4.6 加入，本仓库已把它并入失败召回，见 `docs/upstream-2.4.6-review.md`。
+- 2.6.3 遗留的 Job 实时进度展示（`Job.Progress`）已接入活动胶囊与后台任务行，见 [composer](composer.md) 与 `docs/upstream-2.6.3-review.md`。
 
 ## 测试
 
