@@ -9,6 +9,8 @@ export default {
   "usage.toggle": "Toggle session context",
   "rawMessages.title": "Raw messages",
   "export.session": "Export session",
+  "export.json": "JSON",
+  "export.markdown": "Markdown",
   "stats.session": "Session",
   "stats.messages": "Messages",
   "stats.provider": "Provider",

@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { Icon } from "@opt-harness/ui/icon"
 import { Loader } from "@opt-harness/ui/loader"
+import { Menu } from "@opt-harness/ui/menu"
 import { showToast } from "@opt-harness/ui/toast"
 import { useI18n } from "@opt-harness/ui/context/i18n"
 import { createKeyed, createLatest, usePlugin, type MountedSession } from "@opencode/plugin/gui"
@@ -11,10 +12,15 @@ import type {
   SessionContextUsageInfo,
   SessionContextUsageItemRef,
   SessionContextUsageRawPart,
+  SessionMessageAssistant,
+  SessionMessageAssistantTool,
+  SessionMessageInfo,
+  SessionMessageShell,
 } from "@opencode/client/promise"
+import { displayLabel } from "@opencode/util/session-title-fallback"
 import type definition from "./index"
 import { createSessionContextFormatter } from "./format"
-import { fetchSessionExport, sessionExportFilename } from "./export"
+import { fetchSessionExport, sessionExportFilename, type SessionExportData } from "./export"
 import {
   createContextScrollState,
   createSessionExportState,
@@ -36,6 +42,60 @@ import {
   windowView,
   type StepRow,
 } from "./usage"
+
+type ContextExportFormat = "json" | "markdown"
+
+const MARKDOWN_TIME: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "medium" }
+
+function renderSessionMarkdown(data: SessionExportData, locale: string) {
+  const time = new Intl.DateTimeFormat(locale, MARKDOWN_TIME)
+  const info = data.info
+  const title = info.title && info.title.length > 0 ? info.title : displayLabel(info)
+  const header = `# ${title}\n\n**Session ID:** ${info.id}\n**Created:** ${time.format(info.time.created)}\n**Updated:** ${time.format(info.time.updated)}\n\n---\n\n`
+  const blocks = data.messages.map(messageMarkdown).filter((block): block is string => block !== undefined)
+
+  return `${header}${blocks.join("\n\n---\n\n")}\n`
+}
+
+function messageMarkdown(message: SessionMessageInfo): string | undefined {
+  if (message.type === "user") return `## User\n\n${message.text}`
+  if (message.type === "shell") return shellMarkdown(message)
+  if (message.type === "assistant") return assistantMarkdown(message)
+
+  return undefined
+}
+
+function shellMarkdown(message: SessionMessageShell) {
+  return `## Shell\n\n\`\`\`\n$ ${message.command}\n${message.output?.output ?? ""}\n\`\`\``
+}
+
+function assistantMarkdown(message: SessionMessageAssistant): string | undefined {
+  if (message.content.length === 0) return undefined
+
+  const content = message.content.map((item) => {
+    if (item.type === "text") return item.text
+    if (item.type === "reasoning") return `_Thinking:_\n\n${item.text}`
+
+    return toolMarkdown(item)
+  })
+
+  return `## Assistant\n\n${content.join("\n\n")}`
+}
+
+function toolMarkdown(tool: SessionMessageAssistantTool) {
+  const state = tool.state
+  const input = typeof state.input === "string" ? state.input : (JSON.stringify(state.input, null, 2) ?? "")
+  const output =
+    state.status === "error"
+      ? state.error.message
+      : state.status === "streaming" || state.status === "running"
+        ? ""
+        : state.content
+            .map((entry) => (entry.type === "text" ? entry.text : (entry.name ?? entry.uri)))
+            .join("\n")
+
+  return `**Tool: ${tool.name}**\n\n**Input:**\n\`\`\`json\n${input}\n\`\`\`\n\n${output}`
+}
 
 /** 每个桶只带最靠前的这些项；展开后够看清大头，又不把默认请求撑大。 */
 const TOP_ITEMS = 12
@@ -89,6 +149,7 @@ function Section(props: { title: string; aside?: JSX.Element; children: JSX.Elem
  */
 export default function ContextUsageView(props: { session: () => MountedSession }) {
   const ctx = usePlugin<typeof definition>()
+  const i18n = useI18n()
   const layout = ctx.layout
   const system = ctx.system
   const [refresh, setRefresh] = createSignal(0)
@@ -128,7 +189,10 @@ export default function ContextUsageView(props: { session: () => MountedSession 
 
   const [exportState, setExportState] = createSignal(createSessionExportState())
   const exportControllers = new Map<number, AbortController>()
-  const exporting = () => selectSessionExporting(exportState(), props.session().key)
+  const exportKey = (sessionKey: string, format: ContextExportFormat) => `${sessionKey}\u0000${format}`
+  const exporting = () =>
+    selectSessionExporting(exportState(), exportKey(props.session().key, "json")) ||
+    selectSessionExporting(exportState(), exportKey(props.session().key, "markdown"))
 
   const dispatchExport = (event: SessionExportEvent) => {
     const next = transitionSessionExport(exportState(), event)
@@ -167,9 +231,13 @@ export default function ContextUsageView(props: { session: () => MountedSession 
     }
 
     if (effect.type === "export.save") {
-      const filename = sessionExportFilename(effect.data.info)
+      const format: ContextExportFormat = effect.sessionKey.endsWith(`\u0000markdown`) ? "markdown" : "json"
+      const base = sessionExportFilename(effect.data.info)
+      const filename = format === "markdown" ? base.replace(/\.json$/, ".md") : base
+      const content =
+        format === "markdown" ? renderSessionMarkdown(effect.data, i18n.locale()) : JSON.stringify(effect.data, null, 2)
 
-      void Promise.try(() => system.save({ name: filename, content: JSON.stringify(effect.data, null, 2) })).then(
+      void Promise.try(() => system.save({ name: filename, content })).then(
         (saved) =>
           dispatchExport({
             type: "export.saved",
@@ -209,9 +277,10 @@ export default function ContextUsageView(props: { session: () => MountedSession 
     })
   }
 
-  const exportSession = () => {
-    if (!props.session().id) return
-    dispatchExport({ type: "export.requested", sessionKey: props.session().key, sessionID: props.session().id })
+  const exportSession = (format: ContextExportFormat) => {
+    const session = props.session()
+    if (!session.id) return
+    dispatchExport({ type: "export.requested", sessionKey: exportKey(session.key, format), sessionID: session.id })
   }
 
   onCleanup(() => dispatchExport({ type: "disposed" }))
@@ -327,18 +396,26 @@ export default function ContextUsageView(props: { session: () => MountedSession 
             </span>
           )}
         </Show>
-        <button
-          type="button"
-          aria-label={ctx.t("export.session")}
-          title={ctx.t("export.session")}
-          disabled={!props.session().id || exporting()}
-          class="ml-auto flex h-5 items-center gap-1 rounded-sm px-1.5 hover:bg-background-weak hover:text-text-strong disabled:opacity-40 disabled:hover:bg-transparent"
-          onClick={exportSession}
-        >
-          <Show when={exporting()} fallback={<Icon name="download" />}>
-            <Loader class="size-4 shrink-0" />
-          </Show>
-        </button>
+        <Menu placement="bottom-end" gutter={4}>
+          <Menu.Trigger
+            as="button"
+            type="button"
+            aria-label={ctx.t("export.session")}
+            title={ctx.t("export.session")}
+            disabled={!props.session().id || exporting()}
+            class="ml-auto flex h-5 items-center gap-1 rounded-sm px-1.5 hover:bg-background-weak hover:text-text-strong disabled:opacity-40 disabled:hover:bg-transparent"
+          >
+            <Show when={exporting()} fallback={<Icon name="download" />}>
+              <Loader class="size-4 shrink-0" />
+            </Show>
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content>
+              <Menu.Item onSelect={() => exportSession("json")}>{ctx.t("export.json")}</Menu.Item>
+              <Menu.Item onSelect={() => exportSession("markdown")}>{ctx.t("export.markdown")}</Menu.Item>
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu>
         <button
           type="button"
           aria-label={ctx.t("context.refresh")}

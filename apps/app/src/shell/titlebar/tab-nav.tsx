@@ -17,6 +17,7 @@ import { showToast } from "@/shell/notifications/toast"
 import { createSessionExporter } from "@/session/commands/export-session"
 import { useSessionTitleRegenerator } from "@/session/commands/regenerate-title"
 import { SessionCopyMenu } from "@/session/session-copy-menu"
+import { SessionExportMenu } from "@/session/session-export-menu"
 import { SessionReadMenuItem } from "@/session/session-read-menu-item"
 import { sessionTabTitle } from "./tab-title"
 import { TabPreviewPopover } from "./tab-popover"
@@ -691,16 +692,14 @@ export function TabNavItem(
               <SessionReadMenuItem server={props.server} session={props.session} />
               <Menu.Separator />
               <SessionCopyMenu server={props.server} session={props.session} />
-              <Menu.Item
+              <SessionExportMenu
                 disabled={!props.session || exporter.exporting({ server: props.server, sessionID: props.session.id })}
-                onSelect={() => {
+                onExport={(format) => {
                   const session = props.session
 
-                  if (session) exporter.export({ server: props.server, sessionID: session.id })
+                  if (session) exporter.export({ server: props.server, sessionID: session.id }, format)
                 }}
-              >
-                {language.t("common.export")}…
-              </Menu.Item>
+              />
               <Menu.Separator />
               <TabCloseMenuItems
                 orientation={props.orientation}

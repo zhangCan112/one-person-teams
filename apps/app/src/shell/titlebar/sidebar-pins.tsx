@@ -19,6 +19,7 @@ import { createSessionExporter } from "@/session/commands/export-session"
 import { useSessionTitleRegenerator } from "@/session/commands/regenerate-title"
 import { sessionTreeIDs } from "@/session/requests/session-request-tree"
 import { SessionCopyMenu } from "@/session/session-copy-menu"
+import { SessionExportMenu } from "@/session/session-export-menu"
 import { SessionReadMenuItem } from "@/session/session-read-menu-item"
 import { errorMessage } from "@/shell/layout/helpers"
 import { useSessionTabAvatarState } from "@/shell/layout/project-avatar-state"
@@ -430,9 +431,10 @@ export function PinnedSessionRow(props: {
       </Menu.Item>
       <Menu.Separator />
       <SessionCopyMenu server={props.item.server} session={props.item.session} />
-      <Menu.Item disabled={exporter.exporting(exportTarget())} onSelect={() => exporter.export(exportTarget())}>
-        {language.t("common.export")}…
-      </Menu.Item>
+      <SessionExportMenu
+        disabled={exporter.exporting(exportTarget())}
+        onExport={(format) => exporter.export(exportTarget(), format)}
+      />
       <Show when={props.open}>
         <Menu.Separator />
         <Menu.Item onSelect={props.onClose}>{language.t("common.closeTab")}</Menu.Item>

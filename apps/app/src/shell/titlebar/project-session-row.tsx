@@ -20,6 +20,7 @@ import { createSessionExporter } from "@/session/commands/export-session"
 import { createSessionRenamer } from "@/session/commands/rename-session"
 import { useSessionTitleRegenerator } from "@/session/commands/regenerate-title"
 import { SessionCopyMenu } from "@/session/session-copy-menu"
+import { SessionExportMenu } from "@/session/session-export-menu"
 import { SessionReadMenuItem } from "@/session/session-read-menu-item"
 import { notifySessionTabsRemoved } from "./session-events"
 import {
@@ -223,12 +224,10 @@ export function ProjectSessionRow(props: {
           <SessionReadMenuItem server={props.server} session={props.session} />
           <Menu.Separator />
           <SessionCopyMenu server={props.server} session={props.session} />
-          <Menu.Item
+          <SessionExportMenu
             disabled={!ctx() || exporter.exporting(exportTarget())}
-            onSelect={() => exporter.export(exportTarget())}
-          >
-            {language.t("common.export")}…
-          </Menu.Item>
+            onExport={(format) => exporter.export(exportTarget(), format)}
+          />
           <Menu.Separator />
           <Menu.Item disabled={!ctx()} onSelect={() => dialog.show(() => <DeleteDialog />)}>
             {language.t("common.delete")}…

@@ -489,6 +489,8 @@ export const dict = {
   "command.session.fork.description": "Create a new session from a previous message",
   "command.session.export": "Export session",
   "command.session.export.description": "Export the full session transcript as JSON",
+  "command.session.exportMarkdown": "Export session as Markdown",
+  "command.session.exportMarkdown.description": "Export the full session transcript as Markdown",
   "command.session.import": "Import session",
   "command.session.copyID": "Copy Session ID",
   "command.session.archive": "Archive session",
@@ -2150,6 +2152,8 @@ export const dict = {
   "session.copy.id": "Session ID",
   "session.copy.title": "Session title",
   "session.copy.projectID": "Project ID",
+  "session.exportJson": "JSON",
+  "session.exportMarkdown": "Markdown",
 
   "session.delete.failed.title": "Failed to delete session",
   "session.delete.title": "Delete session",

@@ -1,10 +1,18 @@
 import type { SessionInfo, SessionMessageInfo } from "@opencode/client/promise"
 import type { ServerApi } from "@/runtime/server/api"
 import type { Platform } from "@/runtime/platform/platform"
+import { renderSessionMarkdown } from "./export-markdown"
 
 export type SessionExportData = {
   info: SessionInfo
   messages: SessionMessageInfo[]
+}
+
+export type SessionExportFormat = "json" | "markdown"
+
+const EXPORT_MIME: Record<SessionExportFormat, string> = {
+  json: "application/json",
+  markdown: "text/markdown;charset=utf-8",
 }
 
 /** Bounds each request rather than the whole export, so a long history with large media still exports. */
@@ -49,7 +57,10 @@ export async function fetchSessionExport(input: {
   }
 }
 
-export function sessionExportFilename(session: { id: string; title?: string; slug?: string }) {
+export function sessionExportFilename(
+  session: { id: string; title?: string; slug?: string },
+  format: SessionExportFormat = "json",
+) {
   const name = session.title || session.slug || session.id
 
   const clean = name
@@ -58,12 +69,15 @@ export function sessionExportFilename(session: { id: string; title?: string; slu
     .slice(0, 250)
     .replace(/^-+|-+$/g, "")
 
-  return `${clean || session.id}.json`
+  return `${clean || session.id}.${format === "markdown" ? "md" : "json"}`
 }
 
-export function downloadSessionExport(filename: string, data: SessionExportData) {
-  const json = JSON.stringify(data, null, 2)
-  const blob = new Blob([json], { type: "application/json" })
+export function serializeSessionExport(data: SessionExportData, format: SessionExportFormat, locale: string) {
+  return format === "markdown" ? renderSessionMarkdown(data, locale) : JSON.stringify(data, null, 2)
+}
+
+export function downloadSessionExport(filename: string, content: string, format: SessionExportFormat = "json") {
+  const blob = new Blob([content], { type: EXPORT_MIME[format] })
   const url = URL.createObjectURL(blob)
   const a = document.createElement("a")
   a.href = url
@@ -76,14 +90,15 @@ export function downloadSessionExport(filename: string, data: SessionExportData)
 
 export async function saveSessionExport(
   filename: string,
-  data: SessionExportData,
+  content: string,
   platform: Pick<Platform, "saveFile">,
+  format: SessionExportFormat = "json",
 ) {
   if (!platform.saveFile) {
-    downloadSessionExport(filename, data)
+    downloadSessionExport(filename, content, format)
 
     return true
   }
 
-  return platform.saveFile({ defaultPath: filename }, JSON.stringify(data, null, 2))
+  return platform.saveFile({ defaultPath: filename }, content)
 }

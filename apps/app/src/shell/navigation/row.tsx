@@ -8,6 +8,8 @@ import { displayName } from "@opt-harness/ui/project-avatar"
 import { Tooltip } from "@opt-harness/ui/tooltip"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useGlobal } from "@/runtime/server/runtime"
+import { createSessionExporter } from "@/session/commands/export-session"
+import { SessionExportMenu } from "@/session/session-export-menu"
 import { SessionReadMenuItem } from "@/session/session-read-menu-item"
 import { SessionTabAvatarView } from "@/shell/layout/session-tab-avatar"
 import { draftHref, tabHref } from "@/shell/tabs/tabs"
@@ -95,9 +97,13 @@ export function NavigationSessionRow(props: { ctx: NavigationRowContext; row: Se
 
   const dialog = useDialog()
 
+  const exporter = createSessionExporter()
+
   const session = () => props.row.session
 
   const key = () => props.row.key
+
+  const exportTarget = () => ({ server: session().server, sessionID: session().id })
 
   // The server's own copy when it has one, so rename, export and read state act on the real session.
   const info = createMemo((): SessionInfo => {
@@ -203,6 +209,10 @@ export function NavigationSessionRow(props: { ctx: NavigationRowContext; row: Se
           </Menu.SubContent>
         </Menu.Portal>
       </Menu.Sub>
+      <SessionExportMenu
+        disabled={exporter.exporting(exportTarget())}
+        onExport={(format) => exporter.export(exportTarget(), format)}
+      />
       <Show when={props.ctx.actions.rowMenu}>{(extra) => extra()(props.row, "archive")}</Show>
       <Menu.Separator />
       <Menu.Item onSelect={rename}>{language.t("common.rename")}</Menu.Item>

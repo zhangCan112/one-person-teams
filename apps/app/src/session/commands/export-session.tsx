@@ -4,7 +4,13 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useGlobal } from "@/runtime/server/runtime"
 import { showToast } from "@/shell/notifications/toast"
-import { fetchSessionExport, saveSessionExport, sessionExportFilename } from "./export"
+import {
+  fetchSessionExport,
+  saveSessionExport,
+  serializeSessionExport,
+  sessionExportFilename,
+  type SessionExportFormat,
+} from "./export"
 import {
   createSessionExportState,
   selectSessionExporting,
@@ -32,26 +38,41 @@ export function createSessionExporter() {
     )
   }
 
-  const failed = (attempt: number, target: SessionExportTarget) => (cause: unknown) =>
-    dispatch({
-      type: "export.failed",
-      attempt,
-      target,
-      message: cause instanceof Error ? cause.message : undefined,
-    })
+  const failed =
+    (attempt: number, target: SessionExportTarget, format: SessionExportFormat) => (cause: unknown) =>
+      dispatch({
+        type: "export.failed",
+        attempt,
+        target,
+        format,
+        message: cause instanceof Error ? cause.message : undefined,
+      })
 
   function run(effect: SessionExportEffect) {
     if (effect.type === "export.fetch") {
       const api = untrack(() => global.serverCtx(effect.target.server))?.sdk.api
 
-      if (!api) return dispatch({ type: "export.failed", attempt: effect.attempt, target: effect.target })
+      if (!api)
+        return dispatch({
+          type: "export.failed",
+          attempt: effect.attempt,
+          target: effect.target,
+          format: effect.format,
+        })
       const controller = new AbortController()
       fetches.set(effect.attempt, controller)
       void fetchSessionExport({ sessionID: effect.target.sessionID, api, signal: controller.signal })
         .finally(() => fetches.delete(effect.attempt))
         .then(
-          (data) => dispatch({ type: "export.fetched", attempt: effect.attempt, target: effect.target, data }),
-          failed(effect.attempt, effect.target),
+          (data) =>
+            dispatch({
+              type: "export.fetched",
+              attempt: effect.attempt,
+              target: effect.target,
+              format: effect.format,
+              data,
+            }),
+          failed(effect.attempt, effect.target, effect.format),
         )
 
       return
@@ -65,10 +86,25 @@ export function createSessionExporter() {
     }
 
     if (effect.type === "export.save") {
-      const filename = sessionExportFilename(effect.data.info)
-      void Promise.try(() => saveSessionExport(filename, effect.data, platform)).then(
-        (saved) => dispatch({ type: "export.saved", attempt: effect.attempt, target: effect.target, filename, saved }),
-        failed(effect.attempt, effect.target),
+      const filename = sessionExportFilename(effect.data.info, effect.format)
+      void Promise.try(() =>
+        saveSessionExport(
+          filename,
+          serializeSessionExport(effect.data, effect.format, language.intl()),
+          platform,
+          effect.format,
+        ),
+      ).then(
+        (saved) =>
+          dispatch({
+            type: "export.saved",
+            attempt: effect.attempt,
+            target: effect.target,
+            format: effect.format,
+            filename,
+            saved,
+          }),
+        failed(effect.attempt, effect.target, effect.format),
       )
 
       return
@@ -95,7 +131,8 @@ export function createSessionExporter() {
   onCleanup(() => dispatch({ type: "disposed" }))
 
   return {
-    export: (target: SessionExportTarget) => dispatch({ type: "export.requested", target }),
+    export: (target: SessionExportTarget, format: SessionExportFormat = "json") =>
+      dispatch({ type: "export.requested", target, format }),
     exporting: (target: SessionExportTarget) => selectSessionExporting(exportState(), target),
   }
 }

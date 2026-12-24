@@ -1,5 +1,5 @@
 import type { ServerConnection } from "@/runtime/server/registry"
-import type { SessionExportData } from "./export"
+import type { SessionExportData, SessionExportFormat } from "./export"
 
 export type SessionExportTarget = {
   readonly server: ServerConnection.Key
@@ -7,8 +7,9 @@ export type SessionExportTarget = {
 }
 
 /**
- * Session exports, keyed by server and session: /export, the session header's menu and Home's rows share one export
- * per session, which holds it from the first page fetch until the save dialog answers.
+ * Session exports, keyed by server, session and format: /export, the session menus and Home's rows share one export per
+ * session and format, which holds it from the first page fetch until the save dialog answers. JSON and Markdown of the
+ * same session can run alongside without replacing each other's attempt.
  */
 export type SessionExportState =
   | {
@@ -19,17 +20,23 @@ export type SessionExportState =
   | { readonly status: "disposed" }
 
 export type SessionExportEvent =
-  | { readonly type: "export.requested"; readonly target: SessionExportTarget }
+  | {
+      readonly type: "export.requested"
+      readonly target: SessionExportTarget
+      readonly format: SessionExportFormat
+    }
   | {
       readonly type: "export.fetched"
       readonly attempt: number
       readonly target: SessionExportTarget
+      readonly format: SessionExportFormat
       readonly data: SessionExportData
     }
   | {
       readonly type: "export.saved"
       readonly attempt: number
       readonly target: SessionExportTarget
+      readonly format: SessionExportFormat
       readonly filename: string
       readonly saved: boolean
     }
@@ -37,16 +44,23 @@ export type SessionExportEvent =
       readonly type: "export.failed"
       readonly attempt: number
       readonly target: SessionExportTarget
+      readonly format: SessionExportFormat
       readonly message?: string
     }
   | { readonly type: "disposed" }
 
 export type SessionExportEffect =
-  | { readonly type: "export.fetch"; readonly attempt: number; readonly target: SessionExportTarget }
+  | {
+      readonly type: "export.fetch"
+      readonly attempt: number
+      readonly target: SessionExportTarget
+      readonly format: SessionExportFormat
+    }
   | {
       readonly type: "export.save"
       readonly attempt: number
       readonly target: SessionExportTarget
+      readonly format: SessionExportFormat
       readonly data: SessionExportData
     }
   | { readonly type: "export.abort"; readonly attempt: number }
@@ -74,16 +88,16 @@ export function transitionSessionExport(state: SessionExportState, event: Sessio
     }
   }
 
-  const key = sessionExportKey(event.target)
+  const key = sessionExportKey(event.target, event.format)
 
   if (event.type === "export.requested") {
-    // Another surface, or a second click, joins the export already running for this session.
+    // Another surface, or a second click, joins the export already running for this session and format.
     if (state.exporting[key] !== undefined) return { state, effects: NO_EFFECTS }
     const attempt = state.issued + 1
 
     return {
       state: { status: "active", issued: attempt, exporting: { ...state.exporting, [key]: attempt } },
-      effects: [{ type: "export.fetch", attempt, target: event.target }],
+      effects: [{ type: "export.fetch", attempt, target: event.target, format: event.format }],
     }
   }
 
@@ -93,7 +107,9 @@ export function transitionSessionExport(state: SessionExportState, event: Sessio
   if (event.type === "export.fetched")
     return {
       state,
-      effects: [{ type: "export.save", attempt: event.attempt, target: event.target, data: event.data }],
+      effects: [
+        { type: "export.save", attempt: event.attempt, target: event.target, format: event.format, data: event.data },
+      ],
     }
 
   const next: SessionExportState = {
@@ -109,9 +125,12 @@ export function transitionSessionExport(state: SessionExportState, event: Sessio
 }
 
 export function selectSessionExporting(state: SessionExportState, target: SessionExportTarget) {
-  return state.status === "active" && state.exporting[sessionExportKey(target)] !== undefined
+  if (state.status !== "active") return false
+  const prefix = `${target.server}\0${target.sessionID}\0`
+
+  return Object.keys(state.exporting).some((key) => key.startsWith(prefix))
 }
 
-function sessionExportKey(target: SessionExportTarget) {
-  return `${target.server}\0${target.sessionID}`
+function sessionExportKey(target: SessionExportTarget, format: SessionExportFormat) {
+  return `${target.server}\0${target.sessionID}\0${format}`
 }

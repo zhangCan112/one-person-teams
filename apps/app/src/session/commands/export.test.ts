@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test"
 import type { SessionInfo, SessionMessageInfo } from "@opencode/client/promise"
 import type { ServerApi, ServerRequestOptions } from "@/runtime/server/api"
 import type { Platform } from "@/runtime/platform/platform"
-import { fetchSessionExport, saveSessionExport, sessionExportFilename } from "./export"
+import {
+  downloadSessionExport,
+  fetchSessionExport,
+  saveSessionExport,
+  serializeSessionExport,
+  sessionExportFilename,
+} from "./export"
 
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion, anti-slop/no-chained-type-assertions -- partial fixtures stand in for API records the export only passes through */
 
@@ -13,6 +19,12 @@ describe("sessionExportFilename", () => {
     [{ id: "ses_123" }, "ses_123.json"],
   ])("names %o as %s", (session, filename) => {
     expect(sessionExportFilename(session)).toBe(filename)
+  })
+
+  test("uses the Markdown extension when asked", () => {
+    expect(sessionExportFilename({ id: "ses_123", title: "Clone PR in worktree from fork" }, "markdown")).toBe(
+      "clone-pr-in-worktree-from-fork.md",
+    )
   })
 
   test("shortens long titles to fit the filename limit", () => {
@@ -85,6 +97,47 @@ describe("fetchSessionExport", () => {
   })
 })
 
+describe("session export content", () => {
+  const info = { id: "ses_1", title: "Test Session", time: { created: 1, updated: 2 } } as SessionInfo
+  const data = { info, messages: [] }
+
+  test("keeps pretty JSON for JSON exports", () => {
+    expect(serializeSessionExport(data, "json", "en-US")).toBe(JSON.stringify(data, null, 2))
+  })
+
+  test("renders Markdown for Markdown exports", () => {
+    const content = serializeSessionExport(data, "markdown", "en-US")
+
+    expect(content).toStartWith("# Test Session\n\n**Session ID:** ses_1\n")
+    expect(content).toContain("**Updated:**")
+  })
+
+  test("downloads Markdown with its MIME type", () => {
+    const blobs: Blob[] = []
+    const originalCreate = URL.createObjectURL
+    const originalRevoke = URL.revokeObjectURL
+    const originalClick = HTMLAnchorElement.prototype.click
+
+    URL.createObjectURL = (blob: Blob) => {
+      blobs.push(blob)
+
+      return "blob:test"
+    }
+    URL.revokeObjectURL = () => {}
+    HTMLAnchorElement.prototype.click = () => {}
+
+    try {
+      downloadSessionExport("session.md", "# Session\n", "markdown")
+    } finally {
+      URL.createObjectURL = originalCreate
+      URL.revokeObjectURL = originalRevoke
+      HTMLAnchorElement.prototype.click = originalClick
+    }
+
+    expect(blobs.map((blob) => blob.type)).toEqual(["text/markdown;charset=utf-8"])
+  })
+})
+
 describe("saveSessionExport", () => {
   test.each([true, false])("writes pretty JSON to the native save dialog and returns %p", async (saved) => {
     const writes: string[][] = []
@@ -98,8 +151,24 @@ describe("saveSessionExport", () => {
     }
 
     const data = { info: { id: "ses_1" } as SessionInfo, messages: [] }
+    const content = serializeSessionExport(data, "json", "en-US")
 
-    expect(await saveSessionExport("session.json", data, platform)).toBe(saved)
+    expect(await saveSessionExport("session.json", content, platform, "json")).toBe(saved)
     expect(writes).toEqual([["session.json", '{\n  "info": {\n    "id": "ses_1"\n  },\n  "messages": []\n}']])
+  })
+
+  test("writes Markdown through the native save dialog", async () => {
+    const writes: string[][] = []
+
+    const platform: Pick<Platform, "saveFile"> = {
+      saveFile: async (options, content) => {
+        writes.push([options.defaultPath ?? "", content])
+
+        return true
+      },
+    }
+
+    expect(await saveSessionExport("session.md", "# Session\n", platform, "markdown")).toBe(true)
+    expect(writes).toEqual([["session.md", "# Session\n"]])
   })
 })

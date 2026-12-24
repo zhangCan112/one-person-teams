@@ -36,6 +36,7 @@ import { sessionLabel, sessionTitle } from "@/session/title"
 import { createSessionExporter } from "@/session/commands/export-session"
 import { useSessionTitleRegenerator } from "@/session/commands/regenerate-title"
 import { SessionCopyMenu } from "@/session/session-copy-menu"
+import { SessionExportMenu } from "@/session/session-export-menu"
 import { SessionReadMenuItem } from "@/session/session-read-menu-item"
 import { RenameDialog } from "./project-session-row"
 import { createSessionInbox, inboxArchived, inboxWaiting, type InboxEntry, type InboxStatus } from "./inbox-model"
@@ -942,12 +943,10 @@ export function InboxSessionMenuItems(props: {
       <SessionReadMenuItem server={props.server} session={props.session} />
       <Menu.Separator />
       <SessionCopyMenu server={props.server} session={props.session} />
-      <Menu.Item
-        disabled={exporter.exporting({ server: props.server, sessionID: props.session.id })}
-        onSelect={() => exporter.export({ server: props.server, sessionID: props.session.id })}
-      >
-        {language.t("common.export")}…
-      </Menu.Item>
+      <SessionExportMenu
+        disabled={exporter.exporting(target())}
+        onExport={(format) => exporter.export(target(), format)}
+      />
     </>
   )
 }

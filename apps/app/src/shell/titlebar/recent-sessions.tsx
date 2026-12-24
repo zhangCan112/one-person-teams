@@ -26,6 +26,7 @@ import { createSessionExporter } from "@/session/commands/export-session"
 import { sessionTreeIDs } from "@/session/requests/session-request-tree"
 import { useSessionTitleRegenerator } from "@/session/commands/regenerate-title"
 import { SessionCopyMenu } from "@/session/session-copy-menu"
+import { SessionExportMenu } from "@/session/session-export-menu"
 import { SessionReadMenuItem } from "@/session/session-read-menu-item"
 import { errorMessage } from "@/shell/layout/helpers"
 import { sessionStatus, useSessionTabAvatarState } from "@/shell/layout/project-avatar-state"
@@ -1384,9 +1385,10 @@ export function RecentSessionTab(props: RecentSessionTabProps & { dragging?: boo
       </Show>
       <Menu.Separator />
       <SessionCopyMenu server={server()} session={item().session} />
-      <Menu.Item disabled={exporter.exporting(exportTarget())} onSelect={() => exporter.export(exportTarget())}>
-        {language.t("common.export")}…
-      </Menu.Item>
+      <SessionExportMenu
+        disabled={exporter.exporting(exportTarget())}
+        onExport={(format) => exporter.export(exportTarget(), format)}
+      />
       <Menu.Separator />
       <Menu.Item onSelect={props.onArchive}>{language.t("common.archive")}</Menu.Item>
       <Menu.Item onSelect={props.onDelete}>{language.t("common.delete")}…</Menu.Item>

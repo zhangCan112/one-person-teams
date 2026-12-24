@@ -17,6 +17,7 @@ import { useGlobal, type ServerCtx } from "@/runtime/server/runtime"
 import { createSessionExporter } from "@/session/commands/export-session"
 import { useSessionTitleRegenerator } from "@/session/commands/regenerate-title"
 import { SessionCopyMenu } from "@/session/session-copy-menu"
+import { SessionExportMenu } from "@/session/session-export-menu"
 import { SessionReadMenuItem } from "@/session/session-read-menu-item"
 import { sessionStatus, useSessionTabAvatarState } from "@/shell/layout/project-avatar-state"
 import { projectSettingsKey, useSettings } from "@/settings/model"
@@ -579,12 +580,10 @@ export function PinnedSession(props: { pin: PinRef; orientation: Orientation; gr
       <SessionReadMenuItem server={server()} session={session()} />
       <Menu.Separator />
       <SessionCopyMenu server={server()} session={session()} />
-      <Menu.Item
+      <SessionExportMenu
         disabled={!session() || exporter.exporting(exportTarget())}
-        onSelect={() => exporter.export(exportTarget())}
-      >
-        {language.t("common.export")}…
-      </Menu.Item>
+        onExport={(format) => exporter.export(exportTarget(), format)}
+      />
       <Menu.Separator />
       <Menu.Item onSelect={() => pins.close(props.pin)}>{language.t("common.closeTab")}</Menu.Item>
     </>

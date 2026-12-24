@@ -22,6 +22,7 @@ import { Timeline } from "@opt-harness/session-ui/timeline/projection"
 import { createSessionTimelineRowRenderer } from "@opt-harness/session-ui/timeline/row"
 import { createNextTimelineRowRenderer, laneGap, StatusLane, timelineStatus } from "@opt-harness/session-ui/timeline-next"
 import { getReadyMarkdown, preloadMarkdown } from "@opt-harness/session-ui/markdown-cache"
+import { SessionExportMenu } from "@/session/session-export-menu"
 import { createTimelineController, type TimelineController, type TimelineSessionSource } from "./controller"
 import type { TimelineFollow } from "./follow"
 import { createTimelineVirtualizer, type TimelineRouteReveal } from "./virtualizer"
@@ -794,9 +795,10 @@ function MessageTimelineView(
                         >
                           {language.t("common.regenerateTitle")}
                         </Menu.Item>
-                        <Menu.Item disabled={props.action.exporting(id)} onSelect={() => props.action.export(id)}>
-                          {language.t("common.export")}…
-                        </Menu.Item>
+                        <SessionExportMenu
+                          disabled={props.action.exporting(id)}
+                          onExport={(format) => props.action.export(id, format)}
+                        />
                         <Menu.Separator />
                         <Menu.Item onSelect={() => props.action.showDelete(id)}>
                           {language.t("common.delete")}…
