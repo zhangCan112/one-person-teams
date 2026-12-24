@@ -27,6 +27,30 @@ describe("parseDelimited", () => {
     expect(parsed.columns).toBe(2)
   })
 
+  test("handles CR-only, CRLF, and mixed line endings", () => {
+    expect(parseDelimited("a,b\rc,d\r", ",")).toEqual({ rows: [["a", "b"], ["c", "d"]], total: 2, columns: 2 })
+    expect(parseDelimited("a\rb", ",")).toEqual({ rows: [["a"], ["b"]], total: 2, columns: 1 })
+    expect(parseDelimited("a,b\r\nc,d\re,f\ng,h", ",")).toEqual({
+      rows: [
+        ["a", "b"],
+        ["c", "d"],
+        ["e", "f"],
+        ["g", "h"],
+      ],
+      total: 4,
+      columns: 2,
+    })
+  })
+
+  test("keeps quoted empty fields while still skipping blank lines", () => {
+    expect(parseDelimited('""\n""\r\na\n\nb', ",")).toEqual({
+      rows: [[""], [""], ["a"], ["b"]],
+      total: 4,
+      columns: 1,
+    })
+    expect(parseDelimited('""', ",")).toEqual({ rows: [[""]], total: 1, columns: 1 })
+  })
+
   test("counts rows past the limit without keeping them", () => {
     const parsed = parseDelimited("a\tb\n1\t2\n3\t4\n5\t6", "\t", 2)
     expect(parsed.rows).toHaveLength(2)

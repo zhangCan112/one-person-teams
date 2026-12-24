@@ -25,12 +25,13 @@ export function parseDelimited(text: string, delimiter: string, limit = 1000) {
   let row: string[] = []
   let field = ""
   let quoted = false
+  let rowQuoted = false
   let total = 0
 
   const endRow = () => {
     row.push(field)
     field = ""
-    const blank = row.length === 1 && row[0] === ""
+    const blank = row.length === 1 && row[0] === "" && !rowQuoted
 
     if (!blank) {
       total++
@@ -39,6 +40,7 @@ export function parseDelimited(text: string, delimiter: string, limit = 1000) {
     }
 
     row = []
+    rowQuoted = false
   }
 
   for (let index = 0; index < text.length; index++) {
@@ -62,6 +64,7 @@ export function parseDelimited(text: string, delimiter: string, limit = 1000) {
 
     if (char === '"' && field === "") {
       quoted = true
+      rowQuoted = true
       continue
     }
 
@@ -71,7 +74,11 @@ export function parseDelimited(text: string, delimiter: string, limit = 1000) {
       continue
     }
 
-    if (char === "\r") continue
+    if (char === "\r") {
+      endRow()
+      if (text[index + 1] === "\n") index++
+      continue
+    }
 
     if (char === "\n") {
       endRow()
@@ -81,7 +88,7 @@ export function parseDelimited(text: string, delimiter: string, limit = 1000) {
     field += char
   }
 
-  if (field !== "" || row.length > 0) endRow()
+  if (field !== "" || row.length > 0 || rowQuoted) endRow()
   const columns = rows.reduce((max, current) => Math.max(max, current.length), 0)
 
   return { rows, total, columns }
