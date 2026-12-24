@@ -123,6 +123,7 @@ export function AutomationInspector(props: {
   const failed = () => row().lastOutcome === "failed" && row().status !== "done"
   const expired = () => row().status === "done" && row().lastOutcome === "expired"
   const scheduleSpan = createMemo(() => triggerTimeSpan(row(), props.entry.trigger))
+  const stateJson = createMemo(() => (row().state === undefined ? undefined : JSON.stringify(row().state, null, 2)))
 
   // The Action section carries the target model's verdict next to the summary that names it.
   const modelWarning = createMemo(() => {
@@ -420,6 +421,16 @@ export function AutomationInspector(props: {
         )}
       </Show>
 
+      <Show when={stateJson()}>
+        {(state) => (
+          <SubjectSection title={t("automations.state")} description={t("automations.stateHint")}>
+            <CodeSurface copyText={state()}>
+              <HighlightedCode code={state()} lang="json" />
+            </CodeSurface>
+          </SubjectSection>
+        )}
+      </Show>
+
       {/* Last output (shown only when there's output and not already in the failure card) */}
       <Show when={!failed() ? row().lastOutput : undefined}>
         {(output) => (
@@ -484,6 +495,17 @@ export function AutomationInspector(props: {
           <dd class="min-w-0 text-v2-text-text-muted">
             {timeWithZone(() => formatDate(row().expires!, row().tz, language))}
           </dd>
+        </Show>
+
+        <Show when={row().timeout}>
+          {(timeout) => (
+            <>
+              <dt class="text-v2-text-text-faint">{t("automations.timeout")}</dt>
+              <dd class="min-w-0 break-words text-v2-text-text-muted">
+                <bdi>{timeout()}</bdi>
+              </dd>
+            </>
+          )}
         </Show>
       </dl>
     </article>

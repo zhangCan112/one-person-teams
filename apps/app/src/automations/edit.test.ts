@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { AutomationInfo } from "@opencode/client/promise"
-import { createInput, draftChanged, draftProblems, editable, initialDraft, wallClock, type EditDraft } from "./edit"
+import { draftChanged, draftProblems, editable, initialDraft, updateInput, wallClock, type EditDraft } from "./edit"
 
 const automation = (overrides: Partial<AutomationInfo> = {}) =>
   ({
@@ -72,26 +72,51 @@ test("requires a duration and a cron the server accepts", () => {
   expect(draftProblems(draft({ text: "  " }), row, NOW).text).toBe("text")
 })
 
-test("carries every field but the edited ones into the recreated automation", () => {
-  const row = editableRow({ expires: Date.parse("2026-12-11T17:00:00Z") })
-
-  expect(createInput(draft({ kind: "cron", cron: " 0 9 * * 1-5 " }), row, NOW)).toEqual({
-    sessionID: "ses_1",
-    directory: "/repo",
-    name: "Morning review",
+test("sends only changed fields so the server keeps expires, timeout, state, and the rest of the row", () => {
+  const row = editableRow({
     trigger: { type: "cron", cron: "0 9 * * 1-5", tz: "Europe/Berlin" },
-    action: { type: "prompt", prompt: "Summarize open pull requests", to: { session: "ses_2" } },
-    expires: "2026-12-11T17:00:00.000Z",
+    expires: Date.parse("2026-12-11T17:00:00Z"),
+    timeout: "10 minutes",
+    state: { cursor: 2 },
+  })
+  const initial = initialDraft(row, NOW)
+
+  expect(updateInput({ ...initial, text: "Review the build" }, initial, row, NOW)).toEqual({
+    automationID: "aut_1",
+    action: { type: "prompt", prompt: "Review the build", to: { session: "ses_2" } },
+  })
+
+  expect(updateInput({ ...initial, cron: " 0 8 * * 1-5 " }, initial, row, NOW)).toEqual({
+    automationID: "aut_1",
+    trigger: { type: "cron", cron: "0 8 * * 1-5", tz: "Europe/Berlin" },
+  })
+
+  expect(
+    updateInput({ ...initial, kind: "every", every: "2 hours", text: "Review the build" }, initial, row, NOW),
+  ).toEqual({
+    automationID: "aut_1",
+    trigger: { type: "every", every: "2 hours", tz: "Europe/Berlin" },
+    action: { type: "prompt", prompt: "Review the build", to: { session: "ses_2" } },
   })
 })
 
-test("drops an expiry that has passed and a creator session that is gone", () => {
-  const expired = createInput(draft(), editableRow({ expires: Date.parse("2026-01-01T00:00:00Z") }), NOW)
-  const orphan = createInput(draft(), editableRow({ sessionID: undefined }), NOW)
+test("removes a passed expiry only when the schedule changes, and keeps it otherwise", () => {
+  const row = editableRow({
+    trigger: { type: "cron", cron: "0 9 * * 1-5", tz: "Europe/Berlin" },
+    expires: Date.parse("2026-01-01T00:00:00Z"),
+  })
+  const initial = initialDraft(row, NOW)
 
-  expect(expired.expires).toBeUndefined()
-  expect(orphan.sessionID).toBeUndefined()
-  expect(orphan.directory).toBe("/repo")
+  expect(updateInput({ ...initial, text: "Review the build" }, initial, row, NOW)).toEqual({
+    automationID: "aut_1",
+    action: { type: "prompt", prompt: "Review the build", to: { session: "ses_2" } },
+  })
+
+  expect(updateInput({ ...initial, cron: "0 8 * * 1-5" }, initial, row, NOW)).toEqual({
+    automationID: "aut_1",
+    trigger: { type: "cron", cron: "0 8 * * 1-5", tz: "Europe/Berlin" },
+    expires: false,
+  })
 })
 
 test("counts only the active schedule field and the prompt as changes", () => {

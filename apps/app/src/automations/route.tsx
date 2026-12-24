@@ -53,7 +53,7 @@ export function AutomationsScreen() {
     if (!target) return
 
     void dialog.show(() => (
-      <AutomationEditDialog entry={target} onSave={(draft) => controller.saveEdit(target, draft)} />
+      <AutomationEditDialog entry={target} onSave={(draft, initial) => controller.saveEdit(target, draft, initial)} />
     ))
   }
 

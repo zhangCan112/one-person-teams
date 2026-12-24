@@ -10,6 +10,17 @@ const draft = (): EditDraft => ({
   text: "Summarize open pull requests",
 })
 
+test("a successful save clears its timer and closes the dialog", () => {
+  const saving: EditSaveState = { status: "saving", draft: draft(), attempt: 2 }
+  const saved = transitionEditSave(saving, { type: "save.succeeded", attempt: 2 })
+
+  expect(saved.state).toBe(saving)
+  expect(saved.effects).toEqual([
+    { type: "timer.clear", attempt: 2 },
+    { type: "close" },
+  ])
+})
+
 test("a failed save returns to editing with the draft intact", () => {
   const saved = transitionEditSave({ status: "editing", draft: draft(), attempt: 0 }, { type: "submitted" })
 

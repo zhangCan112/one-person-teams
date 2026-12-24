@@ -1,4 +1,4 @@
-import type { AutomationInfo, ExperimentalAutomationCreateInput } from "@opencode/client/promise"
+import type { AutomationInfo, ExperimentalAutomationUpdateInput } from "@opencode/client/promise"
 import { durationMillis } from "@opencode/schema/automation"
 import { Cron, Option, Result } from "effect"
 
@@ -16,9 +16,9 @@ export type EditableAutomation = AutomationInfo & {
 export type EditableEntry<Entry extends { row: AutomationInfo }> = Omit<Entry, "row"> & { row: EditableAutomation }
 
 /**
- * The public HTTP API has no update call, so an edit recreates the automation (create, then delete). An event watch
- * has no time to edit and cannot be created over HTTP, and a code action's saved state and tool authorization belong
- * to the automation being replaced, so both stay read-only here.
+ * An automation whose schedule and prompt the editor can change. An event watch stays read-only because updating an
+ * MCP event watch requires the local session's `automation_update` tool permission, and code/shell actions carry saved
+ * state, tool authorization, and timeouts that this dialog does not manage.
  */
 export function editable(row: AutomationInfo): row is EditableAutomation {
   return row.trigger.type !== "event" && row.action.type === "prompt"
@@ -107,9 +107,8 @@ export function draftProblems(draft: EditDraft, row: EditableAutomation, now: nu
   return problems
 }
 
-/** Whether the draft would change the automation; only the active schedule field and the text count. */
-export function draftChanged(draft: EditDraft, initial: EditDraft) {
-  if (draft.kind !== initial.kind || draft.text !== initial.text) return true
+function scheduleChanged(draft: EditDraft, initial: EditDraft) {
+  if (draft.kind !== initial.kind) return true
 
   switch (draft.kind) {
     case "at":
@@ -121,18 +120,32 @@ export function draftChanged(draft: EditDraft, initial: EditDraft) {
   }
 }
 
-/** A create request that replaces `row`: every field but the trigger and the prompt is carried over. */
-export function createInput(draft: EditDraft, row: EditableAutomation, now: number): ExperimentalAutomationCreateInput {
-  // An expiry that has already passed would reject every new first run, so a recreated automation drops it.
-  const expires = row.expires !== undefined && row.expires > now ? new Date(row.expires).toISOString() : undefined
+/** Whether the draft would change the automation; only the active schedule field and the text count. */
+export function draftChanged(draft: EditDraft, initial: EditDraft) {
+  return scheduleChanged(draft, initial) || draft.text !== initial.text
+}
+
+/**
+ * An update request for `row`. Only changed fields are sent, so the server keeps the id, session, run count,
+ * history, and every untouched field (`expires`, `timeout`, `state`). Changing the schedule removes an expiry that
+ * has already passed, since the new first run would fall after it and be rejected; leaving the schedule alone keeps
+ * that expiry as it is.
+ */
+export function updateInput(
+  draft: EditDraft,
+  initial: EditDraft,
+  row: EditableAutomation,
+  now: number,
+): ExperimentalAutomationUpdateInput {
+  const schedule = scheduleChanged(draft, initial)
+  const text = draft.text !== initial.text
+  const staleExpiry = schedule && row.expires !== undefined && row.expires <= now
 
   return {
-    ...(row.sessionID ? { sessionID: row.sessionID } : {}),
-    directory: row.directory,
-    name: row.name,
-    trigger: triggerInput(draft, row),
-    action: { type: "prompt", prompt: draft.text, to: row.action.to },
-    ...(expires ? { expires } : {}),
+    automationID: row.id,
+    ...(schedule ? { trigger: triggerInput(draft, row) } : {}),
+    ...(text ? { action: { type: "prompt" as const, prompt: draft.text, to: row.action.to } } : {}),
+    ...(staleExpiry ? { expires: false as const } : {}),
   }
 }
 

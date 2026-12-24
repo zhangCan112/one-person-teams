@@ -55,13 +55,10 @@ function Problem(props: { problem?: EditProblem }) {
   )
 }
 
-/**
- * Edits an automation's schedule and prompt. The server has no update call, so saving recreates it; the dialog says so
- * rather than leaving the reset run count to be discovered later.
- */
+/** Edits an automation's schedule and prompt in place, keeping its run count, history, timeout, and saved state. */
 export function AutomationEditDialog(props: {
   entry: EditableEntry<AutomationItem>
-  onSave: (draft: EditDraft) => Promise<void>
+  onSave: (draft: EditDraft, initial: EditDraft) => Promise<void>
 }) {
   const language = useLanguage()
   const dialog = useDialog()
@@ -113,7 +110,7 @@ export function AutomationEditDialog(props: {
       effect.attempt,
       setTimeout(() => dispatch({ type: "save.timed-out", attempt: effect.attempt }), EDIT_SAVE_TIMEOUT),
     )
-    void Promise.try(() => props.onSave(effect.draft)).then(
+    void Promise.try(() => props.onSave(effect.draft, initial)).then(
       () => dispatch({ type: "save.succeeded", attempt: effect.attempt }),
       (error) => dispatch({ type: "save.failed", attempt: effect.attempt, error }),
     )
@@ -137,7 +134,7 @@ export function AutomationEditDialog(props: {
       <DialogHeader hideClose>
         <DialogTitleGroup
           title={language.t("automations.edit.title")}
-          description={language.t("automations.edit.description")}
+          description={language.t("automations.edit.descriptionInPlace")}
         />
       </DialogHeader>
       <form class="contents" onSubmit={submit}>

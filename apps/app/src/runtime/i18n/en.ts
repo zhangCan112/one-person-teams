@@ -59,8 +59,11 @@ export const dict = {
   "automations.nextRunLabel": "Next run",
   "automations.args": "Arguments",
   "automations.argsHint": "Passed to the script as input.args",
+  "automations.state": "State",
+  "automations.stateHint": "Saved between runs and passed to the script as input.state",
   "automations.lastOutput": "Last output",
   "automations.expires": "Expires",
+  "automations.timeout": "Timeout",
   "automations.copy": "Copy",
   "automations.copied": "Copied",
   "automations.endedOn": "Ended {{date}}",
@@ -70,6 +73,8 @@ export const dict = {
   "automations.edit.title": "Edit automation",
   "automations.edit.description":
     "Saving recreates the automation with these changes. Its run count and last output start over.",
+  "automations.edit.descriptionInPlace":
+    "Saving updates this automation in place. Its run count, history, timeout, and saved state stay.",
   "automations.edit.schedule": "Schedule",
   "automations.edit.zone": "Times are in {{zone}}.",
   "automations.edit.kind.at": "Once",
