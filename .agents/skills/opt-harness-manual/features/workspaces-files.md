@@ -23,7 +23,7 @@
 
 内置插件：
 
-- `apps/gui-plugins/src/file/index.ts`、`apps/gui-plugins/src/file/renderer.tsx`、`apps/gui-plugins/src/file/pierre-tree.tsx`、`apps/gui-plugins/src/file/tree-model.ts`、`apps/gui-plugins/src/file/view.tsx`、`apps/gui-plugins/src/file/artifact.ts`、`apps/gui-plugins/src/file/artifact-view.tsx` — 文件面板与预览
+- `apps/gui-plugins/src/file/index.ts`、`apps/gui-plugins/src/file/renderer.tsx`、`apps/gui-plugins/src/file/pierre-tree.tsx`、`apps/gui-plugins/src/file/tree-model.ts`、`apps/gui-plugins/src/file/view.tsx`、`apps/gui-plugins/src/file/artifact.ts`、`apps/gui-plugins/src/file/artifact-view.tsx`、`apps/gui-plugins/src/file/artifact-view-machine.ts`、`apps/gui-plugins/src/file/artifact-toolbar.tsx` — 文件面板与预览（全宽开关偏好存在 `file/index.ts` 的 `view` 全局 Store）
 - `apps/gui-plugins/src/review/index.ts`、`apps/gui-plugins/src/review/renderer.tsx`、`apps/gui-plugins/src/review/panel.tsx`、`apps/gui-plugins/src/review/parts.tsx`、`apps/gui-plugins/src/review/kinds.ts`、`apps/gui-plugins/src/review/folder-machine.ts` — 审查面板与 diff
 - `apps/gui-plugins/src/details/` — 会话详情、位置与移动到 worktree
 
@@ -53,6 +53,7 @@
 ## 官方对应
 
 - 官方 `packages/app/src/workspaces/`、`packages/gui-plugins/src/file/`、`packages/gui-plugins/src/review/`、`packages/gui-plugins/src/details/`（初始快照 v2.4.5）
+- 2.6.4 的 CSV/TSV 解析修正（#72622：CR-only 换行与带引号单列空行）、2.6.5 的渲染 Markdown/HTML 预览全宽切换（#72826）、2.6.7 的 `.htm` 内联预览（#72714）：按自有 Solid 层重做，CSS 默认宽度统一为 768px；`.htm` 映射由 `@opencode/util` 2.6.7 的 `artifactKind` 提供，只补回归测试
 - 桌面端专属入口的差异统一见 [plugins](plugins.md)：本仓库没有 Electron 主进程，原生菜单/嵌入不可用
 
 ## 测试

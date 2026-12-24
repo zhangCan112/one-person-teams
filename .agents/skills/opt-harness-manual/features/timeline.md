@@ -25,6 +25,7 @@
 渲染侧：
 
 - `apps/session-ui/src/timeline/projection.ts`、`session-timeline.tsx`、`timeline-row.ts` — 默认投影与行
+- `apps/session-ui/src/timeline/usage-limit.ts` — 用量上限与配额窗口解析（`provider.quota` 的 `response.body`）
 - `apps/session-ui/src/timeline/facts.ts`、`user-runs.ts`、`steer-arrival-machine.ts` — 行所需事实
 - `apps/session-ui/src/timeline-next/projection.ts`、`row.tsx`、`spacing.ts`、`status.ts` — New timeline
 - `apps/session-ui/src/tools/` — 工具调用渲染（shell、read、subagent、file runs）
@@ -61,6 +62,7 @@
 - 默认时间线：官方 `packages/session-ui/src/timeline/` 与 `packages/app/src/session/timeline/`（初始快照 v2.4.5）
 - New timeline（`timeline-next/`）也在初始快照中；本仓库随 2.4.6 适配继续维护，并把 Code Mode 展平做成独立实验
 - 本仓库还搬入了 2.4.6 的图片预览左右方向键（#68452）和列表滚动时不再连续弹 tooltip 的修复，见 `docs/upstream-2.4.6-review.md`
+- 2.6.4 的 Claude `provider.quota` 结构化用量窗口展示（#72241）：默认与 New 两条时间线共用 `timeline/usage-limit.ts`，窗口文案键在 `apps/ui/src/i18n/en.ts`
 
 ## 测试
 
