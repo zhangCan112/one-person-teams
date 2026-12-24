@@ -1,6 +1,7 @@
 @import "@opt-harness/ui/document-surface.css";
 
 [data-slot="artifact-view"] {
+  --artifact-preview-width: 768px;
   --opencode-diffs-bg: var(--v2-background-bg-layer-01);
   container-type: inline-size;
   background-color: var(--v2-background-bg-layer-01);
@@ -273,8 +274,25 @@ img[data-slot="artifact-media"] {
 
 [data-slot="artifact-markdown-content"] {
   width: 100%;
-  max-width: 768px;
+  max-width: var(--artifact-preview-width);
   margin-inline: auto;
+}
+
+[data-slot="artifact-view"][data-full-width] [data-slot="artifact-markdown-page"] {
+  padding-inline: 24px;
+}
+
+[data-slot="artifact-view"][data-full-width] [data-slot="artifact-markdown-content"] {
+  max-width: none;
+}
+
+[data-slot="artifact-frame"][data-kind="html"] {
+  max-width: var(--artifact-preview-width);
+  margin-inline: auto;
+}
+
+[data-slot="artifact-view"][data-full-width] [data-slot="artifact-frame"][data-kind="html"] {
+  max-width: none;
 }
 
 [data-slot="artifact-properties"] {

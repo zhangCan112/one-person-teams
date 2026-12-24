@@ -11,6 +11,7 @@ export default {
   "view.source": "Source",
   "view.viewSource": "View source",
   "view.viewPreview": "View preview",
+  "view.fullWidth": "Full width",
   "view.copyContent": "Copy content",
   "view.actions": "File actions",
   "view.download": "Download",

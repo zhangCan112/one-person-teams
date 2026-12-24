@@ -44,6 +44,7 @@ import {
   createVideoOverlayState,
   fixedArtifactMode,
   INITIAL_IMAGE_STAGE_GESTURE_STATE,
+  selectArtifactFullWidth,
   selectArtifactInfo,
   selectArtifactMode,
   selectArtifactReason,
@@ -63,6 +64,7 @@ import {
   type ImageStageGestureEvent,
   type VideoOverlayEvent,
 } from "./artifact-view-machine"
+import type File from "./index"
 
 /** Results name the content they came from, so one from a file since reread changes nothing. */
 type MediaProps = {
@@ -81,7 +83,7 @@ export default function ArtifactView(props: {
   cacheKey?: string
   source: JSX.Element
 }) {
-  const ctx = usePlugin()
+  const ctx = usePlugin<typeof File>()
   const locale = ctx.locale
   // The viewer state belongs to one loaded content: a reread file starts from the preview again.
   const [viewerState, setViewerState] = createSignal(createArtifactViewerState(props.content))
@@ -102,6 +104,12 @@ export default function ArtifactView(props: {
   const fixedMode = createMemo(() => (sourceOnly() ? "source" : fixedArtifactMode(props.path, props.content)))
 
   const mode = () => fixedMode() ?? selectArtifactMode(viewerState(), props.content)
+  const fullWidth = () => ctx.stores.view.value.fullWidth
+  const fullWidthAvailable = () => selectArtifactFullWidth(kind(), mode())
+  const toggleFullWidth = () =>
+    ctx.stores.view.update((draft) => {
+      draft.fullWidth = !draft.fullWidth
+    })
 
   const table = createMemo(() =>
     kind() === "table"
@@ -170,6 +178,7 @@ export default function ArtifactView(props: {
     <div
       data-slot="artifact-view"
       data-source-only={fixedMode() === "source" || undefined}
+      data-full-width={fullWidth() || undefined}
       class="flex min-h-0 flex-1 flex-col overflow-hidden"
     >
       <ArtifactToolbar
@@ -179,6 +188,8 @@ export default function ArtifactView(props: {
         text={fixedMode() === "preview" ? undefined : props.content.content}
         mode={mode()}
         onModeChange={fixedMode() ? undefined : (mode) => dispatchViewer({ type: "mode.changed", mode })}
+        fullWidth={fullWidth()}
+        onFullWidthToggle={fullWidthAvailable() ? toggleFullWidth : undefined}
         meta={meta()}
         html={kind() === "html"}
       />
@@ -730,6 +741,8 @@ function ArtifactFrame(props: { path: string; content: FileContent; kind: "pdf" 
     <iframe
       class="block h-full w-full flex-1 border-0 bg-white"
       title={getFilename(props.path)}
+      data-slot="artifact-frame"
+      data-kind={props.kind}
       data-file-find={props.kind === "html" ? "frame" : undefined}
       src={src()}
       // The PDF viewer is Chromium's own and does not run in a sandboxed frame. HTML runs as an

@@ -1,12 +1,17 @@
+import { Schema } from "effect"
 import { builtinCatalog } from "@opencode/plugin/gui/builtin"
 import { Plugin, Store } from "@opencode/plugin/gui"
 import { OpenAppPreferences } from "./apps"
 import en from "./i18n/en"
 
+const ArtifactViewPreferences = Schema.Struct({ fullWidth: Schema.Boolean })
+
 export default Plugin.define({
   stores: {
     // The open-in-app choice. Only the desktop reads it.
     app: Store.global(OpenAppPreferences, { app: "finder" }, "open.app"),
+    // Rendered Markdown and HTML previews fill the file panel when on.
+    view: Store.global(ArtifactViewPreferences, { fullWidth: false }),
   },
   i18n: builtinCatalog({
     en,

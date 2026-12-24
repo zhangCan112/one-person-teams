@@ -19,6 +19,8 @@ export function ArtifactToolbar(props: {
   text?: string
   mode: "preview" | "source"
   onModeChange?: (mode: "preview" | "source") => void
+  fullWidth?: boolean
+  onFullWidthToggle?: () => void
   meta: string[]
   html: boolean
 }) {
@@ -102,6 +104,20 @@ export function ArtifactToolbar(props: {
                 aria-label={modeLabel()}
                 onClick={toggleMode}
                 icon={<Icon name={props.mode === "preview" ? "outline-code-brackets" : "eye"} size="normal" />}
+              />
+            </Tooltip>
+          </Show>
+          <Show when={props.onFullWidthToggle}>
+            <Tooltip value={ctx.t("view.fullWidth")}>
+              <IconButton
+                data-slot="artifact-full-width-toggle"
+                variant="ghost-muted"
+                size="large"
+                aria-label={ctx.t("view.fullWidth")}
+                aria-pressed={props.fullWidth ?? false}
+                state={props.fullWidth ? "pressed" : undefined}
+                onClick={() => props.onFullWidthToggle?.()}
+                icon={<Icon name="outline-maximize" size="normal" />}
               />
             </Tooltip>
           </Show>

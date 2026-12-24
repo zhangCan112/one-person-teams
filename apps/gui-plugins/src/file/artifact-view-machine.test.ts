@@ -5,6 +5,7 @@ import {
   createVideoOverlayState,
   fixedArtifactMode,
   INITIAL_IMAGE_STAGE_GESTURE_STATE,
+  selectArtifactFullWidth,
   selectArtifactInfo,
   selectArtifactMode,
   selectArtifactReason,
@@ -76,6 +77,17 @@ describe("artifact viewer", () => {
 
     expect(fixedArtifactMode("sample.bin", content)).toBe("preview")
     expect(selectArtifactStageKind(createArtifactViewerState(content), "sample.bin", content)).toBe("binary")
+  })
+
+  test("offers full width only for rendered Markdown and HTML previews", () => {
+    expect(selectArtifactFullWidth("markdown", "preview")).toBe(true)
+    expect(selectArtifactFullWidth("html", "preview")).toBe(true)
+    expect(selectArtifactFullWidth("markdown", "source")).toBe(false)
+    expect(selectArtifactFullWidth("html", "source")).toBe(false)
+    expect(selectArtifactFullWidth("pdf", "preview")).toBe(false)
+    expect(selectArtifactFullWidth("mermaid", "preview")).toBe(false)
+    expect(selectArtifactFullWidth("table", "preview")).toBe(false)
+    expect(selectArtifactFullWidth("binary", "preview")).toBe(false)
   })
 
   test("results for an earlier content change nothing, and a reread starts from the preview", () => {

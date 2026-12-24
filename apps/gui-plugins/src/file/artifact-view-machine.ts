@@ -90,6 +90,11 @@ export function selectArtifactMode(state: ArtifactViewerState, content: FileCont
   return value.status === "undecodable" ? value.mode : value.status
 }
 
+/** Rendered Markdown and HTML previews offer the full-width toggle. */
+export function selectArtifactFullWidth(kind: ArtifactKind | "binary", mode: ArtifactMode) {
+  return mode === "preview" && (kind === "markdown" || kind === "html")
+}
+
 /** The viewer the stage renders; `binary` is the placeholder. */
 export function selectArtifactStageKind(
   state: ArtifactViewerState,
