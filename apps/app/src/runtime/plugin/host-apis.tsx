@@ -49,7 +49,6 @@ import { isServerIncompatible } from "@/runtime/server/health-machine"
 import { useDirectoryPicker } from "@/workspaces/selection/picker"
 import { SessionRouteKey, SessionStateKey, type ServerScope } from "@/runtime/server/scope"
 import { findSessionTab, tabKey, useTabs, type Tab } from "@/shell/tabs/tabs"
-import { openNotificationSession } from "@/shell/notifications/notification"
 import { playSoundById } from "@/shell/notifications/sound"
 import { showToast } from "@/shell/notifications/toast"
 import { useCurrentRoute, useLayout } from "@/shell/state/layout"
@@ -1092,16 +1091,24 @@ export function createPluginAttachment(apis: HostApis) {
     if (!conn) return
     const key = ServerConnection.key(conn)
     const shown = findSessionTab(tabs.store, key, session.id)
+    const conversation = options?.focus === true && options.conversation === true
 
     // A tab that already routes the session, e.g. a subagent opened from its parent's tab, keeps its route.
     if (shown?.type === "session" && shown.routeSessionId === session.id) {
-      if (options?.focus) tabs.select(shown)
+      if (options?.focus) {
+        if (conversation) tabs.setRegionValue(shown, "mainTab", undefined)
+        tabs.select(shown)
+      }
 
       return
     }
 
     if (!options?.focus) return void tabs.addSessionTab({ server: key, sessionId: session.id })
-    openNotificationSession(tabs, key, session.id)
+    const tab = tabs.addSessionTab({ server: key, sessionId: session.id })
+    if (tab.type !== "session") return
+    if (conversation) tabs.setRegionValue(tab, "mainTab", undefined)
+    tabs.rememberSessionRoute(tab, session.id)
+    tabs.select(tab)
   }
 
   const shell: Tabs = {

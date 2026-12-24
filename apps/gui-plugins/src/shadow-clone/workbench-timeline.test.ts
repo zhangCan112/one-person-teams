@@ -211,6 +211,25 @@ describe("shadow clone timeline model", () => {
     expect(timeline.branchTokens).toBe(245)
   })
 
+  test("projects archived session state onto timeline branches", () => {
+    const snap = snapshot()
+    const archivedSessions = sessions().map((item) =>
+      item.id === "fork-1" ? { ...item, time: { ...item.time, archived: NOW } } : item,
+    )
+    const assembled = buildWorkbenchModel({
+      snapshot: snap,
+      currentSessionID: "root",
+      sessions: archivedSessions,
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    const timeline = buildTimelineModel({ model: assembled, snapshot: snap })
+
+    expect(timeline.branchByID.get("fork-1")?.archived).toBe(true)
+    expect(timeline.branchByID.get("fork-2")?.archived).toBe(false)
+  })
+
   test("keeps root receipts, main markers, attention and fork positions tied to the same clock", () => {
     const snap = snapshot()
     const timeline = buildTimelineModel({

@@ -28,6 +28,7 @@ export type WorkbenchNode = {
   readonly variant: string | undefined
   readonly status: WorkbenchStatus
   readonly outcome: ShadowCloneMember["outcome"]
+  readonly archived: boolean
   readonly workspace: WorkbenchWorkspace
   readonly created: number
   readonly updated: number
@@ -317,6 +318,7 @@ export function buildWorkbenchModel(input: BuildWorkbenchInput): WorkbenchModel 
       variant: normalizeVariant(member.model?.variant ?? info?.model?.variant),
       status,
       outcome: member.outcome ?? normalizeOutcome(info?.outcome),
+      archived: info?.time?.archived !== undefined,
       workspace: workspaceOf(rootInfo, info),
       created,
       updated,

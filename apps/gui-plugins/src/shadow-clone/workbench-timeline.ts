@@ -71,6 +71,7 @@ export type TimelineBranch = {
   readonly kind: TimelineBranchKind
   readonly subtitle: string
   readonly status: TimelineBranchStatus
+  readonly archived: boolean
   readonly startAt: number
   readonly endAt: number
   readonly elapsedMs: number
@@ -403,6 +404,7 @@ export function buildTimelineModel(input: {
       kind,
       subtitle: branchSubtitle(node),
       status,
+      archived: node.archived,
       startAt: effectiveStart,
       endAt: effectiveEnd,
       elapsedMs: Math.max(0, effectiveEnd - effectiveStart),

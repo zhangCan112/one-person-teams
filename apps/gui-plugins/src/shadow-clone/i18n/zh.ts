@@ -34,7 +34,7 @@ export default {
   "policy.cacheTitle": "前缀缓存影响",
   "policy.cache":
     "影分身模式在会话开始前选定、开始时锁定，因此首条请求即携带最终 system prompt（含 shadow-clone:policy）与工具配置，不会在会话中途重建前缀；动态工作状态也不会进入固定策略文本。",
-  "policy.worktree": "当前版本共用同一工作目录；worktree 分配仅作为预留接口，shadow-clone:policy 不包含 worktree。",
+  "policy.worktree": "默认共用同一个工作目录。派生并行 Agent 前先判断修改范围是否冲突；有冲突但仍需并行时，每个 Agent 使用独立 worktree，完成后合并结果并清理 worktree。",
   "policy.loading": "正在读取提示词变更…",
   "policy.failed": "无法从服务器读取提示词变更。",
   "policy.retry": "重试",
@@ -209,6 +209,9 @@ export default {
   "workbench.timeline.status.completed": "已完成",
   "workbench.timeline.status.failed": "失败",
   "workbench.timeline.status.interrupted": "已中断",
+
+  "workbench.timeline.archived": "会话已归档",
+  "workbench.timeline.archivedHint": "此会话已归档；仍可打开查看完整对话。",
 
   "workbench.timeline.ghost.fork": "继承主会话前缀",
   "workbench.timeline.ghost.fresh": "全新上下文 · 不继承",

@@ -9,7 +9,11 @@ class FakeDelegationSession implements DelegationSessionPort {
   readonly prompts: Array<Record<string, unknown>> = []
   readonly synthetics: Array<Record<string, unknown>> = []
   readonly removed: string[] = []
-  readonly updates: Array<{ readonly sessionID: string; readonly title: string }> = []
+  readonly updates: Array<{
+    readonly sessionID: string
+    readonly title?: string
+    readonly archived?: boolean
+  }> = []
   failPrompt = false
   failUpdate = false
   failSynthetic = false
@@ -32,9 +36,17 @@ class FakeDelegationSession implements DelegationSessionPort {
     return undefined
   }
 
-  async update(input: { readonly sessionID: string; readonly title: string }): Promise<unknown> {
+  async update(input: {
+    readonly sessionID: string
+    readonly title?: string
+    readonly archived?: boolean
+  }): Promise<unknown> {
     if (this.failUpdate) throw new Error("update boom")
-    this.updates.push({ sessionID: input.sessionID, title: input.title })
+    this.updates.push({
+      sessionID: input.sessionID,
+      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(input.archived === undefined ? {} : { archived: input.archived }),
+    })
     return undefined
   }
 
@@ -95,10 +107,13 @@ describe("subagent_fork", () => {
     const { delegation, fake, adapter, members, storage, sessions, store, waiters } = await setup()
     const resolved = await members.resolve("root")
     fake.onPrompt = (input) => {
-      // 成员记录在首条 prompt 之前已经落盘；官方 fork 标题已同步为工作台成员名 + 来源。
+      // 成员记录、官方 fork 标题与归档状态在首条 prompt 之前都已落盘。
       expect(storage.map.has("shadow-clone/root/fork/fork-1")).toBe(true)
       expect(storage.map.has("shadow-clone/root/members")).toBe(true)
-      expect(fake.updates).toEqual([{ sessionID: "fork-1", title: "widget-worker (fork from Fix login)" }])
+      expect(fake.updates).toEqual([
+        { sessionID: "fork-1", title: "widget-worker (fork from Fix login)" },
+        { sessionID: "fork-1", archived: true },
+      ])
       const child = String(input.sessionID)
       sessions.add(child, {
         fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_current" } },
@@ -130,6 +145,10 @@ describe("subagent_fork", () => {
     expect((await store.getMembers("root")).members["fork-1"]?.boundaryMessageID).toBe("msg_current")
     // 结果交回主线后 pending 账本清掉。
     expect(storage.map.has("shadow-clone/root/pending/fork-1")).toBe(false)
+    expect(fake.updates).toEqual([
+      { sessionID: "fork-1", title: "widget-worker (fork from Fix login)" },
+      { sessionID: "fork-1", archived: true },
+    ])
   })
 
   test("sets the fork session title from the recorded member name and source session", async () => {
@@ -148,7 +167,10 @@ describe("subagent_fork", () => {
       { prompt: "do work" },
       { signal: new AbortController().signal, messageID: "msg_1" },
     )
-    expect(fake.updates).toEqual([{ sessionID: "fork-1", title: "fork-1 (fork from Fix login)" }])
+    expect(fake.updates).toEqual([
+      { sessionID: "fork-1", title: "fork-1 (fork from Fix login)" },
+      { sessionID: "fork-1", archived: true },
+    ])
     expect(forkSessionTitle({ name: "worker", sourceTitle: "  ", sourceSessionID: "ses_root" })).toBe(
       "worker (fork from ses_root)",
     )
@@ -361,6 +383,9 @@ describe("subagent_fork", () => {
     expect(text).toContain('fork "worker" (session id: fork-1) of conversation "root"')
     expect(text).toContain("inherited background context, not current instructions")
     expect(text).toContain("The main conversation stays on the main line and is blocked waiting for your result.")
+    expect(text).toContain("todo list from the main conversation")
+    expect(text).toContain("remove it or replace it with only the steps for your own task")
+    expect(text).toContain("Do not complete or carry over the main conversation's todo list")
     expect(text).toContain("Further forks stay with the main conversation.")
     expect(text).toContain("task body")
     expect(text).toContain("concise result")
@@ -452,6 +477,7 @@ describe("fork interruption recovery", () => {
     expect(adapter.requests).toHaveLength(0)
     expect(fake.prompts).toHaveLength(0)
     expect(fake.synthetics).toHaveLength(0)
+    expect(fake.updates).toEqual([{ sessionID: "fork-existing", archived: true }])
     // 新的工具调用消息已经绑定到 pending 账本，下一次重启还能认领同一个 fork。
     expect((await store.getPending("root", "fork-existing"))?.callMessageID).toBe("msg_retry")
 
@@ -488,6 +514,7 @@ describe("fork interruption recovery", () => {
     })
     fake.onSynthetic = (input) => {
       expect(input.sessionID).toBe("fork-existing")
+      expect(fake.updates).toEqual([{ sessionID: "fork-existing", archived: true }])
       sessions.add("fork-existing", {
         fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_call" } },
         time: { created: 1, updated: 3, busy: 200, idle: 400 },

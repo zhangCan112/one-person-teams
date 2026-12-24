@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { useQueryClient } from "@tanstack/solid-query"
 import { batch, createEffect, createMemo, onCleanup, Show, startTransition } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Key } from "@solid-primitives/keyed"
@@ -15,6 +16,7 @@ import { Persistence } from "@/runtime/persistence/schema"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { ServerConnection, useServers } from "@/runtime/server/registry"
 import { useGlobal, type ServerCtx } from "@/runtime/server/runtime"
+import { archiveSessionFromMenu } from "@/session/archive-session"
 import { createSessionExporter } from "@/session/commands/export-session"
 import { useSessionTitleRegenerator } from "@/session/commands/regenerate-title"
 import { sessionTreeIDs } from "@/session/requests/session-request-tree"
@@ -338,6 +340,8 @@ export function PinnedSessionRow(props: {
 
   const dialog = useDialog()
 
+  const queryClient = useQueryClient()
+
   const exporter = createSessionExporter()
 
   const titleRegenerator = useSessionTitleRegenerator()
@@ -409,6 +413,29 @@ export function PinnedSessionRow(props: {
 
   const exportTarget = () => ({ server: props.item.server, sessionID: props.item.session.id })
 
+  const archive = () => {
+    const ctx = global.serverCtx(props.item.server)
+    if (!ctx) return
+    const conn = global.servers.list().find((entry) => ServerConnection.key(entry) === props.item.server)
+
+    void archiveSessionFromMenu({
+      ctx,
+      server: props.item.server,
+      session: props.item.session,
+      ...(conn === undefined ? {} : { conn }),
+      queryClient,
+    })
+      .then((archived) => {
+        if (archived) props.pins.unpin(props.item.server, props.item.session.id)
+      })
+      .catch((cause) => {
+        showToast({
+          title: language.t("common.requestFailed"),
+          description: errorMessage(cause, language.t("common.requestFailed")),
+        })
+      })
+  }
+
   const menu = (rename: () => void) => (
     <>
       <Menu.Item disabled={titleRegenerator.regenerating(exportTarget())} onSelect={rename}>
@@ -440,6 +467,12 @@ export function PinnedSessionRow(props: {
         <Menu.Item onSelect={props.onClose}>{language.t("common.closeTab")}</Menu.Item>
       </Show>
       <Menu.Separator />
+      <Menu.Item
+        disabled={!!props.item.session.parentID || props.item.session.time.archived !== undefined}
+        onSelect={archive}
+      >
+        {language.t("common.archive")}
+      </Menu.Item>
       <Menu.Item
         onSelect={() =>
           void dialog.show(() => (

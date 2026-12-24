@@ -16,6 +16,7 @@ import { errorMessage } from "@/shell/layout/helpers"
 import { showToast } from "@/shell/notifications/toast"
 import { sessionTreeIDs } from "@/session/requests/session-request-tree"
 import { sessionLabel } from "@/session/title"
+import { archiveSessionFromMenu } from "@/session/archive-session"
 import { createSessionExporter } from "@/session/commands/export-session"
 import { createSessionRenamer } from "@/session/commands/rename-session"
 import { useSessionTitleRegenerator } from "@/session/commands/regenerate-title"
@@ -132,6 +133,26 @@ export function ProjectSessionRow(props: {
     )
   }
 
+  const archive = () => {
+    const current = ctx()
+    if (!current) return
+    const server = props.server
+    const conn = connection()
+
+    void archiveSessionFromMenu({
+      ctx: current,
+      server,
+      session: props.session,
+      ...(conn === undefined ? {} : { conn }),
+      queryClient,
+    }).catch((cause) =>
+      showToast({
+        title: language.t("common.requestFailed"),
+        description: errorMessage(cause, language.t("common.requestFailed")),
+      }),
+    )
+  }
+
   return (
     <Menu.Context modal={false}>
       <Menu.Context.Trigger
@@ -229,6 +250,12 @@ export function ProjectSessionRow(props: {
             onExport={(format) => exporter.export(exportTarget(), format)}
           />
           <Menu.Separator />
+          <Menu.Item
+            disabled={!ctx() || !!props.session.parentID || props.session.time.archived !== undefined}
+            onSelect={archive}
+          >
+            {language.t("common.archive")}
+          </Menu.Item>
           <Menu.Item disabled={!ctx()} onSelect={() => dialog.show(() => <DeleteDialog />)}>
             {language.t("common.delete")}…
           </Menu.Item>

@@ -220,7 +220,8 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
   })
 
   const selectBranch = (id: string) => setSelectedID(id)
-  const openSession = (id: string) => ctx.tabs.open({ server: serverID(), id }, { focus: true })
+  const openSession = (id: string) =>
+    ctx.tabs.open({ server: serverID(), id }, { focus: true, conversation: true })
 
   const refresh = () => {
     sync.reset()
@@ -343,6 +344,7 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
         data-selected={selectedBranch()?.id === branch.id ? "true" : "false"}
         data-attention={attention ? "true" : "false"}
         data-status={branch.status}
+        data-archived={branch.archived ? "true" : "false"}
         onClick={() => selectBranch(branch.id)}
       >
         <span class="tmw-lane-label">
@@ -360,6 +362,12 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
               <span class="tmw-kind" data-kind={branch.kind}>
                 {kindLabel(branch.kind)}
               </span>
+              <Show when={branch.archived}>
+                <span class="tmw-archived-chip" title={ctx.t("workbench.timeline.archivedHint")}>
+                  <ctx.ui.Icon name="archive" size="small" />
+                  {ctx.t("workbench.timeline.archived")}
+                </span>
+              </Show>
               <span class="tmw-lane-elapsed">{formatElapsed(branch.elapsedMs)}</span>
             </span>
             <Show when={branch.subtitle}>
@@ -713,6 +721,7 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
                   class="tmw-lens"
                   data-kind={branch().kind}
                   data-status={branch().status}
+                  data-archived={branch().archived ? "true" : "false"}
                   aria-label={ctx.t("workbench.timeline.lens.kicker")}
                 >
                   <div class="tmw-lens-head">
@@ -729,6 +738,12 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
                       <span class="tmw-kind" data-kind={branch().kind}>
                         {kindLabel(branch().kind)}
                       </span>
+                      <Show when={branch().archived}>
+                        <span class="tmw-archived-chip" title={ctx.t("workbench.timeline.archivedHint")}>
+                          <ctx.ui.Icon name="archive" size="small" />
+                          {ctx.t("workbench.timeline.archived")}
+                        </span>
+                      </Show>
                       <Show when={branch().subtitle}>
                         <span class="tmw-lens-objective">{branch().subtitle}</span>
                       </Show>

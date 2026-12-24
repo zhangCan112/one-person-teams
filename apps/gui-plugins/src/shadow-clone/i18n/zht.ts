@@ -34,7 +34,7 @@ export default {
   "policy.cacheTitle": "前綴快取影響",
   "policy.cache":
     "影分身模式在工作階段開始前選定、開始時鎖定，因此首個請求即攜帶最終 system prompt（含 shadow-clone:policy）與工具配置，不會在工作階段中途重建前綴；動態工作狀態也不會進入固定策略文字。",
-  "policy.worktree": "目前版本共用同一工作目錄；worktree 分配僅作為預留介面，shadow-clone:policy 不包含 worktree。",
+  "policy.worktree": "預設共用同一個工作目錄。派發並行 Agent 前先判斷修改範圍是否衝突；有衝突但仍需並行時，每個 Agent 使用獨立 worktree，完成後合併結果並清理 worktree。",
   "policy.loading": "正在讀取提示詞變更…",
   "policy.failed": "無法從伺服器讀取提示詞變更。",
   "policy.retry": "重試",
@@ -209,6 +209,9 @@ export default {
   "workbench.timeline.status.completed": "已完成",
   "workbench.timeline.status.failed": "失敗",
   "workbench.timeline.status.interrupted": "已中斷",
+
+  "workbench.timeline.archived": "會話已歸檔",
+  "workbench.timeline.archivedHint": "此會話已歸檔；仍可開啟檢視完整對話。",
 
   "workbench.timeline.ghost.fork": "繼承主會話前綴",
   "workbench.timeline.ghost.fresh": "全新上下文 · 不繼承",

@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack, type JSX, type Ref } from "solid-js"
 import { createStore } from "solid-js/store"
+import { useQueryClient } from "@tanstack/solid-query"
 import { Predicate } from "effect"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
@@ -14,6 +15,8 @@ import { displayName, ProjectAvatar } from "@opt-harness/ui/project-avatar"
 import { SessionTabAvatarView } from "@/shell/layout/session-tab-avatar"
 import type { SessionInfo } from "@opencode/client/promise"
 import { showToast } from "@/shell/notifications/toast"
+import { errorMessage } from "@/shell/layout/helpers"
+import { archiveSessionFromMenu } from "@/session/archive-session"
 import { createSessionExporter } from "@/session/commands/export-session"
 import { useSessionTitleRegenerator } from "@/session/commands/regenerate-title"
 import { SessionCopyMenu } from "@/session/session-copy-menu"
@@ -124,6 +127,27 @@ export function TabNavItem(
 
   const exporter = createSessionExporter()
   const titleRegenerator = useSessionTitleRegenerator()
+  const queryClient = useQueryClient()
+
+  const archiveSession = () => {
+    const session = props.session
+    const ctx = serverCtx()
+    if (!session || !ctx) return
+    const conn = servers.list.find((item) => ServerConnection.key(item) === props.server)
+
+    void archiveSessionFromMenu({
+      ctx,
+      server: props.server,
+      session,
+      ...(conn === undefined ? {} : { conn }),
+      queryClient,
+    }).catch((cause) =>
+      showToast({
+        title: language.t("common.requestFailed"),
+        description: errorMessage(cause, language.t("common.requestFailed")),
+      }),
+    )
+  }
 
   const regeneratingTitle = () =>
     !!props.session && titleRegenerator.regenerating({ server: props.server, sessionID: props.session.id })
@@ -708,6 +732,14 @@ export function TabNavItem(
                 onCloseAfter={props.onCloseAfter}
               />
               <Menu.Separator />
+              <Menu.Item
+                disabled={
+                  !props.session || !!props.session.parentID || props.session.time.archived !== undefined || !serverCtx()
+                }
+                onSelect={archiveSession}
+              >
+                {language.t("common.archive")}
+              </Menu.Item>
               <Menu.Item disabled={!props.session} onSelect={props.onDelete}>
                 {language.t("common.delete")}…
               </Menu.Item>

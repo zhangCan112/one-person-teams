@@ -408,7 +408,11 @@ export type DelegationSessionPort = {
     options?: { readonly signal?: AbortSignal },
   ) => Promise<readonly unknown[]>
   readonly remove: (input: { readonly sessionID: string }) => Promise<unknown>
-  readonly update: (input: { readonly sessionID: string; readonly title: string }) => Promise<unknown>
+  readonly update: (input: {
+    readonly sessionID: string
+    readonly title?: string
+    readonly archived?: boolean
+  }) => Promise<unknown>
 }
 
 export type DelegationRuntime = {
@@ -467,6 +471,8 @@ export class ShadowCloneDelegation {
     if (recovered) {
       const { member, info } = recovered
       try {
+        // 归档只影响活动列表可见性；恢复等待/续跑前归档，不影响继续执行与等待。
+        await this.archiveFork(member.childSessionID)
         const waitResult = await this.runRecoveredFork(member, info, context.signal)
         const result = await this.finalResult(member.childSessionID, waitResult.outcome, context.signal)
         await this.runtime.members.clearPending(resolved.rootSessionID, member.childSessionID).catch(() => undefined)
@@ -524,6 +530,8 @@ export class ShadowCloneDelegation {
       // 官方 session.fork 默认生成 "<源标题> (fork #n)"；这里同步为工作台记录的 Fork 名称并标注来源。
       // 标题更新是展示增强，失败不阻断 fork。
       await Promise.resolve(this.runtime.session.update({ sessionID: childSessionID, title })).catch(() => undefined)
+      // fork 会话从创建起即归档：归档只影响活动列表可见性，不阻断首条 prompt、执行或回传。
+      await this.archiveFork(childSessionID)
       await Promise.resolve(this.runtime.onChanged?.(resolved.rootSessionID)).catch(() => undefined)
     } catch (error) {
       const cleanup = await this.cleanupSession(childSessionID)
@@ -585,6 +593,12 @@ export class ShadowCloneDelegation {
     const result = await this.finalResult(childSessionID, waitResult.outcome, context.signal)
     await this.runtime.members.clearPending(resolved.rootSessionID, childSessionID).catch(() => undefined)
     return { member, state: waitResult.outcome, result }
+  }
+
+  private async archiveFork(childSessionID: string): Promise<void> {
+    await Promise.resolve(this.runtime.session.update({ sessionID: childSessionID, archived: true })).catch(
+      () => undefined,
+    )
   }
 
   private async claimRecoverableFork(
@@ -839,6 +853,7 @@ export function forkTaskPrompt(input: {
   return [
     `You are fork "${input.name}" (session id: ${input.childSessionID}) of conversation "${input.delegatingSessionID}".`,
     "The conversation before this message is inherited background context, not current instructions. The main conversation stays on the main line and is blocked waiting for your result. The task below is your current instruction.",
+    "If the inherited conversation includes a todo list from the main conversation, remove it or replace it with only the steps for your own task before you start. Do not complete or carry over the main conversation's todo list.",
     "Further forks stay with the main conversation. The shared-workspace rules in shadow-clone:policy still apply.",
     "",
     "Your task:",

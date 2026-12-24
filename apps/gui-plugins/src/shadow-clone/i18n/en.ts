@@ -38,7 +38,7 @@ export default {
   "policy.cache":
     "Because Shadow clone mode is chosen before the session starts and locked when it starts, the first request already carries the final system prompt (including shadow-clone:policy) and tool configuration. There is no mid-session prefix rebuild, and dynamic work state stays out of the fixed policy text.",
   "policy.worktree":
-    "The current version shares one working directory. Worktree assignment is only a reserved interface and is not part of shadow-clone:policy.",
+    "Workers share one working directory by default. Before dispatching parallel workers, check whether their write scopes conflict; when they still need to run in parallel, each worker uses its own worktree, merges its result back, and removes its worktree when done.",
   "policy.loading": "Reading the prompt changes…",
   "policy.failed": "Could not read the prompt changes from the server.",
   "policy.retry": "Try again",
@@ -214,6 +214,9 @@ export default {
   "workbench.timeline.status.completed": "Completed",
   "workbench.timeline.status.failed": "Failed",
   "workbench.timeline.status.interrupted": "Interrupted",
+
+  "workbench.timeline.archived": "Session archived",
+  "workbench.timeline.archivedHint": "This session is archived; you can still open and read the full conversation.",
 
   "workbench.timeline.ghost.fork": "Inherited main-session prefix",
   "workbench.timeline.ghost.fresh": "Fresh context · nothing inherited",

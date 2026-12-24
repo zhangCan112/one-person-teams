@@ -329,6 +329,28 @@
   color: var(--tmw-teal);
 }
 
+.tmw-archived-chip {
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  border: 1px solid var(--tmw-border-strong);
+  border-radius: 4px;
+  background: var(--tmw-weak);
+  color: var(--tmw-muted);
+  font-size: 9.5px;
+  line-height: 15px;
+  white-space: nowrap;
+  flex: none;
+}
+
+.tmw-archived-chip svg {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+
 .tmw-status-dot {
   width: 6px;
   height: 6px;

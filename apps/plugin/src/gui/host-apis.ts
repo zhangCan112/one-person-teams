@@ -1653,6 +1653,11 @@ export interface Tabs {
        * false: the tab opens in the background.
        */
       readonly focus?: boolean
+      /**
+       * Shows the session's conversation page instead of the page its tab last showed, such as a panel page. Applies
+       * only with `focus`. Defaults to false.
+       */
+      readonly conversation?: boolean
     },
   ): void
   /**

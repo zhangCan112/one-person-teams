@@ -12,7 +12,7 @@
 
 - `apps/app/src/home/model.ts` — 首页控制器，组合项目、会话和搜索
 - `apps/app/src/home/machine.ts` — 服务器与项目选择状态
-- `apps/app/src/home/sessions/` — 会话分组、行、搜索、打开、归档、删除确认、导出菜单（JSON / Markdown 子菜单）
+- `apps/app/src/home/sessions/` — 会话分组、行、搜索、打开、归档（行右键菜单与 `archiveHomeSession`）、删除确认、导出菜单（JSON / Markdown 子菜单）
 - `apps/app/src/home/projects/` — 项目列、导入、浏览目录、右键菜单、图标、落地页
 - `apps/app/src/home/scroll.ts` — 首页滚动与外部滚动条
 - `apps/app/src/shell/state/layout.tsx` — `layout.home.selection` 等跨页选择的存放处

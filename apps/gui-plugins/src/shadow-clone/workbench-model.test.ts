@@ -199,6 +199,23 @@ describe("team workbench model", () => {
     expect(lineage(model, "sub-1").map((node) => node.id)).toEqual(["root", "fork-1", "sub-1"])
   })
 
+  test("projects archived session state onto workbench nodes", () => {
+    const archivedSessions = sessions.map((item) =>
+      item.id === "fork-1" ? { ...item, time: { ...item.time, archived: 99 } } : item,
+    )
+    const model = buildWorkbenchModel({
+      snapshot,
+      currentSessionID: "root",
+      sessions: archivedSessions,
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+
+    expect(model.nodes.get("fork-1")?.archived).toBe(true)
+    expect(model.nodes.get("root")?.archived).toBe(false)
+  })
+
   test("flattens nested branches with running nodes expanded and filters/search", () => {
     const model = buildWorkbenchModel({
       snapshot,

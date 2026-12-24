@@ -549,9 +549,15 @@ export function createHomeSessionsController(home: HomeController) {
         await archiveHomeSession({
           server: ServerConnection.key(conn),
           session,
-          // TODO: Restore archiving when the V2 client exposes a session archive API.
-          archive: async (_sessionID) => Promise.reject(new Error("Session archiving is unavailable")),
-          remove() {},
+          archive: (sessionID) => ctx.sdk.api.session.update({ sessionID, archived: true }),
+          remove: () => {
+            queryClient.setQueryData<SessionInfo[]>(["home-sessions", conn], (current) =>
+              current?.filter((item) => item.id !== session.id),
+            )
+            for (const queryKey of ["home-sessions", "inbox-sessions", "inbox-archived-sessions"]) {
+              void queryClient.invalidateQueries({ queryKey: [queryKey, conn], exact: true })
+            }
+          },
           onError: (cause) =>
             showToast({
               title: language.t("common.requestFailed"),

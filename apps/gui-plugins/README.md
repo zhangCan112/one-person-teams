@@ -369,7 +369,7 @@ prepare the created Session before its first request can register a `BuiltinProm
 | `ctx.desktop`                | `Desktop \| undefined`                                                             | Desktop-only: reveal, launch, installed, zoom, pick files        |
 | `ctx.dialogs`                | `Dialogs`                                                                          | `open`, `confirm`, `alert`, `prompt`, `select`; close with owner |
 | `ctx.toast`                  | `Toasts`                                                                           | Toasts that close when the plugin goes away                      |
-| `ctx.tabs`                   | `Tabs`                                                                             | The shell's tab strip: list, open, show, move and close tabs     |
+| `ctx.tabs`                   | `Tabs`                                                                             | The shell's tab strip: list, open (optionally focusing the conversation page), show, move and close tabs |
 | `ctx.attention`              | `Attention`                                                                        | System notifications and sounds, per the user's settings         |
 | `ctx.commands`               | `Commands`                                                                         | Runs a published or app command, as the palette does             |
 | `ctx.links`                  | `Links`                                                                            | Opens a local link, or checks it exists, with the best handler   |

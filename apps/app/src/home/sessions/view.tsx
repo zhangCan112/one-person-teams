@@ -945,6 +945,12 @@ function HomeSessionRow(
               onExport={(format) => props.onExportSession(props.server, props.record.session, format)}
             />
             <Menu.Separator />
+            <Menu.Item
+              disabled={!!props.record.session.parentID}
+              onSelect={() => void props.onArchiveSession(props.record.session)}
+            >
+              {props.language.t("common.archive")}
+            </Menu.Item>
             <Menu.Item onSelect={() => props.onDeleteSession(props.server, props.record.session)}>
               {props.language.t("common.delete")}…
             </Menu.Item>

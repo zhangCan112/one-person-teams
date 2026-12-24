@@ -21,7 +21,7 @@
 - `apps/app/src/session/header/` — 头部动作、适配测量、工作指示器
 - `apps/app/src/session/commands/` — 会话命令（导出 JSON / Markdown、分叉、跳转、重命名、重新生成标题）
 - `apps/app/src/session/session-export-menu.tsx` — 会话菜单里的 `Export` 子菜单（JSON / Markdown）
-- `apps/app/src/session/` 根目录 — `fork*`、`revert*`、`handoff*`、`delete-machine.ts`、`session-copy-menu.tsx` 等会话操作
+- `apps/app/src/session/` 根目录 — `fork*`、`revert*`、`handoff*`、`delete-machine.ts`、`session-copy-menu.tsx`、`archive-session.ts`（行右键菜单的统一归档动作：调用公开 HTTP API、刷新缓存列表并关闭标签）等会话操作
 - `apps/app/src/session/route-error.tsx`、`server-unavailable-panel.tsx` — 找不到会话、server 不可用、登录失效
 
 ## 数据

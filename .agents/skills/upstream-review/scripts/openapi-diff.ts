@@ -1,22 +1,15 @@
-// 结构化对比上游两份 openapi.json。用法：bun openapi-diff.ts <旧标签> <新标签>
-// 例：bun openapi-diff.ts v2.4.6 v2.5.1
-// 输出六块：新增/删除路径、既有路径方法集合变化、新增/删除 schema、既有 schema 顶层属性变化。
-// 已知局限：顶层属性对比看不见枚举值变化与深层嵌套；事件定义文件要单独逐字节比较（见 references/method-openapi.md）。
-const repo = "https://raw.githubusercontent.com/anomalyco/opencode"
-
-const [oldTag, newTag] = process.argv.slice(2)
-if (!oldTag || !newTag) {
-  console.error("用法：bun openapi-diff.ts <旧标签> <新标签>")
-  process.exit(1)
-}
-
+// 结构化对比上游两份 openapi.json；`--schema <标签> <schema 名>` 打印单个 schema 的完整 JSON。
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
+const repo = "https://raw.githubusercontent.com/anomalyco/opencode"
 const cacheDir = join(process.env.TEMP ?? ".", "opencode")
+const usage = "用法：bun openapi-diff.ts <旧标签> <新标签> | --schema <标签> <schema 名>"
+const normalizeTag = (tag: string) => (tag.startsWith("v") ? tag : `v${tag}`)
 
-async function load(tag: string) {
-  // 先读缓存（方法文档的工作流会把拉过的文件存这里），bun 的 fetch 抖动就不影响重跑。
+async function load(input: string) {
+  const tag = normalizeTag(input)
+  // 先读缓存，bun 的 fetch 抖动就不影响重跑。
   const cache = join(cacheDir, `openapi-${tag}.json`)
   if (existsSync(cache)) {
     console.log(`[${tag}] 用缓存 ${cache}`)
@@ -42,6 +35,32 @@ async function load(tag: string) {
   }
   throw new Error("unreachable")
 }
+
+const args = process.argv.slice(2)
+if (args[0] === "--schema") {
+  const [, input, name] = args
+  if (!input || !name) {
+    console.error(usage)
+    process.exit(1)
+  }
+  const doc = await load(input)
+  const schema = doc.components?.schemas?.[name]
+  if (!schema) {
+    const examples = Object.keys(doc.components?.schemas ?? {}).slice(0, 5).join("，")
+    console.error(`schema ${name} 不存在于 ${normalizeTag(input)}（例如：${examples}）`)
+    process.exit(1)
+  }
+  console.log(JSON.stringify(schema, null, 2))
+  process.exit(0)
+}
+
+const [oldInput, newInput] = args
+if (!oldInput || !newInput) {
+  console.error(usage)
+  process.exit(1)
+}
+const oldTag = normalizeTag(oldInput)
+const newTag = normalizeTag(newInput)
 
 const a = await load(oldTag)
 const b = await load(newTag)
@@ -113,6 +132,10 @@ for (const name of common(sa, sb)) {
   }
 }
 if (!propChanges) console.log("(无)")
+
+console.log("\n=== 局限（结论里要交代）===")
+console.log("- 只对比路径、方法集合与 schema 顶层属性：看不见枚举值、required/union、深层嵌套和参数变化。")
+console.log("- 事件定义文件不在 openapi 里，需另做逐字节比较。")
 
 function countOps(doc: any): number {
   let n = 0
