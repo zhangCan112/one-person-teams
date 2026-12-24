@@ -18,6 +18,7 @@ import {
 import { chordStrokes } from "@/shell/commands/keymap"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePluginHost } from "@/runtime/plugin/host"
+import { isPromptShortcutId, isValidPromptShortcut } from "@/composer/prompt-shortcuts"
 import { useSettings } from "@/settings/model"
 import { SettingsList } from "@/settings/list"
 import { SettingsSearchEmpty } from "@/settings/search-empty"
@@ -373,6 +374,15 @@ export function createKeybindSettingsController(
       return
     }
 
+    if (effect.type === "notify.prompt-modifier-required") {
+      notify({
+        title: language.t("settings.shortcuts.promptNeedsModifier.title"),
+        description: language.t("settings.shortcuts.promptNeedsModifier.description"),
+      })
+
+      return
+    }
+
     notify({
       title: language.t("settings.shortcuts.conflict.title"),
       description: language.t("settings.shortcuts.conflict.description", {
@@ -407,7 +417,11 @@ export function createKeybindSettingsController(
 
     if (!stroke) return { kind: "modifier-only" }
 
+    const id = selectCapturingKeybind(untrack(captureState))
     const prefix = selectCapturePrefix(untrack(captureState))
+
+    if (id && isPromptShortcutId(id) && !prefix && !isValidPromptShortcut(stroke))
+      return { kind: "prompt-modifier-required" }
 
     return { kind: "stroke", stroke, conflictTitles: conflictsFor(prefix ? `${prefix} ${stroke}` : stroke) }
   }
@@ -452,9 +466,14 @@ export function createKeybindSettingsController(
       prefix: () => format(selectCapturePrefix(captureState())),
       /** Whether the row offers + to add a key to its shortcut: it was just saved and has room for another. */
       extendable: (id: string) =>
-        selectExtendableKeybind(captureState()) === id && chordStrokes(firstCombo(id)).length < MAX_CHORD_STROKES,
-      extend: (id: string) =>
-        dispatch({ type: "capture.extended", id, chord: firstCombo(id), pageActive: pageActive() }),
+        !isPromptShortcutId(id) &&
+        selectExtendableKeybind(captureState()) === id &&
+        chordStrokes(firstCombo(id)).length < MAX_CHORD_STROKES,
+      extend: (id: string) => {
+        // Prompt shortcuts are single strokes; the composer matches them one key at a time.
+        if (isPromptShortcutId(id)) return
+        dispatch({ type: "capture.extended", id, chord: firstCombo(id), pageActive: pageActive() })
+      },
       toggle: (id: string) => dispatch({ type: "capture.toggled", id, pageActive: pageActive() }),
       unbind: (id: string) => dispatch({ type: "unbind.clicked", id }),
     },

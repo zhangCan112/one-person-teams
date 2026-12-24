@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, on, onCleanup, untrack, type Ac
 import { unwrap } from "solid-js/store"
 import { useFilteredList } from "@opt-harness/ui/hooks"
 import { abort } from "@opencode/util/abort"
+import type { PromptShortcutBindings, PromptSubmitOptions } from "../prompt-shortcuts"
 import { createComposerAttachments, type ComposerAttachmentConfig } from "../attachments/attachments"
 import type { Upload } from "../attachments/uploads"
 import { resolveBlobUrl } from "@/runtime/persistence/drafts"
@@ -75,11 +76,13 @@ export type ComposerEditorView = {
     canSubmit?: Accessor<boolean>
     working?: Accessor<boolean>
     queue?: ComposerQueue
-    /** The quote comment editor's Mod+Enter send, which takes the composer's Mod+Enter delivery. */
+    /** The quote comment editor's alternate send, which takes the composer's alternate delivery. */
     quote?: ComposerCommentSend
-    /** A plugin comment editor's send, which takes the follow-up behavior the composer's Enter uses. */
+    /** A plugin comment editor's send, which takes the follow-up behavior the composer's default send uses. */
     comment?: ComposerCommentSend
-    onSubmit: (options?: { alternate?: boolean; first?: boolean }) => void
+    /** The effective keybinds of the configurable send and newline actions. */
+    shortcuts?: Accessor<PromptShortcutBindings>
+    onSubmit: (options?: PromptSubmitOptions) => void
     onStop: () => void
   }
   shell?: {
@@ -819,7 +822,7 @@ export function createComposerEditor(input: {
     openShell() {
       dispatch({ type: "mode.shell" })
     },
-    submit(options?: { alternate?: boolean; first?: boolean }) {
+    submit(options?: PromptSubmitOptions) {
       if (input.view.submit.available?.() === false) return
 
       if (input.view.draftOnly) return

@@ -68,6 +68,7 @@ import {
   transitionEditorSync,
 } from "./machine"
 import { composerHistoryPreviewHeight, composerPopoverActiveID, isComposerPopoverOpen } from "../suggestions/machine"
+import { DEFAULT_PROMPT_SHORTCUT_BINDINGS, promptKeyIntent } from "../prompt-shortcuts"
 import { QuoteCommentEditor } from "./quote-comment"
 import { MinimalConfigControl } from "../minimal-control"
 import { selectQuoteCommentView, type QuoteCommentController } from "../quote-comment-machine"
@@ -253,6 +254,10 @@ export function ComposerEditor(props: ComposerEditorProps) {
 
     if (step.render) renderComposerEditor(editor, parts)
   })
+
+  const promptShortcuts = createMemo(
+    () => props.controller.view.submit.shortcuts?.() ?? DEFAULT_PROMPT_SHORTCUT_BINDINGS,
+  )
 
   // Kept out of JSX: an inline ternary prop compiles to a memo created on every read, and the popover reads
   // search from a ResizeObserver callback, where that memo has no owner and is never disposed.
@@ -448,21 +453,25 @@ export function ComposerEditor(props: ComposerEditorProps) {
                   return
                 }
 
-                // Safari delivers the Enter that confirms an IME candidate after compositionend, so only its
-                // keyCode 229 shows it belongs to the composition.
-                if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
-                  event.preventDefault()
+                const intent = promptKeyIntent(event, { keybinds: promptShortcuts(), touch: touch() })
 
-                  if (event.repeat) return
-                  // On touch, Cmd+Return is the touch bar's primary action, since plain Return cannot send.
-                  props.controller.submit(
-                    !touch() && event.altKey && !mod
-                      ? { first: true }
-                      : mod && !touch()
-                        ? { alternate: true }
-                        : undefined,
-                  )
+                if (intent.type === "pass") return
+                // Plain Enter and Shift+Enter already insert the flat line break through their native beforeinput path.
+                const nativeNewline =
+                  intent.type === "newline" && event.key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey
+
+                if (nativeNewline) return
+                event.preventDefault()
+
+                if (intent.type === "ignore") return
+
+                if (intent.type === "newline") {
+                  document.execCommand("insertLineBreak")
+
+                  return
                 }
+
+                props.controller.submit(intent.options)
               }}
               // The editor holds one flat run of text, mentions and <br>s. A touch keyboard's Return arrives as a
               // paragraph, which would wrap the next line in a <div> the parser joins without a newline; replace it

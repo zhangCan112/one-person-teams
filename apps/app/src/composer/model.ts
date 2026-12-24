@@ -16,6 +16,7 @@ import { selectionFromLines, type SelectedLineRange, useFile } from "@/workspace
 import { useComments } from "@/composer/comments"
 import { useCommand } from "@/shell/commands/command"
 import { useLanguage } from "@/runtime/i18n/language"
+import { useSettings } from "@/settings/model"
 import { usePluginHost } from "@/runtime/plugin/host"
 import { usePluginAttachment } from "@/runtime/plugin/host-apis"
 import { usePlatform } from "@/runtime/platform/platform"
@@ -44,6 +45,7 @@ import { composerSubmitView } from "./machine"
 import { isComposerPopoverOpen } from "./suggestions/machine"
 import { useAttachmentDestination } from "./attachments/destination"
 import { parseClientSlashCommand } from "./client-slash-command"
+import { PROMPT_SHORTCUT_ORDER, PROMPT_SHORTCUTS, promptShortcutBindings } from "./prompt-shortcuts"
 
 const NO_ATTACHMENTS: ComposerAttachment[] = []
 
@@ -87,6 +89,14 @@ const sendFailedTitle = {
   prompt: "prompt.toast.promptSendFailed.title",
 } as const
 
+const promptShortcutTitle = {
+  first: "session.queue.first",
+  inPlace: "command.prompt.submit.inPlace",
+  alternate: "command.prompt.submit.alternate",
+  submit: "command.prompt.submit",
+  newline: "command.prompt.newline",
+} as const
+
 export function createComposerModel(adapter: ComposerAdapter, options?: { queue?: ComposerQueue }): ComposerModel {
   const sdk = useWorkspaceLocation()
   const data = useData()
@@ -101,6 +111,7 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
   const comments = useComments()
   const dialog = useDialog()
   const command = useCommand()
+  const settings = useSettings()
   const language = useLanguage()
   const platform = usePlatform()
   const serverSDK = useServerSDK()
@@ -469,6 +480,7 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
   })
 
   const submitView = createMemo(() => composerSubmitView(submission.state()))
+  const promptShortcuts = createMemo(() => promptShortcutBindings(settings.keybinds.all()))
 
   const commentSendable = () =>
     available() && !adapter.controls().model.loading && submitView().canSubmit && !options?.queue?.undoing()
@@ -683,6 +695,7 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
         canSubmit: () => submitView().canSubmit,
         working: adapter.working,
         queue: options?.queue,
+        shortcuts: promptShortcuts,
         quote:
           adapter.kind === "active-session"
             ? {
@@ -777,6 +790,15 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
         (event.key === "Escape" && (!!options?.queue?.editing() || mode() === "shell")),
       onSelect: () => void submission.stop(),
     },
+    ...PROMPT_SHORTCUT_ORDER.map((action) => ({
+      id: PROMPT_SHORTCUTS[action].id,
+      title: language.t(promptShortcutTitle[action]),
+      section: "prompt" as const,
+      keybind: PROMPT_SHORTCUTS[action].keybind,
+      // The editor resolves these itself after its suggestion and history handlers; a global binding on Enter or a
+      // printable key would steal them first.
+      disabled: true,
+    })),
   ])
 
   // SAFETY: the `model` getter defined on the controller above completes `ComposerModel`.

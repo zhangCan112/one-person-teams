@@ -17,6 +17,14 @@ function setup(overrides: Record<string, string> = {}, plugins?: ReadonlySet<str
             { id: "session.alpha", title: "Alpha", keybind: "mod+a" },
             { id: "session.beta", title: "Beta", keybind: "mod+b" },
             { id: "session.chord", title: "Chord", keybind: "mod+k mod+c" },
+            { id: "prompt.submit", title: "Send prompt", keybind: "enter", section: "prompt" },
+            {
+              id: "prompt.submit.alternate",
+              title: "Send the other way",
+              keybind: "mod+enter",
+              section: "prompt",
+            },
+            { id: "prompt.newline", title: "Insert newline", keybind: "shift+enter", section: "prompt" },
             { id: "acme.open", plugin: "acme", title: "Open Acme", section: "session" },
           ],
           options: [],
@@ -190,6 +198,29 @@ describe("keybind settings controller", () => {
     state.controller.settings.reset()
     expect(state.resets()).toBe(1)
     expect(state.notifications[0]?.title).toBe("settings.shortcuts.reset.toast.title")
+
+    state.dispose()
+  })
+
+  test("prompt shortcuts require a modifier or Enter, conflict with other prompt actions, and stay single strokes", () => {
+    const state = setup()
+
+    state.controller.capture.toggle("prompt.submit")
+    document.dispatchEvent(key("j"))
+    expect(state.changes).toEqual([])
+    expect(state.controller.capture.active()).toBe("prompt.submit")
+    expect(state.notifications.at(-1)?.title).toBe("settings.shortcuts.promptNeedsModifier.title")
+
+    document.dispatchEvent(modKey("Enter"))
+    expect(state.changes).toEqual([])
+    expect(state.controller.capture.active()).toBe("prompt.submit")
+    expect(state.notifications.at(-1)?.title).toBe("settings.shortcuts.conflict.title")
+
+    document.dispatchEvent(modKey("j"))
+    expect(state.changes).toEqual([["prompt.submit", "mod+j"]])
+    expect(state.controller.capture.extendable("prompt.submit")).toBe(false)
+    state.controller.capture.extend("prompt.submit")
+    expect(state.controller.capture.prefix()).toBe("")
 
     state.dispose()
   })

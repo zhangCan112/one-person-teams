@@ -230,6 +230,16 @@ describe("composer submit machine", () => {
       effects: [{ type: "submit.retry", alternate: false, done }],
     })
 
+    const heldInPlace = replay([
+      { type: "submit", snapshot: snapshot({ selection: undefined, loading: true, inPlace: true }), done },
+    ]).state
+    expect(
+      transitionComposerSubmit(heldInPlace, { type: "hold.loaded", attempt: 1, selection, commands: [] }),
+    ).toEqual({
+      state: { type: "idle", attempt: 1 },
+      effects: [{ type: "submit.retry", alternate: false, inPlace: true, done }],
+    })
+
     // Elsewhere, Stop interrupts the session, and unmounting leaves the send to finish in the promoted Session.
     expect(transitionComposerSubmit(states.preparing, { type: "stop" })).toEqual({
       state: states.preparing,

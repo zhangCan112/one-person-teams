@@ -39,6 +39,7 @@ import {
   type SubmitSnapshot,
 } from "./machine"
 import { retryFingerprint } from "./retry"
+import type { PromptSubmitOptions } from "./prompt-shortcuts"
 import {
   SERVER_PROMPT_STATUS,
   transitionPromptStatus,
@@ -211,7 +212,11 @@ export function createComposerSubmit(input: ComposerSubmitInput) {
     }
 
     if (effect.type === "submit.retry")
-      return dispatch({ type: "submit", snapshot: snapshot(input, effect.alternate, effect.first), done: effect.done })
+      return dispatch({
+        type: "submit",
+        snapshot: snapshot(input, effect.alternate, effect.first, effect.inPlace),
+        done: effect.done,
+      })
 
     if (effect.type === "hold.show") {
       input.adapter.beforeSubmit?.()
@@ -229,7 +234,7 @@ export function createComposerSubmit(input: ComposerSubmitInput) {
       return dispatch({
         type: "hold.cleared",
         attempt: effect.attempt,
-        cleared: clearComposer(input, effect.snapshot.draft, "prompt").cleared,
+        cleared: clearComposer(input, effect.snapshot.draft, "prompt", effect.snapshot.inPlace).cleared,
       })
     }
 
@@ -379,13 +384,13 @@ export function createComposerSubmit(input: ComposerSubmitInput) {
 
   return {
     state,
-    submit(event: globalThis.Event, options?: { alternate?: boolean; first?: boolean }) {
+    submit(event: globalThis.Event, options?: PromptSubmitOptions) {
       event.preventDefault()
 
       return new Promise<void>((resolve) =>
         dispatch({
           type: "submit",
-          snapshot: snapshot(input, options?.alternate ?? false, options?.first),
+          snapshot: snapshot(input, options?.alternate ?? false, options?.first, options?.inPlace),
           done: () => resolve(),
         }),
       )
@@ -432,7 +437,7 @@ function cloneContextItem(item: ComposerSubmission["context"][number]): Composer
   return { ...item, selection: item.selection ? { ...item.selection } : undefined }
 }
 
-function snapshot(input: ComposerSubmitInput, alternate: boolean, first = false): SubmitSnapshot {
+function snapshot(input: ComposerSubmitInput, alternate: boolean, first = false, inPlace = false): SubmitSnapshot {
   const target = input.adapter.state
   const prompt = clonePrompt(target.current())
   const text = submissionText(prompt)
@@ -461,6 +466,7 @@ function snapshot(input: ComposerSubmitInput, alternate: boolean, first = false)
     alternate,
     delivery: queueFirst ? "queue" : (input.delivery?.(alternate) ?? "steer"),
     first: queueFirst,
+    inPlace: inPlace || undefined,
     selection: currentSelection(input),
     minimal: target.minimal.current(),
     loading: input.adapter.controls().model.loading,
@@ -521,7 +527,7 @@ function clearSubmission(
   gate: Gate | undefined,
 ) {
   const held = effect.cleared
-  const clear = held ? undefined : clearComposer(input, effect.draft, effect.kind.type)
+  const clear = held ? undefined : clearComposer(input, effect.draft, effect.kind.type, effect.value.inPlace)
 
   // A held prompt cleared the composer at Enter, so what it goes back to is read only once the send fails. A
   // cancelled send comes back as a cancelled hold does: in front of a draft typed since, not dropped for it.
@@ -556,9 +562,9 @@ function clearSubmission(
 
 // Returns the cleared composer, which a failed send restores only while it is unchanged, and any follow-up already
 // typed into a promoted new-session composer.
-function clearComposer(input: ComposerSubmitInput, draft: CapturedDraft, kind: SubmissionKind["type"]) {
+function clearComposer(input: ComposerSubmitInput, draft: CapturedDraft, kind: SubmissionKind["type"], inPlace = false) {
   const target = draft.target
-  input.adapter.submitted()
+  input.adapter.submitted(inPlace ? { inPlace: true } : undefined)
 
   if (kind === "prompt") {
     // Like the TUI, sent context goes with the prompt rather than riding along on the next one.

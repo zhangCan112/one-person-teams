@@ -19,6 +19,8 @@ export type ComposerSubmission = {
   selection: ComposerSelection
   delivery: ComposerDelivery
   first?: boolean
+  /** Sent without asking the timeline to scroll to the bottom. */
+  inPlace?: boolean
   minimal?: MinimalConfig
 }
 
@@ -107,6 +109,7 @@ export type SubmitSnapshot = {
   mode: "normal" | "shell"
   alternate: boolean
   first?: boolean
+  inPlace?: boolean
   delivery: ComposerDelivery
   selection: ComposerSelection | undefined
   minimal?: MinimalConfig
@@ -169,7 +172,7 @@ export type ComposerSubmitEffect =
    * already gave up for it comes back.
    */
   | { type: "send.cancel"; attempt: number }
-  | { type: "submit.retry"; alternate: boolean; first?: boolean; done: SubmitDone }
+  | { type: "submit.retry"; alternate: boolean; first?: boolean; inPlace?: boolean; done: SubmitDone }
   /** Shows a held prompt in its Session's timeline and clears the composer it came from. */
   | { type: "hold.show"; attempt: number; session: ComposerSession; snapshot: SubmitSnapshot }
   /** Removes a cancelled held prompt from the timeline and returns it to the composer it left. */
@@ -275,6 +278,7 @@ export function transitionComposerSubmit(
             type: "submit.retry",
             alternate: state.snapshot.alternate,
             first: state.snapshot.first,
+            inPlace: state.snapshot.inPlace,
             done: state.done,
           },
         ],
@@ -453,6 +457,7 @@ function prepare(
     selection,
     delivery: snapshot.delivery,
     first: snapshot.first,
+    inPlace: snapshot.inPlace,
     minimal: snapshot.minimal,
   }
 

@@ -72,8 +72,8 @@ export function Composer(props: {
         controls={props.controls}
         attachKeybind={command.keybindParts("file.attach")}
         attachShortcut={command.keybind("file.attach")}
-        alternateKeybind={[formatKeybind("mod", language.t), "↵"]}
-        queueFirstKeybind={[formatKeybind("alt", language.t), "↵"]}
+        alternateKeybind={command.keybindParts("prompt.submit.alternate")}
+        queueFirstKeybind={command.keybindParts("prompt.submit.first")}
         queueFirstLabel={language.t("session.queue.first")}
         exitShellKeybind={[formatKeybind("esc", language.t)]}
         suggestionBoundary={props.suggestionBoundary}

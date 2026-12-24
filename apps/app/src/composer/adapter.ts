@@ -46,6 +46,8 @@ export type ComposerSelection = {
 
 export type ComposerDelivery = "steer" | "queue"
 
+export type ComposerSubmittedOptions = { inPlace?: boolean }
+
 // Contract between the composer and the session prompt queue. The session
 // owns the queue (pending inbox items); the composer only asks which delivery
 // a submit should use and delegates edit confirmation while a queued prompt
@@ -135,7 +137,7 @@ type ComposerAdapterBase = {
   controls: Accessor<ComposerControls>
   working: Accessor<boolean>
   beforeSubmit?: () => void
-  submitted: () => void
+  submitted: (options?: ComposerSubmittedOptions) => void
 }
 
 export type ActiveComposerAdapter = ComposerAdapterBase & {

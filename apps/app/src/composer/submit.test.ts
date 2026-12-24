@@ -248,6 +248,23 @@ describe("Composer submission", () => {
     expect(calls).toContain("admit")
   })
 
+  test("an in-place send clears the composer without asking the host to scroll, unlike a normal send", async () => {
+    const calls: string[] = []
+    const submitted: ({ inPlace?: boolean } | undefined)[] = []
+    const state = createMemoryComposerState({ prompt: "Hello" }).capture()
+    const adapter = {
+      ...active(state, session({ calls })),
+      submitted: (options?: { inPlace?: boolean }) => submitted.push(options),
+    }
+    const submission = submitInput(adapter)
+
+    await submission.submit(new Event("submit"), { inPlace: true })
+    expect(text(state)).toBe("")
+    state.set(typed("Again"), 5)
+    await submission.submit(new Event("submit"))
+    expect(submitted).toEqual([{ inPlace: true }, undefined])
+  })
+
   // Runs the promise jobs queued so far: more turns than a send's longest chain before its request leaves.
   const flush = async () => {
     for (const _ of Array.from({ length: 32 })) await Promise.resolve()

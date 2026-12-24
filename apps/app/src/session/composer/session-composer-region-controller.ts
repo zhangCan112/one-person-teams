@@ -5,7 +5,7 @@ export function createSessionComposerRegionController(input: {
   state: SessionRequestModel
   parentID: Accessor<string | undefined>
   centered: Accessor<boolean>
-  onResponseSubmit: () => void
+  onResponseSubmit: (options?: { inPlace?: boolean }) => void
   openParent: () => void
   focusPrompt: () => void
   setPromptRef: (el: HTMLDivElement) => void

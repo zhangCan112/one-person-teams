@@ -6,6 +6,7 @@ export type RecordedKeyInput =
   | { readonly kind: "escape" }
   | { readonly kind: "backspace" }
   | { readonly kind: "modifier-only" }
+  | { readonly kind: "prompt-modifier-required" }
   | { readonly kind: "stroke"; readonly stroke: string; readonly conflictTitles: readonly string[] }
 
 /**
@@ -38,6 +39,7 @@ export type KeybindCaptureEffect =
   | { readonly type: "binding.set"; readonly id: string; readonly value: string }
   | { readonly type: "bindings.reset" }
   | { readonly type: "notify.conflict"; readonly keybind: string; readonly conflictTitles: readonly string[] }
+  | { readonly type: "notify.prompt-modifier-required" }
   | { readonly type: "notify.reset" }
 
 export type KeybindCaptureTransition = {
@@ -107,6 +109,8 @@ export function transitionKeybindCapture(
   const input = event.input
 
   if (input.kind === "modifier-only") return { state, effects: NONE }
+
+  if (input.kind === "prompt-modifier-required") return { state, effects: [{ type: "notify.prompt-modifier-required" }] }
 
   if (input.kind === "escape") return { state: INITIAL_KEYBIND_CAPTURE_STATE, effects: stop }
 

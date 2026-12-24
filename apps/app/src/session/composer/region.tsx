@@ -345,7 +345,8 @@ export function createActiveSessionRegion(input: {
     parentID: input.session.data.parentID,
     centered: input.screen.centered,
     // A reader far enough up to see the jump-to-latest button stays put; anyone closer is taken to the new prompt.
-    onResponseSubmit: () => {
+    onResponseSubmit: (options?: { inPlace?: boolean }) => {
+      if (options?.inPlace) return
       const scroll = input.timeline.scroll
 
       if (input.timeline.follow.following() || !(scroll.overflow && scroll.jump)) input.timeline.actions.resume()

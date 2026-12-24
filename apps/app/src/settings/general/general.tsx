@@ -119,7 +119,7 @@ const FollowUpBehaviorSetting: Component = () => {
     <SettingsRow
       title={language.t("settings.general.row.followUpBehavior.title")}
       description={language.t("settings.general.row.followUpBehavior.description", {
-        keybind: formatKeybind("mod+enter", language.t),
+        keybind: formatKeybind(settings.keybinds.get("prompt.submit.alternate") ?? "mod+enter", language.t),
       })}
     >
       <Select

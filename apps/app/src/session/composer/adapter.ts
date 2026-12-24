@@ -1,5 +1,10 @@
 import type { Accessor } from "solid-js"
-import type { ActiveComposerAdapter, ComposerControls, ComposerSession } from "@/composer/adapter"
+import type {
+  ActiveComposerAdapter,
+  ComposerControls,
+  ComposerSession,
+  ComposerSubmittedOptions,
+} from "@/composer/adapter"
 import { useComposerState } from "@/composer/persistence"
 import { useData, useServer } from "@/runtime/server/current"
 import { useServerSDK } from "@/runtime/server/client"
@@ -11,7 +16,7 @@ export function createActiveComposerAdapter(input: {
   sessionID: string
   sessionKey: Accessor<string>
   controls: Accessor<ComposerControls>
-  submitted: () => void
+  submitted: (options?: ComposerSubmittedOptions) => void
   setEditor: (element: HTMLDivElement) => void
   background: NonNullable<ComposerSession["background"]>
   takeBack: () => Promise<void>
