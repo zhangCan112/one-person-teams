@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test"
+import type { IntegrationInfo, McpServer } from "@opencode/client"
 import {
   MCP_TOGGLE_TIMEOUT_MS,
   initialMcpState,
   mcpDialogView,
   mcpRowView,
+  mcpSignOutEligible,
+  mcpSignOutView,
+  signOutMcpCredentials,
   transitionMcp,
   type McpEvent,
   type McpState,
@@ -311,5 +315,250 @@ describe("transitionMcp", () => {
       ],
     })
     expect(transitionMcp(result.state, toggle("figma", true)).state).toBe(result.state)
+  })
+
+  test("sign-out asks first, cancels cleanly, and ignores stale events", () => {
+    const confirming = transitionMcp(mounted, { type: "sign-out.requested", name: "figma", status: "connected" })
+
+    expect(confirming.effects).toEqual([{ type: "open-sign-out", attempt: 1, name: "figma" }])
+    expect(mcpSignOutView(confirming.state)).toEqual({
+      attempt: 1,
+      name: "figma",
+      status: "confirming",
+      busy: false,
+      failure: undefined,
+    })
+    expect(mcpRowView(confirming.state, "figma", "connected")).toEqual({ busy: true, pending: true })
+    expect(
+      transitionMcp(confirming.state, { type: "sign-out.requested", name: "other", status: "connected" }).state,
+    ).toBe(confirming.state)
+    expect(transitionMcp(confirming.state, toggle("figma", false, "connected")).state).toBe(confirming.state)
+
+    const cancelled = transitionMcp(confirming.state, { type: "sign-out.cancelled", attempt: 1 })
+    expect(cancelled.effects).toEqual([{ type: "close-sign-out", attempt: 1 }])
+    expect(mcpSignOutView(cancelled.state)).toBeUndefined()
+    expect(transitionMcp(cancelled.state, { type: "sign-out.cancelled", attempt: 0 }).state).toBe(cancelled.state)
+  })
+
+  test("confirmed sign-out runs once, succeeds, toasts, and starts the next attempt fresh", () => {
+    const running = replay([
+      { type: "sign-out.requested", name: "figma", status: "connected" },
+      { type: "sign-out.confirmed", attempt: 1 },
+    ])
+
+    expect(running.effects).toEqual([
+      { type: "run-sign-out", name: "figma", attempt: 1, timeoutMs: MCP_TOGGLE_TIMEOUT_MS },
+    ])
+    expect(mcpSignOutView(running.state)).toMatchObject({ attempt: 1, status: "running", busy: true })
+    expect(transitionMcp(running.state, { type: "sign-out.confirmed", attempt: 1 }).state).toBe(running.state)
+
+    const done = transitionMcp(running.state, { type: "sign-out.succeeded", name: "figma", attempt: 1 })
+    expect(done.effects).toEqual([
+      { type: "stop-sign-out", attempt: 1 },
+      { type: "close-sign-out", attempt: 1 },
+      { type: "toast-signed-out", name: "figma" },
+    ])
+    expect(done.state).toMatchObject({ signOut: { status: "done", attempt: 1, name: "figma" } })
+    expect(mcpSignOutView(done.state)).toBeUndefined()
+
+    const next = transitionMcp(done.state, { type: "sign-out.requested", name: "figma", status: "connected" })
+    expect(next.effects).toEqual([{ type: "open-sign-out", attempt: 2, name: "figma" }])
+  })
+
+  test("a failed sign-out stays visible and retries under a new attempt; stale results are ignored", () => {
+    const running = replay([
+      { type: "sign-out.requested", name: "figma", status: "connected" },
+      { type: "sign-out.confirmed", attempt: 1 },
+    ])
+    const failed = transitionMcp(running.state, {
+      type: "sign-out.failed",
+      name: "figma",
+      attempt: 1,
+      failure: { type: "request", message: "denied" },
+    })
+
+    expect(failed.effects).toEqual([{ type: "stop-sign-out", attempt: 1 }])
+    expect(mcpSignOutView(failed.state)).toEqual({
+      attempt: 1,
+      name: "figma",
+      status: "failed",
+      busy: false,
+      failure: { type: "request", message: "denied" },
+    })
+    expect(transitionMcp(failed.state, { type: "sign-out.succeeded", name: "figma", attempt: 1 }).state).toBe(
+      failed.state,
+    )
+
+    const retry = transitionMcp(failed.state, { type: "sign-out.confirmed", attempt: 1 })
+    expect(retry.effects).toEqual([
+      { type: "run-sign-out", name: "figma", attempt: 2, timeoutMs: MCP_TOGGLE_TIMEOUT_MS },
+    ])
+    expect(
+      transitionMcp(retry.state, {
+        type: "sign-out.failed",
+        name: "figma",
+        attempt: 1,
+        failure: { type: "request", message: "late" },
+      }).state,
+    ).toBe(retry.state)
+    expect(transitionMcp(retry.state, { type: "sign-out.succeeded", name: "figma", attempt: 2 }).state).toMatchObject({
+      signOut: { status: "done", attempt: 2 },
+    })
+  })
+
+  test("a timed-out sign-out fails visibly and closing while running keeps the request tracked", () => {
+    const running = replay([
+      { type: "sign-out.requested", name: "figma", status: "connected" },
+      { type: "sign-out.confirmed", attempt: 1 },
+    ])
+    const timedOut = transitionMcp(running.state, { type: "sign-out.timed-out", name: "figma", attempt: 1 })
+    expect(timedOut.effects).toEqual([{ type: "stop-sign-out", attempt: 1 }])
+    expect(mcpSignOutView(timedOut.state)).toMatchObject({ status: "failed", failure: { type: "timed-out" } })
+
+    const closed = transitionMcp(running.state, { type: "sign-out.cancelled", attempt: 1 })
+    expect(closed.effects).toEqual([{ type: "close-sign-out", attempt: 1 }])
+    expect(mcpSignOutView(closed.state)).toBeUndefined()
+    expect(mcpRowView(closed.state, "figma", "connected")).toEqual({ busy: true, pending: true })
+    expect(transitionMcp(closed.state, { type: "sign-out.requested", name: "figma", status: "connected" }).state).toBe(
+      closed.state,
+    )
+    expect(transitionMcp(closed.state, toggle("figma", false, "connected")).state).toBe(closed.state)
+
+    const lateSuccess = transitionMcp(closed.state, { type: "sign-out.succeeded", name: "figma", attempt: 1 })
+    expect(lateSuccess.state).toMatchObject({ signOut: { status: "done", attempt: 1 } })
+    expect(lateSuccess.effects).toContainEqual({ type: "toast-signed-out", name: "figma" })
+
+    const closedFailure = transitionMcp(closed.state, {
+      type: "sign-out.failed",
+      name: "figma",
+      attempt: 1,
+      failure: { type: "request", message: "late" },
+    })
+    expect(closedFailure.state).toMatchObject({ signOut: { status: "closed" } })
+    expect(closedFailure.effects).toEqual([
+      { type: "stop-sign-out", attempt: 1 },
+      { type: "toast-sign-out-failed", name: "figma", failure: { type: "request", message: "late" } },
+    ])
+
+    expect(transitionMcp(running.state, { type: "disposed" }).effects).toEqual([
+      { type: "stop-sign-out", attempt: 1 },
+      { type: "close-sign-out", attempt: 1 },
+    ])
+  })
+
+  test("a sign-out confirmation holds the list until it closes", () => {
+    const confirming = replay([
+      { type: "sign-out.requested", name: "figma", status: "connected" },
+      { type: "unmounted" },
+    ])
+
+    expect(confirming.state.status).toBe("active")
+    expect(transitionMcp(confirming.state, { type: "sign-out.cancelled", attempt: 1 }).state).toEqual({
+      status: "disposed",
+    })
+  })
+
+  test("only an OAuth MCP integration with a stored credential offers sign-out", () => {
+    const server = { name: "figma", status: { status: "connected" }, integrationID: "figma-oauth" } as const
+    const integration: IntegrationInfo = {
+      id: "figma-oauth",
+      name: "Figma",
+      methods: [{ id: "oauth", type: "oauth", label: "OAuth" }],
+      connections: [{ type: "credential", id: "cred-1", label: "Personal", method: "oauth" }],
+    }
+
+    expect(mcpSignOutEligible(server, [integration])).toBe(true)
+    expect(mcpSignOutEligible(server, undefined)).toBe(false)
+    expect(mcpSignOutEligible({ ...server, integrationID: undefined }, [integration])).toBe(false)
+    expect(
+      mcpSignOutEligible(server, [
+        { ...integration, connections: [{ type: "env", name: "TOKEN" }] },
+      ]),
+    ).toBe(false)
+  })
+
+  test("sign-out deletes each stored credential in turn and then refreshes the lists", async () => {
+    const calls: string[] = []
+    const server: McpServer = {
+      name: "figma",
+      status: { status: "connected" },
+      integrationID: "figma-oauth",
+    }
+    const integration: IntegrationInfo = {
+      id: "figma-oauth",
+      name: "Figma",
+      methods: [{ id: "oauth", type: "oauth", label: "OAuth" }],
+      connections: [
+        { type: "credential", id: "cred-1", label: "Personal", method: "oauth" },
+        { type: "env", name: "TOKEN" },
+        { type: "credential", id: "cred-2", label: "Work", method: "oauth" },
+      ],
+    }
+    const signal = new AbortController().signal
+    const result = await signOutMcpCredentials(
+      {
+        listServers: async () => [server],
+        getIntegration: async (integrationID) => {
+          expect(integrationID).toBe("figma-oauth")
+
+          return integration
+        },
+        removeCredential: async (credentialID) => {
+          calls.push(`start:${credentialID}`)
+          await Promise.resolve()
+          calls.push(`end:${credentialID}`)
+        },
+        refresh: async () => void calls.push("refresh"),
+      },
+      "figma",
+      signal,
+    )
+
+    expect(result).toEqual({ status: "signed-out", name: "figma" })
+    expect(calls).toEqual(["start:cred-1", "end:cred-1", "start:cred-2", "end:cred-2", "refresh"])
+  })
+
+  test("sign-out does nothing without stored credentials and stops at a failed removal", async () => {
+    const calls: string[] = []
+    const server: McpServer = {
+      name: "figma",
+      status: { status: "connected" },
+      integrationID: "figma-oauth",
+    }
+    const integration: IntegrationInfo = {
+      id: "figma-oauth",
+      name: "Figma",
+      methods: [{ id: "oauth", type: "oauth", label: "OAuth" }],
+      connections: [{ type: "env", name: "TOKEN" }],
+    }
+    const signal = new AbortController().signal
+    const deps = {
+      listServers: async () => [server],
+      getIntegration: async () => integration,
+      removeCredential: async (credentialID: string) => void calls.push(credentialID),
+      refresh: async () => void calls.push("refresh"),
+    }
+
+    expect(await signOutMcpCredentials(deps, "figma", signal)).toEqual({ status: "no-credentials" })
+    expect(calls).toEqual([])
+    expect(await signOutMcpCredentials(deps, "missing", signal)).toEqual({ status: "not-found" })
+
+    const failing = {
+      ...deps,
+      getIntegration: async (): Promise<IntegrationInfo> => ({
+        ...integration,
+        connections: [
+          { type: "credential", id: "cred-1", label: "Personal", method: "oauth" },
+          { type: "credential", id: "cred-2", label: "Work", method: "oauth" },
+        ],
+      }),
+      removeCredential: async (credentialID: string) => {
+        calls.push(credentialID)
+        if (credentialID === "cred-2") throw new Error("denied")
+      },
+    }
+
+    await expect(signOutMcpCredentials(failing, "figma", signal)).rejects.toThrow("denied")
+    expect(calls).toEqual(["cred-1", "cred-2"])
   })
 })

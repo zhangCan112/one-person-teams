@@ -826,6 +826,13 @@ export const dict = {
   "dialog.mcp.signIn.description":
     "Your browser opens so you can sign in to {{name}}. If it can't reach the machine running OpenCode, paste the URL it was redirected to below.",
   "dialog.mcp.signIn.syncFailed": "Signed in, but couldn't refresh {{name}}: {{error}}",
+  "dialog.mcp.options": "More options for {{name}}",
+  "dialog.mcp.signOut": "Sign out",
+  "dialog.mcp.signOut.title": "Sign out of {{name}}?",
+  "dialog.mcp.signOut.description": "{{name}} stops working until you sign in again.",
+  "dialog.mcp.signOut.done": "Signed out of {{name}}",
+  "dialog.mcp.signOut.noCredentials": "No stored credentials for {{name}}",
+  "dialog.mcp.signOut.notFound": "MCP server not found: {{name}}",
   "dialog.mcp.error.details":
     "MCP server: {{name}}\nStatus: failed\nConfiguration: mcp.servers.{{name}}\nError: {{error}}",
   "dialog.fork.search.empty": "No messages found",

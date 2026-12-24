@@ -13,7 +13,9 @@ import {
 } from "solid-js"
 import { useDialog } from "@opt-harness/ui/context/dialog"
 import { Icon } from "@opt-harness/ui/icon"
+import { IconButton } from "@opt-harness/ui/icon-button"
 import { Button } from "@opt-harness/ui/button"
+import { Menu } from "@opt-harness/ui/menu"
 import { Switch } from "@opt-harness/ui/switch"
 import { Tabs } from "@opt-harness/ui/tabs"
 import { TruncatedText } from "@opt-harness/ui/truncated-text"
@@ -24,7 +26,7 @@ import { useServers } from "@/runtime/server/registry"
 import { formatServerError } from "@/runtime/server/errors"
 import { showToast } from "@/shell/notifications/toast"
 import { useMcpController } from "@/providers/connect/mcp"
-import { mcpRowView } from "@/providers/connect/mcp-machine"
+import { mcpRowView, mcpSignOutEligible } from "@/providers/connect/mcp-machine"
 import { DialogMcp } from "@/providers/connect/mcp-dialog"
 import { ExtensionPlugins } from "@/runtime/plugin/extension-plugins"
 import { ExternalLink } from "@/runtime/platform/external-link"
@@ -71,8 +73,12 @@ export const SettingsExtensions: Component<{
   createEffect(() => {
     if (serverSdk.connection.status() !== "connected") return
     void data.location.mcp.server.sync(data.location.default()).catch(() => undefined)
+    void data.location.integration.sync(data.location.default()).catch(() => undefined)
 
-    if (props.directory) void data.location.mcp.server.sync(location()).catch(() => undefined)
+    if (props.directory) {
+      void data.location.mcp.server.sync(location()).catch(() => undefined)
+      void data.location.integration.sync(location()).catch(() => undefined)
+    }
   })
 
   const mcps = createMemo(() => {
@@ -82,6 +88,14 @@ export const SettingsExtensions: Component<{
       .map((server) => active?.find((item) => item.name === server.name) ?? server)
       .toSorted((a, b) => a.name.localeCompare(b.name))
   })
+
+  const integrations = () => {
+    const fallback = data.location.integration.list(data.location.default()) ?? []
+    const active = props.directory ? data.location.integration.list(location()) : undefined
+    if (!active) return fallback
+
+    return [...fallback.filter((item) => !active.some((current) => current.id === item.id)), ...active]
+  }
 
   const toggle = (item: McpServer, enabled: boolean) =>
     mcp.dispatch({ type: "toggle.requested", name: item.name, enabled, status: item.status.status })
@@ -237,6 +251,8 @@ export const SettingsExtensions: Component<{
 
                     const links = () => sources.links(item.name)
 
+                    const canSignOut = () => mcpSignOutEligible(item, integrations())
+
                     const status = () =>
                       managed()?.needsConnection && item.status.status === "connected"
                         ? "needs_auth"
@@ -279,6 +295,34 @@ export const SettingsExtensions: Component<{
                             >
                               {language.t("dialog.mcp.error.view")}
                             </Button>
+                          </Show>
+                          <Show when={canSignOut() && !row().pending}>
+                            <Menu placement="bottom-end" gutter={6}>
+                              <Menu.Trigger
+                                as={IconButton}
+                                size="small"
+                                variant="ghost-muted"
+                                icon={<Icon name="outline-dots" />}
+                                aria-label={language.t("dialog.mcp.options", { name: item.name })}
+                              />
+                              <Menu.Portal>
+                                <Menu.Content>
+                                  <Menu.Item
+                                    data-variant="critical"
+                                    disabled={busy()}
+                                    onSelect={() =>
+                                      mcp.dispatch({
+                                        type: "sign-out.requested",
+                                        name: item.name,
+                                        status: item.status.status,
+                                      })
+                                    }
+                                  >
+                                    {language.t("dialog.mcp.signOut")}
+                                  </Menu.Item>
+                                </Menu.Content>
+                              </Menu.Portal>
+                            </Menu>
                           </Show>
                           <Show
                             when={connect()}

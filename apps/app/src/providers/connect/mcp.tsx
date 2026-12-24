@@ -3,18 +3,23 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { useServer } from "@/runtime/server/current"
 import type { ServerCtx } from "@/runtime/server/runtime"
 import { usePlatform } from "@/runtime/platform/platform"
+import { formatServerError } from "@/runtime/server/errors"
 import { showToast } from "@/shell/notifications/toast"
 import { useDialog } from "@opt-harness/ui/context/dialog"
 import { uuid } from "@opencode/util/uuid"
 import {
   createMcpState,
+  mcpSignOutView,
+  signOutMcpCredentials,
   type McpEffect,
   type McpEvent,
   type McpServerStatus,
+  type McpSignOutFailure,
   type McpState,
   transitionMcp,
 } from "./mcp-machine"
 import { DialogMcpSignIn } from "./mcp-sign-in"
+import { DialogMcpSignOut } from "./mcp-sign-out-dialog"
 
 export type McpControls = {
   readonly preview: boolean
@@ -121,9 +126,19 @@ function createMcpController(
     number,
     { controller: AbortController; timer: ReturnType<typeof setTimeout>; done: PromiseWithResolvers<boolean> }
   >()
+  const signOutRuns = new Map<number, { controller: AbortController; timer: ReturnType<typeof setTimeout> }>()
+  let signOutDialog: { close: () => void } | undefined
 
   const listeners = new Set<Parameters<McpController["onFocus"]>[0]>()
   const ref = { directory: input.directory }
+
+  const signOutFailureText = (name: string, failure: McpSignOutFailure) => {
+    if (failure.type === "timed-out") return input.language.t("mcp.timedOut", { name })
+    if (failure.type === "no-credentials") return input.language.t("dialog.mcp.signOut.noCredentials", { name })
+    if (failure.type === "not-found") return input.language.t("dialog.mcp.signOut.notFound", { name })
+
+    return failure.message
+  }
 
   const dispatch = (event: McpEvent) => {
     const previous = untrack(mcpState)
@@ -197,6 +212,123 @@ function createMcpController(
         undefined,
         dialogID,
       )
+
+      return
+    }
+
+    if (effect.type === "open-sign-out") {
+      const dialogID = uuid()
+      const name = effect.name
+      const handle = { close: () => input.dialog.close(dialogID) }
+      signOutDialog?.close()
+      signOutDialog = handle
+      void input.dialog.push(
+        () => (
+          <DialogMcpSignOut
+            state={mcpState}
+            onConfirm={(attempt) => dispatch({ type: "sign-out.confirmed", attempt })}
+          />
+        ),
+        () => {
+          if (signOutDialog === handle) signOutDialog = undefined
+          const current = mcpSignOutView(untrack(mcpState))
+          if (current && current.name === name)
+            dispatch({ type: "sign-out.cancelled", attempt: current.attempt })
+        },
+        dialogID,
+      )
+
+      return
+    }
+
+    if (effect.type === "close-sign-out") {
+      const handle = signOutDialog
+      signOutDialog = undefined
+      handle?.close()
+
+      return
+    }
+
+    if (effect.type === "run-sign-out") {
+      const name = effect.name
+      const attempt = effect.attempt
+      const api = input.ctx.sdk.api
+      const data = input.ctx.data
+      const controller = new AbortController()
+      const timer = setTimeout(() => {
+        signOutRuns.delete(attempt)
+        controller.abort()
+        dispatch({ type: "sign-out.timed-out", name, attempt })
+      }, effect.timeoutMs)
+
+      signOutRuns.set(attempt, { controller, timer })
+      void signOutMcpCredentials(
+        {
+          listServers: async (signal) => (await api.mcp.list({ location: ref }, { signal })).data,
+          getIntegration: async (integrationID, signal) =>
+            (await api.integration.get({ integrationID, location: ref }, { signal })).data,
+          removeCredential: (credentialID, signal) => api.credential.remove({ credentialID }, { signal }),
+          refresh: async () => {
+            data.location.mcp.server.invalidate(ref)
+            data.location.mcp.resource.invalidate(ref)
+            data.location.integration.invalidate(ref)
+            await Promise.all([
+              data.location.mcp.server.sync(ref),
+              data.location.mcp.resource.sync(ref),
+              data.location.integration.sync(ref),
+            ])
+          },
+        },
+        name,
+        controller.signal,
+      ).then(
+        (outcome) => {
+          if (outcome.status === "signed-out") dispatch({ type: "sign-out.succeeded", name, attempt })
+          else
+            dispatch({
+              type: "sign-out.failed",
+              name,
+              attempt,
+              failure: { type: outcome.status },
+            })
+        },
+        (error: unknown) =>
+          dispatch({
+            type: "sign-out.failed",
+            name,
+            attempt,
+            failure: { type: "request", message: formatServerError(error, input.language.t) },
+          }),
+      )
+
+      return
+    }
+
+    if (effect.type === "stop-sign-out") {
+      const handle = signOutRuns.get(effect.attempt)
+      signOutRuns.delete(effect.attempt)
+      clearTimeout(handle?.timer)
+      handle?.controller.abort()
+
+      return
+    }
+
+    if (effect.type === "toast-signed-out") {
+      showToast({
+        variant: "success",
+        icon: "circle-check",
+        title: input.language.t("dialog.mcp.signOut.done", { name: effect.name }),
+      })
+
+      return
+    }
+
+    if (effect.type === "toast-sign-out-failed") {
+      showToast({
+        variant: "error",
+        title: input.language.t("common.requestFailed"),
+        description: signOutFailureText(effect.name, effect.failure),
+      })
 
       return
     }

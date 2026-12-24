@@ -1,18 +1,25 @@
 import { Component, createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js"
 import fuzzysort from "fuzzysort"
-import type { McpServer } from "@opencode/client/promise"
+import type { IntegrationInfo, McpServer } from "@opencode/client/promise"
 import { useData } from "@/runtime/server/current"
 import { useWorkspaceLocation } from "@/workspaces/location"
 import { Button } from "@opt-harness/ui/button"
 import { Dialog, DialogBody, DialogHeader, DialogTitle, DialogTitleGroup } from "@opt-harness/ui/dialog"
 import { Icon } from "@opt-harness/ui/icon"
+import { IconButton } from "@opt-harness/ui/icon-button"
 import { ErrorDetails } from "@opt-harness/ui/error-details"
+import { Menu } from "@opt-harness/ui/menu"
 import { SearchList } from "@opt-harness/ui/search-list"
 import { Switch } from "@opt-harness/ui/switch"
 import { TruncatedText } from "@opt-harness/ui/truncated-text"
 import { useLanguage } from "@/runtime/i18n/language"
 import { type McpController, useMcpController } from "@/providers/connect/mcp"
-import { mcpDetailAttempt, mcpDetailView, mcpRowView } from "@/providers/connect/mcp-machine"
+import {
+  mcpDetailAttempt,
+  mcpDetailView,
+  mcpRowView,
+  mcpSignOutEligible,
+} from "@/providers/connect/mcp-machine"
 import { usePlatform } from "@/runtime/platform/platform"
 import { showToast } from "@/shell/notifications/toast"
 import "@/shell/commands/dialog.css"
@@ -38,10 +45,12 @@ export const DialogMcp: Component<{ directory: string; server?: string }> = (pro
   const mcp = useMcpController(() => props.directory)
 
   createEffect(() => void data.location.mcp.server.sync({ directory: props.directory }).catch(() => undefined))
+  createEffect(() => void data.location.integration.sync({ directory: props.directory }).catch(() => undefined))
 
   return (
     <McpDialog
       servers={data.location.mcp.server.list({ directory: props.directory })}
+      integrations={data.location.integration.list({ directory: props.directory })}
       server={props.server}
       mcp={mcp.controller()}
     />
@@ -50,6 +59,7 @@ export const DialogMcp: Component<{ directory: string; server?: string }> = (pro
 
 export function McpDialog(props: {
   servers: McpServer[] | undefined
+  integrations?: readonly IntegrationInfo[] | undefined
   server?: string
   mcp: Pick<McpController, "state" | "dispatch" | "onFocus">
 }) {
@@ -249,6 +259,11 @@ export function McpDialog(props: {
 
               // The switch would start sign-in anyway, so an auth-gated server shows that action instead.
               const signIn = () => status()?.status === "needs_auth" && !!server()?.integrationID
+              const canSignOut = () => {
+                const current = server()
+
+                return !!current && mcpSignOutEligible(current, props.integrations)
+              }
 
               const view = () => mcpRowView(props.mcp.state(), item().name, status()?.status)
               const busy = () => view().busy
@@ -278,6 +293,34 @@ export function McpDialog(props: {
                       >
                         {language.t("dialog.mcp.error.view")}
                       </Button>
+                    </Show>
+                    <Show when={canSignOut() && !view().pending}>
+                      <Menu placement="bottom-end" gutter={6}>
+                        <Menu.Trigger
+                          as={IconButton}
+                          size="small"
+                          variant="ghost-muted"
+                          icon={<Icon name="outline-dots" />}
+                          aria-label={language.t("dialog.mcp.options", { name: item().name })}
+                        />
+                        <Menu.Portal>
+                          <Menu.Content>
+                            <Menu.Item
+                              data-variant="critical"
+                              disabled={busy()}
+                              onSelect={() =>
+                                props.mcp.dispatch({
+                                  type: "sign-out.requested",
+                                  name: item().name,
+                                  status: status()?.status,
+                                })
+                              }
+                            >
+                              {language.t("dialog.mcp.signOut")}
+                            </Menu.Item>
+                          </Menu.Content>
+                        </Menu.Portal>
+                      </Menu>
                     </Show>
                     <Show
                       when={signIn()}

@@ -1,3 +1,5 @@
+import type { IntegrationInfo, McpServer } from "@opencode/client/promise"
+
 /** How long one connect, disconnect or sign-in may run before it gives up with an error. */
 export const MCP_TOGGLE_TIMEOUT_MS = 60_000
 
@@ -17,6 +19,30 @@ export type McpSignIn = {
 
 /** One server's connect, disconnect or sign-in in flight. */
 export type McpToggle = { readonly name: string; readonly attempt: number }
+
+/** Why removing a server's stored credentials failed, in a form the confirmation dialog renders in the user's language. */
+export type McpSignOutFailure =
+  | { readonly type: "request"; readonly message: string }
+  | { readonly type: "timed-out" }
+  | { readonly type: "no-credentials" }
+  | { readonly type: "not-found" }
+
+/**
+ * The sign-out confirmation flow of one MCP server: waiting for confirmation, removing credentials, failed with a
+ * visible reason, or done. `attempt` identifies the flow, so a result whose attempt the state no longer holds is stale.
+ */
+export type McpSignOutState =
+  | { readonly status: "closed" }
+  | { readonly status: "confirming"; readonly attempt: number; readonly name: string }
+  | {
+      readonly status: "running"
+      readonly attempt: number
+      readonly name: string
+      /** False while the user closed the dialog and the request keeps running. */
+      readonly dialogOpen: boolean
+    }
+  | { readonly status: "failed"; readonly attempt: number; readonly name: string; readonly failure: McpSignOutFailure }
+  | { readonly status: "done"; readonly attempt: number; readonly name: string }
 
 /** The MCPs dialog's inline error view of one failed server. */
 export type McpDetailState =
@@ -47,6 +73,7 @@ export type McpState =
       readonly issued: number
       readonly toggles: readonly McpToggle[]
       readonly detail: McpDetailState
+      readonly signOut: McpSignOutState
     }
   | { readonly status: "disposed" }
 
@@ -96,6 +123,24 @@ export type McpEvent =
       readonly loaded: boolean
       readonly status: McpServerStatus | undefined
     }
+  /** A row's Sign out item asked for the confirmation dialog. */
+  | {
+      readonly type: "sign-out.requested"
+      readonly name: string
+      readonly status: McpServerStatus["status"] | undefined
+    }
+  /** The confirmation dialog's Sign out button, or its Retry after a failure. */
+  | { readonly type: "sign-out.confirmed"; readonly attempt: number }
+  /** The confirmation dialog closed before the credentials were removed. */
+  | { readonly type: "sign-out.cancelled"; readonly attempt: number }
+  | { readonly type: "sign-out.succeeded"; readonly name: string; readonly attempt: number }
+  | {
+      readonly type: "sign-out.failed"
+      readonly name: string
+      readonly attempt: number
+      readonly failure: McpSignOutFailure
+    }
+  | { readonly type: "sign-out.timed-out"; readonly name: string; readonly attempt: number }
   | { readonly type: "mounted" }
   | { readonly type: "unmounted" }
   | { readonly type: "disposed" }
@@ -113,10 +158,23 @@ export type McpEffect =
   | { readonly type: "end-toggle"; readonly attempt: number; readonly ok: boolean }
   | { readonly type: "open-external"; readonly url: string }
   | { readonly type: "open-sign-in"; readonly name: string; readonly signIn: McpSignIn }
+  | { readonly type: "open-sign-out"; readonly attempt: number; readonly name: string }
+  /** Starts the attempt's controller and timeout, then removes the server's stored credentials. */
+  | {
+      readonly type: "run-sign-out"
+      readonly name: string
+      readonly attempt: number
+      readonly timeoutMs: number
+    }
+  /** Ends the sign-out attempt's controller and timeout. */
+  | { readonly type: "stop-sign-out"; readonly attempt: number }
+  | { readonly type: "close-sign-out"; readonly attempt: number }
   | { readonly type: "focus-detail"; readonly attempt: number }
   | { readonly type: "focus-list"; readonly attempt: number }
   | { readonly type: "toast-failed"; readonly message: string }
   | { readonly type: "toast-timed-out"; readonly name: string }
+  | { readonly type: "toast-signed-out"; readonly name: string }
+  | { readonly type: "toast-sign-out-failed"; readonly name: string; readonly failure: McpSignOutFailure }
 
 export type McpTransition = { readonly state: McpState; readonly effects: readonly McpEffect[] }
 
@@ -124,8 +182,17 @@ const NONE: readonly McpEffect[] = []
 
 type Live = Exclude<McpState, { status: "disposed" }>
 
+const SIGN_OUT_CLOSED: McpSignOutState = { status: "closed" }
+
 export function createMcpState(): McpState {
-  return { status: "active", mounts: 0, issued: 0, toggles: [], detail: { status: "closed" } }
+  return {
+    status: "active",
+    mounts: 0,
+    issued: 0,
+    toggles: [],
+    detail: { status: "closed" },
+    signOut: SIGN_OUT_CLOSED,
+  }
 }
 
 export function transitionMcp(state: McpState, event: McpEvent): McpTransition {
@@ -134,15 +201,20 @@ export function transitionMcp(state: McpState, event: McpEvent): McpTransition {
   if (event.type === "disposed")
     return {
       state: { status: "disposed" },
-      effects: state.toggles.map((toggle): McpEffect => ({ type: "end-toggle", attempt: toggle.attempt, ok: false })),
+      effects: [
+        ...state.toggles.map(
+          (toggle): McpEffect => ({ type: "end-toggle", attempt: toggle.attempt, ok: false }),
+        ),
+        ...signOutDispose(state.signOut),
+      ],
     }
 
   return release(step(state, event))
 }
 
-/** What a row shows: `busy` while its own toggle runs, `pending` while it takes no new toggle. */
+/** What a row shows: `busy` while its own toggle or sign-out runs, `pending` while it takes no new toggle. */
 export function mcpRowView(state: McpState, name: string, status: McpServerStatus["status"] | undefined) {
-  const busy = toggling(state, name)
+  const busy = toggling(state, name) || signingOut(state, name)
 
   return { busy, pending: busy || status === "pending" }
 }
@@ -168,6 +240,73 @@ export function mcpDetailAttempt(state: McpState) {
   return { attempt: state.detail.attempt, name: state.detail.name }
 }
 
+/** What the sign-out confirmation dialog shows, or undefined while it is closed or done. */
+export function mcpSignOutView(state: McpState) {
+  if (state.status === "disposed") return
+  const signOut = state.signOut
+  if (signOut.status === "closed" || signOut.status === "done") return
+  if (signOut.status === "running" && !signOut.dialogOpen) return
+
+  return {
+    attempt: signOut.attempt,
+    name: signOut.name,
+    status: signOut.status,
+    busy: signOut.status === "running",
+    failure: signOut.status === "failed" ? signOut.failure : undefined,
+  }
+}
+
+/** Whether an OAuth MCP server has stored credentials, which the row's Sign out item removes. */
+export function mcpSignOutEligible(
+  server: Pick<McpServer, "integrationID">,
+  integrations: readonly IntegrationInfo[] | undefined,
+) {
+  if (!server.integrationID || !integrations) return false
+
+  return integrations.some(
+    (integration) =>
+      integration.id === server.integrationID &&
+      integration.methods.some((method) => method.type === "oauth") &&
+      integration.connections.some((connection) => connection.type === "credential"),
+  )
+}
+
+/** The public HTTP calls the sign-out flow makes; the controller binds them to its server connection. */
+export type McpSignOutDeps = {
+  readonly listServers: (signal: AbortSignal) => Promise<readonly McpServer[]>
+  readonly getIntegration: (integrationID: string, signal: AbortSignal) => Promise<IntegrationInfo>
+  readonly removeCredential: (credentialID: string, signal: AbortSignal) => Promise<void>
+  readonly refresh: () => Promise<void>
+}
+
+export type McpSignOutOutcome =
+  | { readonly status: "signed-out"; readonly name: string }
+  | { readonly status: "no-credentials" }
+  | { readonly status: "not-found" }
+
+/**
+ * Removes every stored credential of one MCP server, one at a time, then refreshes the lists. It never connects or
+ * disconnects the server: signing out only clears what the user stored.
+ */
+export async function signOutMcpCredentials(
+  deps: McpSignOutDeps,
+  name: string,
+  signal: AbortSignal,
+): Promise<McpSignOutOutcome> {
+  const server = (await deps.listServers(signal)).find((item) => item.name === name)
+  if (!server) return { status: "not-found" }
+  if (!server.integrationID) return { status: "no-credentials" }
+  const integration = await deps.getIntegration(server.integrationID, signal)
+  if (!integration.methods.some((method) => method.type === "oauth")) return { status: "no-credentials" }
+  const credentials = integration.connections.filter((connection) => connection.type === "credential")
+  if (credentials.length === 0) return { status: "no-credentials" }
+
+  for (const credential of credentials) await deps.removeCredential(credential.id, signal)
+  await deps.refresh()
+
+  return { status: "signed-out", name }
+}
+
 export function isMcpToggling(state: McpState) {
   return state.status === "active" && state.toggles.length > 0
 }
@@ -179,7 +318,8 @@ function step(state: Live, event: Exclude<McpEvent, { type: "disposed" }>): McpT
 
   if (event.type === "toggle.requested") {
     // One toggle per server at a time, from its row and its error view alike; other servers stay free.
-    if (toggling(state, event.name) || event.status === "pending") return { state, effects: NONE }
+    if (toggling(state, event.name) || signingOut(state, event.name) || event.status === "pending")
+      return { state, effects: NONE }
     const attempt = state.issued + 1
 
     return {
@@ -197,6 +337,16 @@ function step(state: Live, event: Exclude<McpEvent, { type: "disposed" }>): McpT
     event.type === "toggle.timed-out"
   )
     return settled(state, event)
+
+  if (
+    event.type === "sign-out.requested" ||
+    event.type === "sign-out.confirmed" ||
+    event.type === "sign-out.cancelled" ||
+    event.type === "sign-out.succeeded" ||
+    event.type === "sign-out.failed" ||
+    event.type === "sign-out.timed-out"
+  )
+    return signOutStep(state, event)
 
   if (event.type === "detail.opened") return opened(state, event)
 
@@ -313,11 +463,19 @@ function settled(
   }
 }
 
-// The list ends once nothing uses it: nothing lists it, no toggle runs and no error view shows.
+// The list ends once nothing uses it: nothing lists it, no toggle or sign-out runs, no dialog shows and no error view shows.
 function release(transition: McpTransition): McpTransition {
   const state = transition.state
 
-  if (state.status !== "active" || state.mounts > 0 || state.toggles.length > 0 || state.detail.status !== "closed")
+  if (
+    state.status !== "active" ||
+    state.mounts > 0 ||
+    state.toggles.length > 0 ||
+    state.detail.status !== "closed" ||
+    state.signOut.status === "confirming" ||
+    state.signOut.status === "running" ||
+    state.signOut.status === "failed"
+  )
     return transition
 
   return { state: { status: "disposed" }, effects: transition.effects }
@@ -325,4 +483,139 @@ function release(transition: McpTransition): McpTransition {
 
 function toggling(state: McpState, name: string) {
   return state.status !== "disposed" && state.toggles.some((toggle) => toggle.name === name)
+}
+
+function signingOut(state: McpState, name: string) {
+  if (state.status === "disposed") return false
+  const signOut = state.signOut
+  if (signOut.status !== "confirming" && signOut.status !== "running" && signOut.status !== "failed")
+    return false
+
+  return signOut.name === name
+}
+
+function signOutStep(
+  state: Live,
+  event: Extract<
+    McpEvent,
+    {
+      type:
+        | "sign-out.requested"
+        | "sign-out.confirmed"
+        | "sign-out.cancelled"
+        | "sign-out.succeeded"
+        | "sign-out.failed"
+        | "sign-out.timed-out"
+    }
+  >,
+): McpTransition {
+  if (event.type === "sign-out.requested") {
+    if (
+      state.signOut.status === "confirming" ||
+      state.signOut.status === "running" ||
+      state.signOut.status === "failed" ||
+      toggling(state, event.name) ||
+      event.status === "pending"
+    )
+      return { state, effects: NONE }
+    const attempt = state.issued + 1
+
+    return {
+      state: { ...state, issued: attempt, signOut: { status: "confirming", attempt, name: event.name } },
+      effects: [{ type: "open-sign-out", attempt, name: event.name }],
+    }
+  }
+
+  if (event.type === "sign-out.confirmed") {
+    if (state.signOut.status === "confirming" && state.signOut.attempt === event.attempt) {
+      const { name, attempt } = state.signOut
+
+      return {
+        state: { ...state, signOut: { status: "running", attempt, name, dialogOpen: true } },
+        effects: [{ type: "run-sign-out", name, attempt, timeoutMs: MCP_TOGGLE_TIMEOUT_MS }],
+      }
+    }
+
+    if (state.signOut.status === "failed" && state.signOut.attempt === event.attempt) {
+      const attempt = state.issued + 1
+      const { name } = state.signOut
+
+      return {
+        state: { ...state, issued: attempt, signOut: { status: "running", attempt, name, dialogOpen: true } },
+        effects: [{ type: "run-sign-out", name, attempt, timeoutMs: MCP_TOGGLE_TIMEOUT_MS }],
+      }
+    }
+
+    return { state, effects: NONE }
+  }
+
+  if (event.type === "sign-out.cancelled") {
+    const signOut = state.signOut
+    if (
+      signOut.status !== "confirming" &&
+      signOut.status !== "running" &&
+      signOut.status !== "failed"
+    )
+      return { state, effects: NONE }
+    if (signOut.attempt !== event.attempt) return { state, effects: NONE }
+
+    if (signOut.status === "running")
+      return signOut.dialogOpen
+        ? {
+            state: { ...state, signOut: { ...signOut, dialogOpen: false } },
+            effects: [{ type: "close-sign-out", attempt: event.attempt }],
+          }
+        : { state, effects: NONE }
+
+    return {
+      state: { ...state, signOut: SIGN_OUT_CLOSED },
+      effects: [{ type: "close-sign-out", attempt: event.attempt }],
+    }
+  }
+
+  if (state.signOut.status !== "running" || state.signOut.attempt !== event.attempt)
+    return { state, effects: NONE }
+  const { name, attempt, dialogOpen } = state.signOut
+
+  if (event.name !== name) return { state, effects: NONE }
+
+  if (event.type === "sign-out.succeeded")
+    return {
+      state: { ...state, signOut: { status: "done", attempt, name } },
+      effects: [
+        { type: "stop-sign-out", attempt },
+        { type: "close-sign-out", attempt },
+        { type: "toast-signed-out", name },
+      ],
+    }
+
+  const failure: McpSignOutFailure =
+    event.type === "sign-out.timed-out" ? { type: "timed-out" } : event.failure
+
+  if (!dialogOpen)
+    return {
+      state: { ...state, signOut: SIGN_OUT_CLOSED },
+      effects: [
+        { type: "stop-sign-out", attempt },
+        { type: "toast-sign-out-failed", name, failure },
+      ],
+    }
+
+  return {
+    state: { ...state, signOut: { status: "failed", attempt, name, failure } },
+    effects: [{ type: "stop-sign-out", attempt }],
+  }
+}
+
+function signOutDispose(signOut: McpSignOutState): readonly McpEffect[] {
+  if (signOut.status === "running")
+    return [
+      { type: "stop-sign-out", attempt: signOut.attempt },
+      { type: "close-sign-out", attempt: signOut.attempt },
+    ]
+
+  if (signOut.status === "confirming" || signOut.status === "failed")
+    return [{ type: "close-sign-out", attempt: signOut.attempt }]
+
+  return NONE
 }
