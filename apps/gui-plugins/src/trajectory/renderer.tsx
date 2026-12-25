@@ -4,6 +4,7 @@ import { BuiltinPanel, onIdle, type BuiltinPanelTab } from "@opencode/plugin/gui
 import type definition from "./index"
 import type { ScrollPositions } from "./tab"
 import ledgerStyles from "./ledger.css?inline"
+import reviewStyles from "./review.css?inline"
 
 const ICON = "sessions-stack"
 
@@ -13,6 +14,7 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
   onCleanup(onIdle(() => void TrajectoryTab.preload()))
 
   ctx.add(Style, ledgerStyles)
+  ctx.add(Style, reviewStyles)
 
   // 页签切走时整块会卸掉。记下每个会话离开时的位置和折叠状态，切回来接着看，而不是跳回最新。
   const scrollPositions: ScrollPositions = new Map()

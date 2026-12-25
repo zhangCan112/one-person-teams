@@ -30,6 +30,7 @@
 | --- | --- | --- | --- |
 | 插件体系（宿主、SDK、内置与自定义插件） | [plugins](features/plugins.md) | 会话侧栏、设置 › 扩展 | `apps/app/src/runtime/plugin`、`apps/plugin`、`apps/gui-plugins`、`plugins` |
 | 轨迹页签 | [trajectory](features/trajectory.md) | 会话顶部页面条 › 轨迹（对话旁） | `apps/gui-plugins/src/trajectory` |
+| 决策复盘（Decision review） | [decision-review](features/decision-review.md) | 轨迹页签 › 过程｜决策复盘；工具 `read_decision_review` | `apps/gui-plugins/src/trajectory`、`plugins/decision-review` |
 | 模式：极简模式、创造模式 | [modes](features/modes.md) | Agent 选择器 | `plugins/harness-modes`、`scripts/bundled-plugins.ts` |
 | 技能轨迹（skill-trail 插件） | [skill-trail](features/skill-trail.md) | 洞察页技能排行的取数 | `plugins/skill-trail` |
 | 词元去向（token-meter 插件） | [token-meter](features/token-meter.md) | 洞察页「词元去向」卡 | `plugins/token-meter` |
@@ -76,6 +77,7 @@
 | 目标、goal、/goal、续行、goal round、自动继续、评审、轮数、create_goal、goal-tool、自动恢复、目标恢复 | [goal](features/goal.md) |
 | 阶段目标、staged-goals、/stages、阶段胶囊、总目标、阶段清单、跨会话交接计划、交接简报、派发、draft_staged_goals | [staged-goals](features/staged-goals.md) |
 | 轨迹、trajectory、请求、请求圆点、系统提示词、工具定义、step、筛选、过滤、搜索、分面、facet、kind:、skill:、tool:、候选、快捷芯片 | [trajectory](features/trajectory.md) |
+| 决策复盘、決策復盤、Decision review、show-me-your-work、reflect、决策记录、复盘报告、需要留意、决策复盘最终报告、讨论改进、read_decision_review、decision-review | [decision-review](features/decision-review.md) |
 | 模式、极简模式、创造模式、内置模式、Agent preset、对照基线、harness-modes | [modes](features/modes.md) |
 | 技能轨迹、skill-trail、技能统计、技能排行 | [skill-trail](features/skill-trail.md) |
 | 词元去向、token-meter、词元统计、按用途归因、token 去向 | [token-meter](features/token-meter.md) |

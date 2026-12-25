@@ -26,6 +26,7 @@
     "@opencode/plugin": "workspace:*",
     "@opencode/schema": "catalog:",
     "@opt-harness/plugin-shadow-clone": "workspace:*",
+    "@opt-harness/plugin-decision-review": "workspace:*",
     "@opt-harness/ghostty-web": "workspace:*",
     "@opt-harness/session-ui": "workspace:*",
     "@opt-harness/ui": "workspace:*",
