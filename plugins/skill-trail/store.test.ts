@@ -310,3 +310,67 @@ test("写失败静默：不抛，下一次照记", async () => {
 
   assert.equal(stored<{ n: number }>(io, skillKey("tdd")).n, 1)
 })
+
+test("forgetSessionReferences 只剔除被删除的会话 id：计数、首末时间、按日分桶与其它会话不动，重复调用安全", async () => {
+  const io = memoryIO()
+  const store = instance(io)
+  const base = new Date(2027, 0, 15, 12, 0, 0).getTime()
+  io.clock = base
+
+  await store.record("tdd", "s1", base)
+  await store.record("tdd", "s2", base + 1000)
+  await store.record("pinpoint", "s1", base + 2000)
+  await store.fail("tdd")
+
+  await store.forgetSessionReferences("s1")
+  await store.forgetSessionReferences("s1")
+
+  const tdd = stored<{
+    n: number
+    errors: number
+    first: number
+    last: number
+    sessions: Array<{ id: string; t: number }>
+    days: Record<string, { n: number; errors: number }>
+  }>(io, skillKey("tdd"))
+
+  assert.equal(tdd.n, 2)
+  assert.equal(tdd.errors, 1)
+  assert.equal(tdd.first, base)
+  assert.equal(tdd.last, base + 1000)
+  assert.deepEqual(tdd.sessions, [{ id: "s2", t: base + 1000 }])
+  assert.deepEqual(tdd.days, { [dayKeyOf(base)]: { n: 2, errors: 1 } })
+
+  const pinpoint = stored<{ n: number; sessions: Array<{ id: string; t: number }> }>(io, skillKey("pinpoint"))
+
+  assert.equal(pinpoint.n, 1)
+  assert.deepEqual(pinpoint.sessions, [])
+
+  const summary = await store.summary([])
+
+  assert.deepEqual(summary.skills.find((row) => row.skillID === "tdd")?.sessionIDs, ["s2"])
+  assert.deepEqual(summary.skills.find((row) => row.skillID === "pinpoint")?.sessionIDs, [])
+
+  await store.forgetSessionReferences("")
+  assert.deepEqual(stored<{ sessions: Array<{ id: string }> }>(io, skillKey("tdd")).sessions.map((s) => s.id), ["s2"])
+})
+
+test("forgetSessionReferences 写失败静默：不抛，之后仍能清掉", async () => {
+  const io = memoryIO()
+  const store = instance(io)
+  io.clock = 1_800_000_000_000
+
+  await store.record("tdd", "s1", io.clock)
+  await store.record("tdd", "s2", io.clock + 1)
+  io.failKey = skillKey("tdd")
+  await store.forgetSessionReferences("s1")
+
+  assert.equal(
+    stored<{ sessions: Array<{ id: string }> }>(io, skillKey("tdd")).sessions.some((s) => s.id === "s1"),
+    true,
+  )
+
+  io.failKey = undefined
+  await store.forgetSessionReferences("s1")
+  assert.deepEqual(stored<{ sessions: Array<{ id: string }> }>(io, skillKey("tdd")).sessions.map((s) => s.id), ["s2"])
+})

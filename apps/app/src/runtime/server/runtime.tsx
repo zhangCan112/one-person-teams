@@ -35,6 +35,7 @@ import { createNotificationCoordinator } from "@/shell/notifications/coordinator
 import { useCurrentRoute } from "@/shell/state/layout"
 import { createSessionPreferences } from "@/shell/state/session-preferences"
 import { useTabs } from "@/shell/tabs/tabs"
+import { notifySessionsDeleted } from "@/shell/state/session-cleanup"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { createDesktopData } from "./data"
 import { ModelState } from "./persistence"
@@ -283,7 +284,12 @@ function createServerController(
 
   const sync = createServerSyncContext(sdk, data)
   const autoApprove = createPermissionAutoApprover({ sdk, data })
-  onCleanup(data.on("session.deleted", (event) => sessionPreferences.forget(connKey, event.data.sessionID)))
+  onCleanup(
+    data.on("session.deleted", (event) => {
+      sessionPreferences.forget(connKey, event.data.sessionID)
+      notifySessionsDeleted({ server: connKey, sessions: [{ sessionID: event.data.sessionID }] })
+    }),
+  )
 
   const notification = createServerNotificationState({
     sdk,

@@ -367,6 +367,7 @@ export function createTimelineController(input: {
           server: server.key,
           directory: sdk().directory,
           sessionIDs: [...effect.target.removedIDs],
+          deleted: true,
         })
 
         return

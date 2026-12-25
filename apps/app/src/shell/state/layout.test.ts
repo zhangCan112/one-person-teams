@@ -1,10 +1,19 @@
 import { describe, expect, test } from "bun:test"
+import { base64Encode } from "@opencode/util/encode"
 import { Schema } from "effect"
+import { Persist } from "@/runtime/persistence/storage"
 import { ServerConnection } from "@/runtime/server/registry"
 import { Persistence } from "@/runtime/persistence/schema"
 import { currentRoute, initialLayout, layoutPersistence, layoutSchema } from "./layout"
 import { createSignal } from "solid-js"
-import { createSessionKeyReader, ensureSessionKey, pruneSessionKeys, sessionKeyOpen } from "./helpers"
+import {
+  createSessionKeyReader,
+  ensureSessionKey,
+  pruneSessionKeys,
+  sessionDeletionKeys,
+  sessionKeyOpen,
+  sessionStateTargets,
+} from "./helpers"
 import { ServerScope, SessionRouteKey, SessionStateKey } from "@/runtime/server/scope"
 
 test.each(["automations", "insights", "settings", "connect"] as const)("%s has its own layout route", (type) => {
@@ -174,4 +183,61 @@ test("a layout key is open while a shell tab shows or routes its session on the 
 
   expect(["ses_shown", "ses_parent", "ses_child", "ses_closed", undefined].map((session) => sessionKeyOpen(key(local, session), tabs, scope))).toEqual([true, true, true, false, false])
   expect(sessionKeyOpen(key(remote, "ses_shown"), tabs, scope)).toBe(false)
+})
+
+test("deletion keys use member directories and fall back to stored layout keys for the same scope", () => {
+  const local = ServerScope.local
+  const remote = "https://remote.example" as ServerScope
+  const key = (scope: ServerScope, directory: string, sessionID: string) =>
+    SessionStateKey.from(scope, SessionRouteKey.fromRoute(base64Encode(directory), sessionID))
+
+  const deleted = sessionDeletionKeys({
+    scope: local,
+    members: [
+      { sessionID: "ses_1", directory: "/repo/a" },
+      { sessionID: "ses_3" },
+      { sessionID: "ses_4", directory: "/repo/d" },
+    ],
+    stored: [
+      key(local, "/repo/a", "ses_1"),
+      key(local, "/repo/b", "ses_2"),
+      key(remote, "/repo/a", "ses_1"),
+      key(local, "/repo/c", "ses_3"),
+    ],
+  })
+
+  expect(deleted.sort()).toEqual(
+    [key(local, "/repo/a", "ses_1"), key(local, "/repo/c", "ses_3"), key(local, "/repo/d", "ses_4")].sort(),
+  )
+})
+
+test("deletion targets cover every session store and preserve prune semantics", () => {
+  const scope = ServerScope.local
+  const directory = "/home/luke/repo"
+  const encoded = base64Encode(directory)
+  const key = SessionStateKey.from(scope, SessionRouteKey.fromRoute(encoded, "ses_1"))
+  const names = ["prompt", "comments", "file-view", "terminal:selected"]
+  const byKey = new Map(
+    sessionStateTargets({ keys: [key], names, deleted: true }).map((target) => [`${target.draft ? "draft:" : ""}${target.key}`, target]),
+  )
+
+  expect(byKey.get("draft:session:ses_1:prompt")).toEqual(
+    Persist.prompt(Persist.serverSession(scope, encoded, "ses_1", "prompt")),
+  )
+  expect(byKey.get("session:ses_1:comments")).toEqual(
+    Persist.serverSession(scope, encoded, "ses_1", "comments"),
+  )
+  expect(byKey.get("session:ses_1:file-view")).toEqual(
+    Persist.serverSession(scope, directory, "ses_1", "file-view"),
+  )
+  expect(byKey.get("session:ses_1:terminal:selected")).toEqual(
+    Persist.serverSession(scope, encoded, "ses_1", "terminal:selected"),
+  )
+
+  expect(
+    sessionStateTargets({ keys: [key], names: ["prompt", "file-view"], deleted: false }),
+  ).toEqual([
+    Persist.serverSession(scope, encoded, "ses_1", "prompt"),
+    Persist.serverSession(scope, encoded, "ses_1", "file-view"),
+  ])
 })

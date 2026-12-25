@@ -24,6 +24,15 @@ type ChangedEvent = {
   }
 }
 
+async function waitFor(check: () => boolean | Promise<boolean>, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if (await check()) return
+    if (Date.now() >= deadline) throw new Error("timed out waiting for condition")
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+}
+
 async function boot(initial: Snapshot[] = [], pluginOptions: Record<string, unknown> = {}) {
   const memory = memoryIO()
   for (const snapshot of initial) await save(memory.io, snapshot)
@@ -33,11 +42,55 @@ async function boot(initial: Snapshot[] = [], pluginOptions: Record<string, unkn
   const changed: ChangedEvent[] = []
   const disposals: string[] = []
   const sessionUpdates: Array<{ input: unknown; options?: { signal?: AbortSignal } }> = []
+  const eventSubscriptions: Array<{ types: readonly string[]; signal?: AbortSignal }> = []
+  const eventListeners = new Set<(event: unknown) => void>()
 
   const io: ReviewIO = memory.io
   const ctx = {
     location: { directory: "/repo" },
     options: pluginOptions,
+    event: {
+      subscribe: (query: { types: readonly string[]; signal?: AbortSignal }) => {
+        eventSubscriptions.push({
+          types: query.types,
+          ...(query.signal ? { signal: query.signal } : {}),
+        })
+        const queue: unknown[] = []
+        let wake: (() => void) | undefined
+        let closed = false
+        const listener = (event: unknown) => {
+          queue.push(event)
+          wake?.()
+        }
+        const onAbort = () => {
+          closed = true
+          eventListeners.delete(listener)
+          wake?.()
+        }
+        query.signal?.addEventListener("abort", onAbort, { once: true })
+        eventListeners.add(listener)
+        return {
+          async *[Symbol.asyncIterator]() {
+            try {
+              while (!closed) {
+                if (queue.length > 0) {
+                  yield queue.shift()
+                  continue
+                }
+                await new Promise<void>((resolve) => {
+                  wake = resolve
+                  if (queue.length > 0 || closed) resolve()
+                })
+                wake = undefined
+              }
+            } finally {
+              eventListeners.delete(listener)
+              query.signal?.removeEventListener("abort", onAbort)
+            }
+          },
+        }
+      },
+    },
     storage: {
       get: (key: string) => io.get(key),
       set: (key: string, value: unknown) => io.set(key, value),
@@ -97,7 +150,21 @@ async function boot(initial: Snapshot[] = [], pluginOptions: Record<string, unkn
   }
 
   const cleanup = await plugin.setup(ctx as never)
-  return { io, tools, namespaces, rpc, changed, disposals, cleanup, sessionUpdates }
+  const emit = (event: unknown) => {
+    for (const listener of [...eventListeners]) listener(event)
+  }
+  return {
+    io,
+    tools,
+    namespaces,
+    rpc,
+    changed,
+    disposals,
+    cleanup,
+    sessionUpdates,
+    eventSubscriptions,
+    deleteSession: (sessionID: string) => emit({ type: "session.deleted", data: { sessionID } }),
+  }
 }
 
 describe("decision-review plugin wiring", () => {
@@ -196,6 +263,31 @@ describe("decision-review plugin wiring", () => {
     expect(booted.disposals).toContain("tools")
     expect(await load(booted.io, "ses_repo")).toBeDefined()
     expect(keyOf("ses_repo")).toBe("review/ses_repo")
+  })
+
+  test("removes the stored review when a session.deleted event arrives and aborts the subscription on cleanup", async () => {
+    const booted = await boot([
+      {
+        sessionID: "ses_1",
+        directory: "/repo",
+        updatedAt: 1,
+        result: { ...sampleStoredReview, sessionID: "ses_1" },
+      },
+      {
+        sessionID: "ses_other",
+        directory: "/other",
+        updatedAt: 1,
+        result: { ...sampleStoredReview, sessionID: "ses_other" },
+      },
+    ])
+    expect(booted.eventSubscriptions.map((entry) => entry.types)).toContainEqual(["session.deleted"])
+
+    booted.deleteSession("ses_1")
+    await waitFor(async () => (await load(booted.io, "ses_1")) === undefined)
+    expect(await load(booted.io, "ses_other")).toMatchObject({ sessionID: "ses_other", directory: "/other" })
+
+    await booted.cleanup?.()
+    expect(booted.eventSubscriptions[0]?.signal?.aborted).toBe(true)
   })
 
   test("start archives the forked branch through session.update", async () => {

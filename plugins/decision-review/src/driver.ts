@@ -40,6 +40,8 @@ export interface ReviewDriver {
   readResult(sessionID: string): Promise<StoredReview | undefined>
   /** 启动清理：把本目录下已落盘但本实例没有活动驱动的 running 快照记为失败，其它目录不动。 */
   reconcileStale(): Promise<void>
+  /** 源会话被删除：中止并清理本实例的活动运行，删掉本目录的存储快照；其它目录或空 id 不动。 */
+  forgetSession(sessionID: string): Promise<void>
   /** 插件卸载或热重载：中止本实例所有活动运行并中断它们的分支会话，已落盘的 running 交给下次启动回收。 */
   dispose(): void
 }
@@ -95,7 +97,16 @@ export function createReviewDriver(ports: ReviewDriverPorts): ReviewDriver {
   }
 
   const live = new Map<string, LiveRun>()
+  const forgotten = new Set<string>()
   let attemptSeed = 0
+
+  const rememberForgotten = (sessionID: string) => {
+    forgotten.delete(sessionID)
+    forgotten.add(sessionID)
+    if (forgotten.size <= 512) return
+    const oldest = forgotten.values().next().value
+    if (oldest !== undefined) forgotten.delete(oldest)
+  }
 
   const publish = async (snapshot: Snapshot) => {
     try {
@@ -366,6 +377,9 @@ export function createReviewDriver(ports: ReviewDriverPorts): ReviewDriver {
     const locale = localeOf(input)
     try {
       return await serial(sessionID, async (): Promise<ReviewAnswer> => {
+        if (forgotten.has(sessionID)) {
+          return { ok: false, code: "start-failed", detail: "the session was deleted" }
+        }
         const existing = await store.load(io, sessionID)
         if (live.has(sessionID) || existing?.run) {
           return {
@@ -560,7 +574,41 @@ export function createReviewDriver(ports: ReviewDriverPorts): ReviewDriver {
     }
   }
 
-  return { get, start, cancel, discuss, readResult, reconcileStale, dispose }
+  const forgetSession = (sessionID: string): Promise<void> => {
+    const id = sessionID.trim()
+    if (!id) return Promise.resolve()
+    return serial(id, async () => {
+      rememberForgotten(id)
+      const snapshot = await store.load(io, id)
+      if (snapshot && !ownedByThisDirectory(snapshot)) return
+
+      const active = live.get(id)
+      if (active) {
+        live.delete(id)
+        active.controller.abort()
+        void Promise.resolve(session.interrupt({ sessionID: active.branchSessionID })).catch((error) =>
+          log("interrupting branch session on forget", describe(error)),
+        )
+      }
+
+      const branches = new Set<string>()
+      if (active?.branchSessionID) branches.add(active.branchSessionID)
+      if (snapshot?.result?.branchSessionID) branches.add(snapshot.result.branchSessionID)
+      if (snapshot?.run?.branchSessionID) branches.add(snapshot.run.branchSessionID)
+      if (snapshot?.error?.branchSessionID) branches.add(snapshot.error.branchSessionID)
+
+      await store.remove(io, id)
+
+      for (const branch of branches) {
+        if (!branch || branch === id) continue
+        await Promise.resolve(session.remove({ sessionID: branch })).catch((error) =>
+          log("removing branch session on forget", describe(error)),
+        )
+      }
+    })
+  }
+
+  return { get, start, cancel, discuss, readResult, reconcileStale, forgetSession, dispose }
 }
 
 export function discussionTitle(sourceSessionID: string, locale?: string): string {

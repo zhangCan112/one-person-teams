@@ -4,8 +4,9 @@
 //   触发情境摘录）没有谁整份要，不存；范围口径靠按日分桶在写入时累加出来（见 SkillEntry.days）。
 // 多实例（2026-12-10 线上实证）：官方托管服务按工作目录（location）各建一套插件实例，共用 storage
 //   和 JS realm；事件订阅送到全部实例，钩子只在会话所属实例触发。所以：
-//   · 每个键只有一个写者：累计按 (技能, location) 分键，只有该 location 的实例写它；
-//   · 同键上的读-改-写经 coord.serial 串行，同一 location 里并行的几个会话不互相抹账；
+//   · 累计按 (技能, location) 分键，record/fail 只由该 location 的实例写；
+//   · 会话删除时任一实例都会按会话 id 扫全部技能累计，经 coord.serial 去掉该 id；
+//   · 同键上的读-改-写经 coord.serial 串行，同一进程内并行的几个实例不互相抹账；
 //   · 「同一次加载只记一次」由 track.ts 的按身份去重保证，这里只管把数落对。
 // 存储（`ctx.storage`）：
 //   skill:<技能 id>@<目录>   该技能在该 location 的累计（次数、失败数、首末时间、最近 300 个会话、
@@ -236,6 +237,29 @@ export class TrailStore {
         this.#safeProbe({ hook: "fail.failed", skillID })
       }
     })
+  }
+
+  /** 会话被删除：扫所有技能累计，把该会话从 sessions 里剔掉；计数、首末时间与按日分桶不动。 */
+  async forgetSessionReferences(sessionID: string): Promise<void> {
+    if (!sessionID) return
+
+    for await (const { key, value } of this.#entries(SKILL_PREFIX)) {
+      if (!reviveEntry(value).sessions.some((s) => s.id === sessionID)) continue
+
+      await this.#coord.serial(key, async () => {
+        try {
+          const next = reviveEntry(await this.#io.get(key))
+          const sessions = next.sessions.filter((s) => s.id !== sessionID)
+
+          if (sessions.length === next.sessions.length) return
+
+          next.sessions = sessions
+          await this.#io.set(key, next)
+        } catch {
+          this.#safeProbe({ hook: "forgetSessionReferences.failed", skillID: skillIDOf(key) ?? "", sessionID })
+        }
+      })
+    }
   }
 
   /** 洞察页取数：全部 location 的累计 + 旧版终身账，按技能合并；名称从可见技能清单现查。

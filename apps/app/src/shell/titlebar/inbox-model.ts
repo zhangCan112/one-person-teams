@@ -555,6 +555,7 @@ export function createSessionInbox(options: { archived?: boolean } = {}) {
             server: entry.server,
             directory: entry.session.location.directory,
             sessionIDs: ids,
+            deleted: true,
           })
         })
         .catch((cause) =>

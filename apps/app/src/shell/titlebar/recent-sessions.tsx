@@ -958,6 +958,7 @@ export function RecentSessions(
           server: ServerConnection.Key.make(item.server),
           directory: item.session.location.directory,
           sessionIDs: ids,
+          deleted: true,
         })
       })
       .catch((cause) =>

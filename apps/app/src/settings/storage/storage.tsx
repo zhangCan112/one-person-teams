@@ -9,8 +9,10 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { withBasePath } from "@/runtime/platform/base-path"
 import { useServer } from "@/runtime/server/current"
 import { useServerSDK } from "@/runtime/server/client"
+import { useGlobal } from "@/runtime/server/runtime"
 import { listAllSessions } from "@/session/list"
 import { errorMessage } from "@/shell/layout/helpers"
+import { notifySessionsDeleted } from "@/shell/state/session-cleanup"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
 import {
@@ -116,6 +118,7 @@ export const SettingsStorage: Component = () => {
   const dialog = useDialog()
   const server = useServer()
   const serverSdk = useServerSDK()
+  const global = useGlobal()
   const serverKey = () => serverSdk.url
   const local = () => server.isLocal
 
@@ -177,6 +180,16 @@ export const SettingsStorage: Component = () => {
       return
     }
 
+    const current = untrack(state)
+    const members =
+      (current.status === "running"
+        ? current.plan.targets.find((item) => item.sessionID === effect.sessionID)?.members
+        : undefined) ?? [{ sessionID: effect.sessionID }]
+    const forgetLocal = () => {
+      notifySessionsDeleted({ server: server.key, sessions: members })
+      for (const member of members) global.sessionPreferences.forget(server.key, member.sessionID)
+    }
+
     timers.set(
       attempt,
       setTimeout(() => {
@@ -186,10 +199,14 @@ export const SettingsStorage: Component = () => {
     )
 
     void serverSdk.api.session.remove({ sessionID: effect.sessionID }, { signal: controller.signal }).then(
-      () => settle({ type: "delete.succeeded", attempt, sessionID: effect.sessionID }),
+      () => {
+        settle({ type: "delete.succeeded", attempt, sessionID: effect.sessionID })
+        forgetLocal()
+      },
       (cause) => {
         if (isSessionNotFoundError(cause)) {
           settle({ type: "delete.succeeded", attempt, sessionID: effect.sessionID })
+          forgetLocal()
           return
         }
         settle({ type: "delete.failed", attempt, sessionID: effect.sessionID, message: errorMessage(cause, "") })

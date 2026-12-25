@@ -425,6 +425,7 @@ export function createHomeSessionsController(home: HomeController) {
           server: props.server,
           directory: props.session.location.directory,
           sessionIDs: [...effect.target.removedIDs],
+          deleted: true,
         })
 
         return

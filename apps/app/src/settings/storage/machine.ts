@@ -9,11 +9,13 @@ export const MAX_RETENTION_DAYS = 3650
 
 const DAY_MS = 86_400_000
 
+export type CleanupMember = { readonly sessionID: string; readonly directory?: string }
+
 export type CleanupTarget = {
   readonly sessionID: string
   readonly updated: number
   /** Sessions removed with this root: the root plus all of its descendants. */
-  readonly sessions: number
+  readonly members: readonly CleanupMember[]
 }
 
 export type CleanupPlan = {
@@ -234,7 +236,7 @@ export function transitionStorageCleanup(
     const ok = event.type === "delete.succeeded"
     const failed = state.failed + (ok ? 0 : 1)
     const firstError = ok ? state.firstError : (state.firstError ?? event.message)
-    const deletedSessions = state.deletedSessions + (ok ? target.sessions : 0)
+    const deletedSessions = state.deletedSessions + (ok ? target.members.length : 0)
     const completed = state.completed + 1
 
     if (completed >= state.plan.targets.length) {
@@ -305,16 +307,20 @@ export function planCleanup(input: {
     const stack = [root.id]
     let latest = updatedAt(root)
     let active = false
-    let sessions = 0
+    const members: CleanupMember[] = []
 
     while (stack.length > 0) {
       const id = stack.pop()!
 
       if (seen.has(id)) continue
       seen.add(id)
-      sessions += 1
       if (activeIDs.has(id)) active = true
       const session = byID.get(id)
+      const directory = session?.location?.directory
+      members.push({
+        sessionID: id,
+        ...(typeof directory === "string" && directory.length > 0 ? { directory } : {}),
+      })
       const updated = updatedAt(session)
       if (updated > latest) latest = updated
       for (const child of children.get(id) ?? []) stack.push(child)
@@ -327,9 +333,10 @@ export function planCleanup(input: {
       continue
     }
 
-    targets.push({ sessionID: root.id, updated: latest, sessions })
-    sessionCount += sessions
-    subagentCount += sessions - 1
+    members.sort((left, right) => (left.sessionID < right.sessionID ? -1 : left.sessionID > right.sessionID ? 1 : 0))
+    targets.push({ sessionID: root.id, updated: latest, members })
+    sessionCount += members.length
+    subagentCount += members.length - 1
   }
 
   targets.sort((left, right) => left.updated - right.updated || (left.sessionID < right.sessionID ? -1 : 1))

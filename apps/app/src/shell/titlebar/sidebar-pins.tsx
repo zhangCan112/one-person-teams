@@ -400,6 +400,7 @@ export function PinnedSessionRow(props: {
             server: props.item.server,
             directory: session.location.directory,
             sessionIDs: ids,
+            deleted: true,
           })
         }),
       )
