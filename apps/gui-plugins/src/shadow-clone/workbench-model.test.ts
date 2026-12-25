@@ -199,6 +199,67 @@ describe("team workbench model", () => {
     expect(lineage(model, "sub-1").map((node) => node.id)).toEqual(["root", "fork-1", "sub-1"])
   })
 
+  test("keeps fork children distinct from fresh subagents when official sessions carry parentID and fork metadata", () => {
+    const childForkSnapshot: ShadowCloneSnapshot = {
+      ...snapshot,
+      members: [
+        { sessionID: "root", name: "lead", kind: "lead", status: "running", currentTaskIDs: [] },
+        {
+          sessionID: "fork-1",
+          name: "frontend",
+          kind: "fork",
+          parentSessionID: "root",
+          forkOfSessionID: "root",
+          boundaryMessageID: "msg_1",
+          status: "running",
+          currentTaskIDs: [],
+        },
+      ],
+      activity: [],
+    }
+    const childForkSessions: SessionInfo[] = [
+      session({ id: "root", title: "Root" }),
+      session({
+        id: "fork-1",
+        title: "Frontend fork",
+        parentID: "root",
+        fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_1" } },
+      }),
+      session({
+        id: "fork-2",
+        title: "Unlisted fork",
+        parentID: "root",
+        fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_2" } },
+      }),
+      session({ id: "fresh-root", title: "Fresh from root", parentID: "root" }),
+      session({ id: "fresh-fork", title: "Fresh from fork", parentID: "fork-1" }),
+    ]
+    const model = buildWorkbenchModel({
+      snapshot: childForkSnapshot,
+      currentSessionID: "root",
+      sessions: childForkSessions,
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+
+    expect(model.nodes.get("fork-1")).toMatchObject({
+      kind: "fork",
+      parentID: "root",
+      forkOfSessionID: "root",
+      depth: 1,
+    })
+    expect(model.nodes.get("fork-2")).toMatchObject({
+      kind: "fork",
+      parentID: "root",
+      forkOfSessionID: "root",
+      depth: 1,
+    })
+    expect(model.nodes.get("fresh-root")).toMatchObject({ kind: "subagent", parentID: "root", depth: 1 })
+    expect(model.nodes.get("fresh-fork")).toMatchObject({ kind: "subagent", parentID: "fork-1", depth: 2 })
+    expect(model.nodes.get("fork-1")?.children).toEqual(["fresh-fork"])
+  })
+
   test("projects archived session state onto workbench nodes", () => {
     const archivedSessions = sessions.map((item) =>
       item.id === "fork-1" ? { ...item, time: { ...item.time, archived: 99 } } : item,

@@ -1,6 +1,6 @@
 // ShadowClonePrompt：按 sessionID 解析所属根会话，读取开始前锁定的模式。
 // 开启：system 末尾追加完全固定的 shadow-clone:policy（同树成员一致），保留 subagent_fork 工具（同树工具配置一致以保前缀缓存，非根成员由执行层深度限制拒绝）。
-// 关闭：不注入 policy，并从 tools 中隐藏 subagent_fork。context / compaction / generate 三个请求类型共用同一套处理。
+// 关闭：不注入 policy，并从 tools 中隐藏 subagent_fork，工具执行层也再次校验模式。context / compaction / generate 三个请求类型共用同一套处理。
 
 import { SHADOW_CLONE_POLICY_REVISION, SHADOW_CLONE_POLICY } from "./policy"
 import type { ShadowCloneModeGate } from "./mode"

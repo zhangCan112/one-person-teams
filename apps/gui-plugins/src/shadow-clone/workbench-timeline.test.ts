@@ -113,6 +113,8 @@ function sessions(): SessionInfo[] {
     session({ id: "root", title: "Main", time: { created: at(10 * MINUTE), updated: at(MINUTE) } }),
     session({
       id: "fork-1",
+      parentID: "root",
+      fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_1" } },
       title: "Fork work",
       model: { providerID: "p", id: "claude-sonnet" },
       tokens: { input: 100, output: 50, reasoning: 0, cache: { read: 0, write: 0 } },
@@ -120,12 +122,15 @@ function sessions(): SessionInfo[] {
     }),
     session({
       id: "fork-2",
+      parentID: "root",
+      fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_2" } },
       title: "Projection work",
       tokens: { input: 40, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
       time: { created: at(3 * MINUTE), updated: at(30 * SECOND), busy: at(3 * MINUTE), idle: at(40 * SECOND) },
     }),
     session({
       id: "fresh-1",
+      parentID: "root",
       title: "Fresh review",
       tokens: { input: 30, output: 15, reasoning: 0, cache: { read: 0, write: 0 } },
       time: { created: at(4 * MINUTE), updated: at(MINUTE), busy: at(4 * MINUTE), idle: at(MINUTE) },
@@ -302,7 +307,15 @@ describe("shadow clone timeline model", () => {
       members: [{ sessionID: "root", name: "lead", kind: "lead", status: "idle", currentTaskIDs: [] }],
       activity: [],
     })
-    const timeline = buildTimelineModel({ model: model(snap), snapshot: snap })
+    const rootOnly = buildWorkbenchModel({
+      snapshot: snap,
+      currentSessionID: "root",
+      sessions: [session({ id: "root", title: "Main", time: { created: at(10 * MINUTE), updated: at(MINUTE) } })],
+      statusOf: () => "idle",
+      messagesOf: () => [],
+      untitledLabel: "Untitled",
+    })
+    const timeline = buildTimelineModel({ model: rootOnly, snapshot: snap })
     expect(timeline.branches).toEqual([])
     expect(timeline.branchByID.size).toBe(0)
     expect(timeline.mainEvents).toEqual([])

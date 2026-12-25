@@ -36,12 +36,6 @@ export type ShadowCloneMembersRecord = {
   readonly updatedAt: number
 }
 
-/** subagent_fork 调用尚未把最终结果交回主线时记录的持久化 pending 账本。 */
-export type PendingForkRecord = ForkMemberRecord & {
-  /** 最近一次等待这个 fork 结果的根会话工具调用消息 ID（跨多次重启会更新）。 */
-  readonly callMessageID: string
-}
-
 export type InboxKind = "agent-message" | "completion" | "user"
 
 export type InboxMessage = {

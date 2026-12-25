@@ -14,7 +14,7 @@ const fork: ForkMemberRecord = {
 }
 
 describe("shadow clone workbench projections", () => {
-  test("projects explicit lead/fork members and official subagent descendants without peer guessing", () => {
+  test("projects explicit lead/fork members and official fresh subagent descendants without peer guessing", () => {
     const members = projectShadowCloneMembers({
       rootSessionID: "root",
       forks: [fork],
@@ -27,12 +27,21 @@ describe("shadow clone workbench projections", () => {
         },
         {
           id: "fork-1",
+          parentID: "root",
+          fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_1" } },
           title: "Fork conversation",
           location: { directory: "/repo" },
           model: { providerID: "provider", id: "model", variant: "high" },
           tokens: { input: 10, output: 20, reasoning: 5, cache: { read: 1, write: 2 } },
           cost: 0.5,
           time: { created: 100, updated: 120 },
+        },
+        {
+          id: "fresh-root",
+          parentID: "root",
+          title: "Fresh review",
+          outcome: "succeeded",
+          time: { created: 105, updated: 125 },
         },
         {
           id: "sub-1",
@@ -48,6 +57,7 @@ describe("shadow clone workbench projections", () => {
     expect(members.map((member) => [member.sessionID, member.kind, member.parentSessionID])).toEqual([
       ["root", "lead", undefined],
       ["fork-1", "fork", "root"],
+      ["fresh-root", "subagent", "root"],
       ["sub-1", "subagent", "fork-1"],
     ])
     expect(members[0]).toMatchObject({ name: "lead", status: "running" })
@@ -62,6 +72,11 @@ describe("shadow clone workbench projections", () => {
       directory: "/repo",
     })
     expect(members[2]).toMatchObject({
+      name: "Fresh review",
+      outcome: "succeeded",
+      status: "idle",
+    })
+    expect(members[3]).toMatchObject({
       name: "Fork child",
       outcome: "succeeded",
       status: "idle",

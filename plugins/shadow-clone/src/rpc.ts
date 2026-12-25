@@ -139,17 +139,9 @@ const policyDelta = {
   properties: {
     policy: text,
     policyRevision: { type: "number" },
-    tools: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: { name: text, description: text },
-        required: ["name", "description"],
-      },
-    },
     controlTools: { type: "array", items: text },
   },
-  required: ["policy", "policyRevision", "tools", "controlTools"],
+  required: ["policy", "policyRevision", "controlTools"],
 } as const
 
 export const ShadowCloneRpc = Rpc.define({
@@ -200,6 +192,5 @@ export const ShadowCloneRpc = Rpc.define({
 export const SHADOW_CLONE_POLICY_DELTA_PAYLOAD = {
   policy: SHADOW_CLONE_POLICY,
   policyRevision: SHADOW_CLONE_POLICY_REVISION,
-  tools: SHADOW_CLONE_POLICY_DELTA.tools.map((tool) => ({ name: tool.name, description: tool.description })),
   controlTools: [...SHADOW_CLONE_POLICY_DELTA.controlTools],
 }

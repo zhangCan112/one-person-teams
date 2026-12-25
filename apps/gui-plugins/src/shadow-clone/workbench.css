@@ -197,6 +197,26 @@
   background: var(--tmw-green);
 }
 
+.tmw-count-chip[data-tone="fork"] {
+  border-color: var(--tmw-purple-border);
+  background: var(--tmw-purple-soft);
+  color: var(--tmw-purple);
+}
+
+.tmw-count-chip[data-tone="fork"] i {
+  background: var(--tmw-purple);
+}
+
+.tmw-count-chip[data-tone="fresh"] {
+  border-color: var(--tmw-teal-border);
+  background: var(--tmw-teal-soft);
+  color: var(--tmw-teal);
+}
+
+.tmw-count-chip[data-tone="fresh"] i {
+  background: var(--tmw-teal);
+}
+
 .tmw-syncing {
   color: var(--tmw-accent);
   font-size: 10px;

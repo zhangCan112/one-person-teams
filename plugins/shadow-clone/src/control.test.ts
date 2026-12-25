@@ -3,7 +3,6 @@ import type { ShadowCloneControlSessionPort } from "./control"
 import { ShadowCloneControl } from "./control"
 import { ShadowCloneMailbox } from "./mailbox"
 import { createShadowCloneStack, FakeSessions, sessionActivity } from "./test-support"
-import { ShadowCloneForkWaiters } from "./waiters"
 
 class FakeControlSession implements ShadowCloneControlSessionPort {
   readonly contextMessages = new Map<string, unknown[]>()
@@ -28,10 +27,9 @@ async function setup() {
   const stack = createShadowCloneStack(sessions)
   await stack.gate.setStartMode({ rootSessionID: "root", enabled: true, session: sessionActivity(sessions) })
   const mailbox = new ShadowCloneMailbox(stack.store, stack.members, stack.coordinator)
-  const waiters = new ShadowCloneForkWaiters({ pollIntervalMs: 10 })
   const fake = new FakeControlSession(sessions)
-  const control = new ShadowCloneControl(stack.members, mailbox, fake, waiters)
-  return { ...stack, mailbox, waiters, fake, control }
+  const control = new ShadowCloneControl(stack.members, mailbox, fake)
+  return { ...stack, mailbox, fake, control }
 }
 
 async function registerFork(sessions: FakeSessions, members: Awaited<ReturnType<typeof setup>>["members"]) {
@@ -41,7 +39,11 @@ async function registerFork(sessions: FakeSessions, members: Awaited<ReturnType<
     boundaryMessageID: "msg_b",
     name: "worker",
   })
-  sessions.add("fork-1", { fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_b" } } })
+  // New forks are real official children: parentID plus the official fork pointer.
+  sessions.add("fork-1", {
+    parentID: "root",
+    fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_b" } },
+  })
 }
 
 describe("shadow clone event routing", () => {
@@ -67,17 +69,12 @@ describe("shadow clone event routing", () => {
 })
 
 describe("fork completion handoff", () => {
-  test("records a delivered completion and resolves the blocking fork waiter", async () => {
-    const { control, waiters, sessions, store, fake, members } = await setup()
+  test("records a delivered completion for a true child fork and deduplicates the event", async () => {
+    const { control, sessions, store, fake, members } = await setup()
     await registerFork(sessions, members)
     fake.contextMessages.set("fork-1", [
       { type: "assistant", content: [{ type: "text", text: "final result text" }] },
     ])
-    const waiting = waiters.wait({
-      childSessionID: "fork-1",
-      rootSessionID: "root",
-      signal: new AbortController().signal,
-    })
 
     const event = {
       id: "evt_exec_1",
@@ -86,7 +83,6 @@ describe("fork completion handoff", () => {
       data: { sessionID: "fork-1" },
     }
     expect(await control.handleEvent("/repo", event)).toBe(true)
-    expect(await waiting).toEqual({ outcome: "completed" })
 
     const inbox = await store.getInbox("root", "root")
     expect(inbox.messages).toHaveLength(1)
@@ -106,15 +102,10 @@ describe("fork completion handoff", () => {
     expect((await store.getInbox("root", "root")).messages).toHaveLength(1)
   })
 
-  test("failed and interrupted forks resolve the waiter with their state and fallback text", async () => {
-    const { control, waiters, sessions, store, members } = await setup()
+  test("failed and interrupted forks record their state and fallback text", async () => {
+    const { control, sessions, store, members } = await setup()
     await registerFork(sessions, members)
 
-    const failedWaiting = waiters.wait({
-      childSessionID: "fork-1",
-      rootSessionID: "root",
-      signal: new AbortController().signal,
-    })
     expect(
       await control.handleEvent("/repo", {
         id: "evt_failed_1",
@@ -123,14 +114,8 @@ describe("fork completion handoff", () => {
         data: { sessionID: "fork-1" },
       }),
     ).toBe(true)
-    expect(await failedWaiting).toEqual({ outcome: "failed" })
     expect((await store.getInbox("root", "root")).messages[0]?.content).toContain("failed")
 
-    const interruptedWaiting = waiters.wait({
-      childSessionID: "fork-1",
-      rootSessionID: "root",
-      signal: new AbortController().signal,
-    })
     expect(
       await control.handleEvent("/repo", {
         id: "evt_interrupted_1",
@@ -139,18 +124,12 @@ describe("fork completion handoff", () => {
         data: { sessionID: "fork-1" },
       }),
     ).toBe(true)
-    expect(await interruptedWaiting).toEqual({ outcome: "interrupted" })
     expect((await store.getInbox("root", "root")).messages[1]?.content).toContain("interrupted")
   })
 
-  test("resumable interruptions pass their reason to the waiter without writing a final completion", async () => {
-    const { control, waiters, sessions, store, members } = await setup()
+  test("resumable interruptions write no final completion", async () => {
+    const { control, sessions, store, members } = await setup()
     await registerFork(sessions, members)
-    const waiting = waiters.wait({
-      childSessionID: "fork-1",
-      rootSessionID: "root",
-      signal: new AbortController().signal,
-    })
     expect(
       await control.handleEvent("/repo", {
         id: "evt_interrupted_inactivity",
@@ -159,7 +138,6 @@ describe("fork completion handoff", () => {
         data: { sessionID: "fork-1", reason: "inactivity" },
       }),
     ).toBe(true)
-    expect(await waiting).toEqual({ outcome: "interrupted", reason: "inactivity" })
     expect((await store.getInbox("root", "root")).messages).toHaveLength(0)
   })
 

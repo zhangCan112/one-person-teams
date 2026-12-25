@@ -64,7 +64,7 @@ GUI 插件 SDK（`apps/plugin/src/gui/`）：
 - `plugins/proactive-compaction/` — 主动压缩（水位提醒与隔离式原地压缩），经 RPC 与设置页同步配置；启动时自动同步到全局插件目录；见 [proactive-compaction](proactive-compaction.md)
 - `plugins/staged-goals/` — 阶段目标（侧通道规划 + 逐阶段委托官方 `/goal`，自带 `./gui-experimental` 阶段胶囊与侧栏页签）；启动时自动构建并同步到全局插件目录；见 [staged-goals](staged-goals.md)
 - `plugins/pinpoint-tool/` — Pinpoint 服务端工具 `pinpoint`：用官方 `session.form` 把评审快照交给内置 `pinpoint` 界面并阻塞等待批注；启动时自动同步到全局插件目录；见 [pinpoint](pinpoint.md)
-- `plugins/shadow-clone/` — 影分身模式服务端核心：开始前锁定模式、`shadow-clone:policy` 注入、阻塞式 fork-and-return 的 `subagent_fork`、显式成员/动态快照与 `ShadowCloneRpc`；启动时自动同步到全局插件目录；见 [shadow-clone](shadow-clone.md)
+- `plugins/shadow-clone/` — 影分身模式服务端核心：开始前锁定模式、`shadow-clone:policy` 注入、非阻塞且可并发的真实子 Agent `subagent_fork`、显式成员/动态快照与 `ShadowCloneRpc`；启动时自动同步到全局插件目录；见 [shadow-clone](shadow-clone.md)
 
 ## 数据
 

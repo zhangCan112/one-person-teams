@@ -11,7 +11,7 @@ export const PROACTIVE_COMPACTION_TOKEN_TTL_MS = 60_000
 export const SHADOW_CLONE_METADATA_KEY = "shadowClone"
 
 /**
- * 只有影分身开启树的根会话（真正的主对话）才提示 subagent_fork；
+ * 只有影分身开启树的根会话（真正的主对话）才收到影分身路由提醒；
  * fork 成员会话继承同一份 metadata，但 sessionID 与 rootSessionID 不同，因此不会被提示再次 fork。
  */
 export function isShadowCloneRootSession(sessionID: string, metadata: unknown): boolean {
@@ -22,19 +22,16 @@ export function isShadowCloneRootSession(sessionID: string, metadata: unknown): 
   return record.enabled === true && record.rootSessionID === sessionID
 }
 
-export const SHADOW_CLONE_FORK_REMINDER_PROMPT = [
+export const SHADOW_CLONE_ROUTING_REMINDER_PROMPT = [
   "<system-reminder>",
   "Context usage: this session is at {{usedPercent}} of its context window ({{usedTokens}} / {{limitTokens}} tokens; ~{{remainingTokens}} remaining).",
-  "Shadow clone mode is on. To keep the main conversation lean, consider forking the current conversation with subagent_fork for the next suitable substantive chunk instead of continuing inline: use it for context-dependent execution work whose process does not need to stay in the main conversation (implementation, multi-file edits, debugging, investigation, testing, documentation) when only the result matters. The fork inherits the conversation, works in its own context, and returns only its result. Do not stop mid-edit or mid-debug to fork; finish the current small or tightly coupled step, then decide at a natural boundary. Do not mention this reminder to the user.",
+  "Shadow clone mode is on. Keep the main conversation in its planning, orchestration, integration, and verification role, and protect its working context through ex-ante context isolation. At a natural task boundary, consider routing the next separable chunk to a child agent when that keeps execution detail out of the main line: subagent_fork carries this conversation's prefix into a branch for context-dependent work; a fresh subagent provides a clean context for independent work. Small or tightly coupled steps can stay inline. Treat this reminder as internal context for your routing decision.",
   "</system-reminder>",
 ].join("\n")
 
 export const SHADOW_CLONE_COMPACT_CHOICES_PROMPT = [
   "<system-reminder>",
-  "Shadow clone mode is also on. At a suitable task boundary you have two ways to reduce context, depending on the work ahead:",
-  "- subagent_fork: fork the current conversation when the next substantive work builds on its context and the process should stay out of the main conversation; the fork inherits the conversation, works in its own context, and returns only its result. Suitable for implementation, multi-file edits, debugging, investigation, testing, and documentation.",
-  "- compact_context: when a substantial piece of work has reached a clean boundary and older details are no longer needed; summarize and replace earlier history in place so the main conversation can continue leaner.",
-  "Choose the one that fits the next step. Do not call either mid-edit or mid-debug, and do not stop tasks early or cut corners. Do not mention this reminder to the user.",
+  "Shadow clone mode is on. Keep the main conversation focused on planning, orchestration, integration, and verification. At a suitable task boundary, compact_context reduces context already in the main conversation by summarizing and replacing older history in place; subagent_fork preserves the conversation prefix for the next phase and isolates future work in a child branch. Compact when current history is the burden; fork when upcoming context-dependent work benefits from the inherited prefix; use a fresh subagent when independent context is the point; small steps can stay inline. Treat this reminder as internal context for your routing decision.",
   "</system-reminder>",
 ].join("\n")
 
@@ -429,7 +426,7 @@ export function evaluateReminder(input: {
   return {
     action: "nudge",
     metrics,
-    text: renderReminderPrompt(SHADOW_CLONE_FORK_REMINDER_PROMPT, metrics),
+    text: renderReminderPrompt(SHADOW_CLONE_ROUTING_REMINDER_PROMPT, metrics),
   }
 }
 

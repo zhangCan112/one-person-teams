@@ -1,14 +1,14 @@
 # 影分身模式（Shadow clone mode）与影分身工作台
 
-会话启动选项、提示词变更说明与影分身工作台：在新建会话输入框底部控制行或已创建但未开始的会话 composer 中选择是否开启影分身模式；会话开始后锁定只读。开启后首条请求注入固定的 `shadow-clone:policy`，引导主 Agent 主动使用上下文隔离：对建立在当前对话上下文之上、只关心结果而不关心中间过程的工作，默认交给 `subagent_fork`（阻塞式 fork-and-return：仅根会话可调用、fork 深度限制 1；fork 切在当前 in-flight assistant 消息之前，继承此前历史含当前用户消息，主会话等待其执行完并直接拿到最终交接结果，中间过程留在分支里，回主线核对事实后继续；小步骤或紧耦合改动可直接处理）；需要干净独立上下文的探索或评审用 fresh `subagent`：被网络、限额或限流、服务重启等意外中断时带原 fresh 子 Agent 的 `sessionID` 继续同一会话，任务进入下一阶段时再新起一个 fresh 子 Agent。`subagent_fork` 只在影分身模式开启时暴露，模式关闭时从 tools 隐藏、执行时也会拒绝；非根成员因前缀缓存一致性仍看到同一工具配置，由执行层深度限制拒绝。fork 意外中断（包括托管服务重启）时，`subagent_fork` 以持久化 pending 账本记录原 fork 会话与调用消息；主线在重启后重试同类调用会复用原 fork 会话而不是再 fork 一份：若官方 OpenCode 已自动重启原 fork 就等待其结果，若原 fork 仍未在跑则向原会话补发重启续行通知后等待；等待期间遇到非用户主动中断也会自动续跑原 fork，只有用户取消或真正失败才返回中断/失败。开启影分身模式的会话顶部页面条会出现「影分身」工作台：深色主上下文护盾 + 全宽「进度轨道」（Fork 分身继承前缀虚线、Fresh 子 Agent 全新上下文虚线、真实状态带与回传节点）+ 需要主 Agent 卡片 + 拉近镜头抽屉。服务端逻辑、fork 委派、完成交接等待与成员/动态快照属 [plugins/shadow-clone](../../../../plugins/shadow-clone/index.ts)。
+会话启动选项、提示词变更说明与影分身工作台：在新建会话输入框底部控制行或已创建但未开始的会话 composer 中选择是否开启影分身模式；会话开始后锁定只读。开启后首条请求注入固定的 `shadow-clone:policy`，把主 Agent 定位为掌握全局的规划者、编排者、整合者与验证者，以正向原则与行业术语（context engineering、context rot、ex-ante context isolation、guard the context window、prefix caching、single-writer principle、verified handoff）引导主 Agent 对委派保持积极、主动的态度：主动寻找可交给子 Agent 的实质性工作，按任务的自然边界切分阶段、控制规模、设置相称的轮次预算，并计入简报、验证、并行 token 与延迟等委派开销；按任务上下文在 fork 与 fresh 之间选择，小步骤或紧耦合改动可直接留在主线。依赖当前对话继承的上下文、约束与决策且执行过程留在分支里的工作选择 `subagent_fork`（真实子 Agent fork：仅根会话可调用，嵌套子 Agent 包括 fork 调用的 fresh `subagent` 受整体配置的 subagent 深度限制；fork 切在当前 in-flight assistant 消息之前，继承此前对话前缀含当前用户消息，调用立即返回 running 子会话 ID，可并发发起多个 fork，完成后通过官方 `<background-result kind="subagent">` 通知回传 `verified handoff` 与证据，中间过程留在分支里）；需要干净独立上下文与独立视角的任务交给 `subagent` 工具的 fresh 子 Agent。被网络、限额或限流、服务重启等意外中断时，由委派它的会话带上原 fresh 子 Agent 的 `sessionID` 继续同一会话；用户取消时尊重取消，任务进入下一阶段时再新起一个 fresh 子 Agent。fork 失败、被中断或被取消时，由主 Agent 选择重新定范围、重新分派 fork、改用 fresh 子 Agent 或接手，并在最终回答中说明结果状态。提示词采用分层职责与正向引导：policy 拥有完整原则与角色契约，工具描述只写能力机制，输入说明只写参数语义，fork 首条任务提示只保留身份、背景边界与任务内容；主动压缩插件的影分身 System Reminder 分别提示常规路由，并在压缩阈值说明 `compact_context` 缩小主线已有上下文、`subagent_fork` 保留前缀用于下一阶段、fresh 子 Agent 用于独立上下文。提示词描述工具能力与结果回传机制，把后台执行还是阻塞等待的调度选择留给 Agent 自己判断。`subagent_fork` 只在影分身模式开启时保留在共享工具配置，模式关闭时从 tools 隐藏、执行时也会拒绝；非根成员因前缀缓存一致性仍看到同一工具配置，由执行层深度限制拒绝。开启影分身模式的会话顶部页面条会出现「影分身」工作台：深色主上下文护盾 + 全宽「进度轨道」（Fork 分身继承前缀虚线、Fresh 子 Agent 全新上下文虚线、真实状态带与回传节点）+ 需要主 Agent 卡片 + 拉近镜头抽屉；顶部统计分别显示 Fork 与 Fresh 数量。服务端逻辑、fork 委派、完成记录与成员/动态快照属 [plugins/shadow-clone](../../../../plugins/shadow-clone/index.ts)。
 
 ## 入口
 
-- 实验开关（设置 › 实验 › 影分身模式）：`apps/gui-plugins/src/shadow-clone/settings.tsx` 渲染插件设置行，读写全局存储 `plugin.shadow-clone.experimental`（默认 `enabled: false`）。关闭时不显示输入框的影分身模式开关（草稿/已有会话控制都不挂载），不列出影分身工作台页，`BuiltinPromptGate` 也不应用草稿里的影分身选择并清除待提交标记；开启后这些入口正常出现。
+- 实验开关（设置 › 实验 › 影分身模式）：`apps/gui-plugins/src/shadow-clone/settings.tsx` 渲染插件设置行，读写全局存储 `plugin.shadow-clone.experimental`（默认 `enabled: false`）。关闭时不显示输入框的影分身模式开关（草稿/已有会话控制都不挂载），不列出影分身工作台页，`BuiltinPromptGate` 也不应用草稿里的影分身选择并清除待提交标记；开启后这些入口正常出现。`subagent_fork` 没有单独实验开关，只由会话的影分身模式门控。
 - 新建会话草稿输入框底部控制行（`composer.controls` 内置 slot，与 Build / 模型 / Max 同排）：`apps/gui-plugins/src/shadow-clone/renderer.tsx` 注册 `ShadowCloneControl`；包含「影分身模式」开关，影分身模式开启时才显示「查看提示词变更」图标按钮。
 - 已有会话 composer 同一位置：显示根会话有效模式，开始前可切换，开始后/子会话只读；个人状态通过 `ShadowCloneRpc` 读取。
-- 提示词变更弹层：`policy-dialog.tsx`，由 `ctx.dialogs.open` 打开，展示固定 policy 全文、`subagent_fork` 工具与缓存说明。
-- 影分身工作台（会话顶部页面条 `影分身`，原独立 `agent-team` 页签已合并到 `shadow-clone` 插件）：只在根会话 `mode.enabled === true` 时列出；草稿/非影分身会话不显示；影分身会话空闲或完成后仍保留。按方案 B 实现为「进度轨道」：顶部主上下文护盾展示进入主会话的回传条数、留在分支的 tokens 和最近回传包；需要主 Agent 卡片展示失败/中断分支或旧版待读取消息；轨道按同一时间窗画出主 Agent 深色主线和每个 Fork / Fresh 子 Agent 的真实活动带，Fork 前方虚线标注继承主会话前缀、Fresh 子 Agent 前方虚线标注全新上下文不继承；点击轨道或需要主 Agent 项在底部「拉近镜头」查看真实事件、来源说明、模型/Token/工作区、最近根会话回传与打开完整会话入口；已归档会话在轨道与拉近镜头显示「会话已归档」标记，点击「打开完整对话」仍会切到该会话的对话页（即使目标标签页此前停在影分身页）。
+- 提示词变更弹层：`policy-dialog.tsx`，由 `ctx.dialogs.open` 打开，展示固定 policy 全文、`subagent_fork` 控制工具与缓存说明；`policy.subagent` 只作短摘要并指向服务端 policy。
+- 影分身工作台（会话顶部页面条 `影分身`，原独立 `agent-team` 页签已合并到 `shadow-clone` 插件）：只在根会话 `mode.enabled === true` 时列出；草稿/非影分身会话不显示；影分身会话空闲或完成后仍保留。按方案 B 实现为「进度轨道」：顶部主上下文护盾展示进入主会话的回传条数、留在分支的 tokens 和最近回传包；顶部计数同时展示运行中、需要你、已回传、Fork 数量与 Fresh 数量；需要主 Agent 卡片展示失败/中断分支或旧版待读取消息；轨道按同一时间窗画出主 Agent 深色主线和每个 Fork / Fresh 子 Agent 的真实活动带，Fork 前方虚线标注继承主会话前缀、Fresh 子 Agent 前方虚线标注全新上下文不继承；点击轨道或需要主 Agent 项在底部「拉近镜头」查看真实事件、来源说明、模型/Token/工作区、最近根会话回传与打开完整会话入口；已归档会话在轨道与拉近镜头显示「会话已归档」标记，点击「打开完整对话」仍会切到该会话的对话页（即使目标标签页此前停在影分身页）。
 
 ## 代码地图
 
@@ -20,7 +20,7 @@
 - `apps/gui-plugins/src/shadow-clone/policy-dialog.tsx` — 通过 `getPolicyDelta` 读取并展示提示词变更，含加载失败重试
 - `apps/gui-plugins/src/shadow-clone/machine.ts` — composer 会话控制生命周期纯状态机（`transitionShadowClone`）与选择器
 - `apps/gui-plugins/src/shadow-clone/codec.ts` — 将 RPC 的 unknown 载荷收窄为 `ShadowCloneSnapshot`（含 members/activity/worktrees）、模式应答、`changed` 事件与 `PolicyDelta`（兼容无任务字段的快照）
-- `apps/gui-plugins/src/shadow-clone/workbench.tsx` — 影分身工作台组件：快照加载/订阅/重连、成员会话同步、进度轨道 + 护盾/需要主 Agent/拉近镜头、已归档分支标记、30 秒时钟重算活动轨道到 NOW、选中分支与打开完整会话（以 `conversation` 选项确保切到对话页）
+- `apps/gui-plugins/src/shadow-clone/workbench.tsx` — 影分身工作台组件：快照加载/订阅/重连、成员会话同步、顶部 Fork/Fresh 计数、进度轨道 + 护盾/需要主 Agent/拉近镜头、已归档分支标记、30 秒时钟重算活动轨道到 NOW、选中分支与打开完整会话（以 `conversation` 选项确保切到对话页）
 - `apps/gui-plugins/src/shadow-clone/workbench-timeline.ts` — 纯投影（方案 B 核心）：生成 Fork/Fresh 轨道、继承/全新虚线、时间窗与刻度、分支状态（执行/等待/空闲/已回传/已完成/失败/中断）与归档标记、任务事件与主线回传节点、主上下文收据、需要主 Agent 项、Token 汇总
 - `apps/gui-plugins/src/shadow-clone/workbench-model.ts` — 基础成员/会话投影：显式成员归并（Lead/Fork/子 Agent）、Fork 有效父级 `forkOfSessionID`、官方 `parentID` 子 Agent、状态/Token/费用/归档标记、协作动态名称；旧看板/树辅助仍保留但工作台不再使用
 - `apps/gui-plugins/src/shadow-clone/workbench-sync.ts` — 通过官方数据同步拉取显式成员会话与其直接子会话（不使用同僚启发式）
@@ -32,14 +32,13 @@
 - `apps/app/src/session/composer/region.tsx` — 已有会话 composer 提供会话/服务/目录输入
 - `apps/plugin/src/gui/builtin.ts`、`apps/gui-plugins/README.md` — `composer.controls` 内置 slot 与 `ComposerControlsSlotInput` 契约及文档
 - `apps/gui-plugins/src/renderer.ts`、`apps/gui-plugins/src/main.ts` — 将 `shadow-clone` 列入内置 GUI 插件
-- `plugins/shadow-clone/src/rpc.ts`、`plugins/shadow-clone/index.ts` — 服务端 `ShadowCloneRpc` 与 `snapshot`（含 members/activity/worktrees）/`setStartMode`/`getPolicyDelta`/`changed` 的实现
-- `plugins/shadow-clone/src/workbench.ts` — 服务端纯投影：显式成员列表（lead/fork/官方 parentID 子 Agent）、状态/模型/Token/费用/目录，以及从 Fork/inbox 汇总的近期动态
-- `plugins/shadow-clone/src/policy.ts` — 固定 `shadow-clone:policy`（含共享工作区写范围冲突/worktree 与 todo list 范围规则）与 `ShadowClonePolicyDelta`
+- `plugins/shadow-clone/src/rpc.ts`、`plugins/shadow-clone/index.ts` — 服务端 `ShadowCloneRpc` 与 `snapshot`（含 members/activity/worktrees）/`setStartMode`/`getPolicyDelta`/`changed` 的实现；插件入口装配导出/导入 fork adapter
+- `plugins/shadow-clone/src/workbench.ts` — 服务端纯投影：显式成员列表（lead/fork/官方 parentID 子 Agent）、状态/模型/Token/费用/目录，以及从 Fork/inbox 汇总的近期动态；显式 Fork 成员在官方 `parentID` 下仍保持 `kind: "fork"`
+- `plugins/shadow-clone/src/policy.ts` — 固定 `shadow-clone:policy`（正向原则表述：context engineering / context rot / guard the context window / ex-ante context isolation / single-writer principle / verified handoff，含主 Agent 规划、编排、整合、验证角色、主动委派与对称决策规则、fork 与 fresh 选择、按任务自然边界切分阶段、共享工作区写范围与单写者规则、todo list 范围、失败与恢复路径）与 `ShadowClonePolicyDelta`；不承诺未接线的 worktree 隔离，也不按文件数目切分阶段
 - `plugins/shadow-clone/src/prompt.ts` — `ShadowClonePrompt`：根会话解析、policy 追加/移除、`subagent_fork` 工具按模式隐藏与模式解析回调
-- `plugins/shadow-clone/src/delegation.ts` — `subagent_fork` 阻塞 fork-and-return 工具、fork 成员管理与公开 HTTP API adapter；负责认领 pending 原 fork、判断已重启等待/未重启补发续行通知、中断自动续跑；fork 创建并登记、发送首条 prompt 前即归档 fork 会话（恢复路径也在等待/续跑前归档），结果交回后清 pending；fork 首条任务提示带 todo list 重设提醒
-- `plugins/shadow-clone/src/recovery.ts` — fork 意外中断恢复的纯判断：从根会话上下文找到被重启打断的 `subagent_fork` 调用、按调用名/前缀匹配 pending 候选、从 fork 上下文尾部区分运行中/终态 idle/未收尾错误尾
-- `plugins/shadow-clone/src/waiters.ts` — `ShadowCloneForkWaiters`：阻塞等待 fork 完成（事件与状态轮询双通道、取消/删除拒绝，携带中断原因）
-- `plugins/shadow-clone/src/control.ts` — fork 执行收尾事件处理：记录完成账本并唤醒阻塞等待
+- `plugins/shadow-clone/src/delegation.ts` — `subagent_fork` 工具、fork 成员管理与公开 HTTP API adapter：组合 export/import 创建带 `parentID` 与 `fork` 指针的真实子 Agent 会话，重写消息 ID、重置成本与 token，登记成员、设置标题、归档后发送首条 prompt 并立即返回 `state: "running"`；失败时清理成员和孤立会话；工具描述只写能力机制与 subagent 深度，输入说明只写参数语义，fork 首条任务提示保持最小（身份、继承背景边界与任务负载）
+- `plugins/proactive-compaction/reminder.ts` — 影分身根会话的 System Reminder：常规水位提醒为 routing reminder（`SHADOW_CLONE_ROUTING_REMINDER_PROMPT`），条件式提示可按可分离块选择 `subagent_fork` 或 fresh 子 Agent，小步骤可留在主线；压缩阈值提示说明 `compact_context` 缩小主线已有上下文、`subagent_fork` 保留前缀用于下一阶段、fresh 子 Agent 用于独立上下文，并保留工具能力说明与调度自主权
+- `plugins/shadow-clone/src/control.ts` — fork 执行收尾事件处理：把成功/失败/中断完成事实幂等写入 inbox 账本供工作台投影；官方 OpenCode 负责子 Agent 的背景结果通知与唤醒父会话
 - `plugins/shadow-clone/src/mailbox.ts` — 事件去重/位置过滤与完成交接 inbox 账本记录
 - `.agents/skills/opt-harness-manual/features/plugins.md` — 内置 GUI 插件与自定义插件清单
 
@@ -48,13 +47,12 @@
 - 插件 RPC `shadow-clone`（从 `@opt-harness/plugin-shadow-clone/rpc` 导入 `ShadowCloneRpc`）：`snapshot({ sessionID })`、`setStartMode({ sessionID, enabled })`、`getPolicyDelta({})`、`assignWorktree` 与 `changed` 事件；所有调用携带 `{ location: { directory }, signal }`。
 - 草稿没有 session id：开关值保存在 GUI 插件全局存储 `plugin.shadow-clone.draft`（`drafts[server\ndraftID]` + `next[server]` 指向当前待提交草稿；首次从旧键 `plugin.team-mode.draft` 迁移）；`BuiltinPromptGate` 在新 session 创建后、首条 prompt 发送前读取 `next[server]`，先 `snapshot` 确认 session 尚未选择/未锁定，再 `setStartMode` 并清除标记。只有内置插件的 gate 会被宿主询问。
 - `snapshot` 返回 `{ sessionID, rootSessionID, mode, worktrees, members, activity, policyRevision, changedAt }`；子会话/ fork 的 `sessionID` 与 `rootSessionID` 不同，开关只允许在根会话且未锁定时操作；服务端拒绝返回稳定错误码（如 `SHADOW_CLONE_MODE_LOCKED`、`SHADOW_CLONE_LEAD_REQUIRED`）。
-- `members` 由服务端显式投影：Lead（root）、`shadow-clone/<root>/members` 里的 Fork 成员（`parentSessionID = forkOfSessionID`、`forkOfSessionID`、`boundaryMessageID`、`executionGeneration`）、以及从官方 `parentID` 链归到根或 Fork 下的普通子 Agent；附 `status`/`outcome`/模型/Token/费用/目录。
-- `shadow-clone/<root>/pending/<childSessionID>` 是 `subagent_fork` 调用的持久化 pending 账本（成员记录 + 当前 `callMessageID`）：首条 prompt 前写入，跨服务重启保留，每次新调用继续等待同一 fork 时更新 `callMessageID`，最终结果（含失败/中断）交回主线后清除；成员/fork 删除与会话清理一并清掉。没有 pending 键的旧成员在重启后也会按根会话上下文兜底识别。重启后重试只复用它，不再创建重复 fork。
-- Fork 会话的官方标题在成员登记后、首条 prompt 前通过官方插件 SDK `session.update` 设为 `<成员名> (fork from <来源会话标题>)`：成员名与工作台记录的 Fork 分身名称一致（未传 `subagent_fork.name` 时为 `fork-1` 等默认名），来源会话无标题时回退为来源 session ID；标题更新失败不阻断 fork，后续用户手动改名不受影响。fork 会话在成员登记与标题同步后、发送首条 prompt 前即用官方 SDK `session.update({ sessionID, archived: true })` 归档（失败忽略）；恢复路径也在等待/续跑前补归档。归档只影响活动列表可见性，不阻断 prompt、执行、等待、回传与继续对话，因此 fork 从创建起就不进入活动会话列表，运行中的 fork 也会同时显示运行状态与「会话已归档」（归档不代表已结束）；归档会话仍可在导航的已归档列表或影分身工作台查看，`打开完整对话` 使用 `Tabs.open({ focus: true, conversation: true })` 打开并切到对话页。fork 的首条任务提示会提醒 fork：若继承历史里有主会话的 todo list，开始前删除它或替换成只包含自己任务步骤的 todo list，不要完成或沿用主会话的 todo list；`shadow-clone:policy` 也要求主会话有 todo list 时只把 fork 的目标限定到其中一两步。
-- `activity` 从 Fork 创建与 `shadow-clone/<root>/inbox/*` 完成账本记录（新流程只写 completion；历史 agent-message 兼容读取）汇总并按时间倒序限制条数；不存储额外 activity/audit 文件。
+- `members` 由服务端显式投影：主 Agent（lead/root）、`shadow-clone/<root>/members` 里的 Fork 成员（`parentSessionID = forkOfSessionID`、`forkOfSessionID`、`boundaryMessageID`、`executionGeneration`）、以及从官方 `parentID` 链归到根或 Fork 下的普通子 Agent；新版 Fork 在官方会话里带 `parentID = root` 与 `fork = { sessionID, boundary }`，显式成员表保证它与 fresh 子 Agent 区分，附 `status`/`outcome`/模型/Token/费用/目录。
+- `subagent_fork` 通过公开 HTTP API `GET /api/experimental/session/{id}/export?sanitize=false` 与 `POST /api/experimental/session/import` 创建真实子 Agent：导入时设置新会话 ID、`parentID = 根会话`、`fork = { sessionID, boundary }`，重写全部消息 ID、重置成本与 token，并清理 `revert`/`outcome`。创建后立刻登记成员、设置标题并归档子会话，再发首条 prompt；首条 prompt 失败会删除成员和孤立会话。不再有 pending 账本、阻塞 waiter 或重启恢复模块。
+- `activity` 从 Fork 创建与 `shadow-clone/<root>/inbox/*` 完成账本记录（新流程只写 completion；历史 agent-message 兼容读取）汇总并按时间倒序限制条数；不存储额外 activity/audit 文件。官方运行时另外把 `<background-result kind="subagent">` 投递到主会话；插件账本只用于工作台回传投影，不再向主会话重复注入通知。
 - `setStartMode` 写服务端 `shadow-clone/<rootSessionID>/mode`（见 `plugins/shadow-clone/src/store.ts`），并把模式镜像到官方会话 metadata `shadowClone: { enabled, rootSessionID }`（`setStartMode` 时即时写入；已有会话在首个 context 钩子按需补写）；fork 子会话继承同一份 metadata，但 `sessionID !== rootSessionID`，供主动压缩插件据此只提醒真正的根会话而不再提醒 fork 成员再次 fork。UI 不写会话存储，只写插件全局草稿偏好；`changed` 在服务端锁定（会话开始）、模式变化、Fork 注册/移除与 Fork 完成收尾时刷新界面。
-- 共享任务板与 `team_task_*` 工具已移除；`send_message` / `wait_agent` 工具已移除；`session_message` / 存储中旧 `team-mode` 命名空间的数据不迁移、不再读取。`subagent_fork` 的工具调用阻塞到 fork 结束并在结果里返回最终交接文本，不以后台通知注入主会话；完成事实仍以 `deliveredAt` 已落账的 completion 记录写入 inbox 账本供工作台投影。主会话取消或会话删除会拒绝阻塞等待；公开插件接口没有中断 fork 会话的方法，取消后 fork 可能继续跑完并写入完成账本。
-- 工作台进度轨道的数据来源（当前不新增服务端字段）：`members` 的 `kind` 区分 `fork`（Fork 分身）与 `subagent`（Fresh 子 Agent）；`createdAt`/`updatedAt`/`status`/`outcome` 与 `session` 时间决定轨道起止、状态与耗时；`activity` 的 `message`/`completion` 生成分支事件、主线「收到消息/收到回传」节点与护盾里的回传包（新流程只有 completion 记录且在写入时即带 `deliveredAt`；`message` 仅作历史兼容读取，目标为根会话且 `deliveredAt` 缺失的旧 `message` 使分支进入等待并进入需要主 Agent）；失败/中断分支进入需要主 Agent；`role`/`boundaryMessageID` 用于说明 Fork 来源，`parentID` 解析 Fresh 子 Agent 的委派者；分支 Token 来自会话投影。未记录的步数、文件产物、结构化回传正文与主体“当前动作”不会伪造，轨道只显示真实事件与状态文案。
+- 共享任务板与 `team_task_*` 工具已移除；`send_message` / `wait_agent` 工具已移除；`session_message` / 存储中旧 `team-mode` 命名空间的数据不迁移、不再读取。`subagent_fork` 调用在首条 prompt 入队后立即返回 `{ sessionID, name, rootSessionID, parentID, boundaryMessageID, depth: 1, state: "running" }`，可并发发起多个 fork；子 Agent 结束由官方 background-result 通知回传，插件控制模块按 `session.execution.*` 事件幂等写入 completion 账本。`shadow-clone:policy`、工具描述、fork 首条任务提示与影分身 System Reminder 采用分层职责与正向原则（context engineering、context rot、ex-ante context isolation、guard the context window、prefix caching、single-writer principle、verified handoff），明确主 Agent 的规划、编排、整合、验证角色与对 fork/fresh 子 Agent 的主动委派态度；阶段按任务的自然边界切分，不按文件数限制；工具描述保持角色中性，主动选择指导由主会话 policy 拥有；fork 仍只能在根会话发起，嵌套 fresh 子 Agent 受整体配置的 subagent 深度限制。
+- 工作台进度轨道的数据来源（当前不新增服务端字段）：`members` 的 `kind` 区分 `fork`（Fork 分身）与 `subagent`（Fresh 子 Agent），顶部计数对应 `counts.forks` / `counts.fresh`；`createdAt`/`updatedAt`/`status`/`outcome` 与 `session` 时间决定轨道起止、状态与耗时；`activity` 的 `message`/`completion` 生成分支事件、主线「收到消息/收到回传」节点与护盾里的回传包（新流程只有 completion 记录且在写入时即带 `deliveredAt`；`message` 仅作历史兼容读取，目标为根会话且 `deliveredAt` 缺失的旧 `message` 使分支进入等待并进入需要主 Agent）；失败/中断分支进入需要主 Agent；`role`/`boundaryMessageID` 用于说明 Fork 来源，`parentID` 解析 Fresh 子 Agent 的委派者；分支 Token 来自会话投影。未记录的步数、文件产物、结构化回传正文与主体“当前动作”不会伪造，轨道只显示真实事件与状态文案。
 
 ## 状态机
 
@@ -70,9 +68,10 @@
 - 开关在会话开始后只读但仍显示当前状态（不隐藏）；子会话/fork 只看根会话有效模式且只读；服务端仍必须校验锁定与根会话资格。
 - 影分身工作台页只属于影分身会话；非影分身会话不能出现空占位；成员会话路由时展示同一影分身工作台并高亮当前分支。
 - 归档不是不可用：成员会话的 `time.archived` 投影到工作台节点与时间线分支，轨道与拉近镜头显示「会话已归档」；归档成员仍保留在工作台并可打开，打开完整对话必须落到对话页而不是停在影分身页。
-- Fork 与 Fresh 都必须在工作台里被显式区分：`kind === "fork"` 显示 Fork 分身、继承主会话前缀虚线、分叉事件与紫到蓝/绿轨道；`kind === "subagent"` 显示 Fresh 子 Agent、全新上下文不继承虚线、Fresh 启动/完成事件与青到蓝/绿轨道；Fresh 可由根会话或 Fork 委派并展示委派者，不按「官方 parentID 为空 = 主 Agent 同僚」处理；工作台成员/层级只来自快照显式成员和官方 parentID，不恢复原 agent-team 的同僚工具调用启发式。
+- Fork 与 Fresh 都必须在工作台里被显式区分：`kind === "fork"` 显示 Fork 分身、继承主会话前缀虚线、分叉事件与紫到蓝/绿轨道；`kind === "subagent"` 显示 Fresh 子 Agent、全新上下文不继承虚线、Fresh 启动/完成事件与青到蓝/绿轨道；新版 Fork 虽是官方 `parentID` 子 Agent，仍由显式成员记录（或快照未列出的官方 `parentID + fork` 兜底）保持 Fork 分类；Fresh 可由根会话或 Fork 委派并展示委派者，不按「官方 parentID 为空 = 主 Agent 同僚」处理；工作台成员/层级只来自快照显式成员和官方 parentID/fork 元数据，不恢复原 agent-team 的同僚工具调用启发式。
 - 工作台不再出现看板、任务列、任务卡、负责人/领取、拓扑画布或团队式文案；进度轨道不显示伪百分比，节点与时间窗只来自真实时间戳，活动带在等待/失败/成功时使用对应状态样式，不伪造步骤数或结构化回传字段。
 - 弹层加载失败必须给出错误与重试，不静默空白；懒加载 chunk 用 `onIdle` 预加载；composer 控制保持紧凑，窄宽度随底部控制行横向滚动；工作台大列表使用滚动容器/折叠避免一次铺开几十个会话。
+- 影分身相关模型提示词（`shadow-clone:policy`、`subagent_fork` 工具描述与输入说明、fork 首条任务提示、主动压缩插件的两条影分身 System Reminder）采用分层职责、正向引导和原则性描述，使用行业通用 lead word（如 context engineering、context rot、ex-ante context isolation、guard the context window、prefix caching、single-writer principle、verified handoff），避免「不要/绝不」等反向约束措辞与具体任务例子。policy 是规则唯一归属层，工具描述和输入说明只写能力与参数，fork 首条提示只留身份、背景边界和任务。提示词明确主 Agent 的规划、编排、整合、验证角色与对 fork/fresh 子 Agent 的主动委派态度，阶段按任务自然边界切分而非按文件数；只描述工具能力与结果回传机制，后台执行或阻塞等待的调度交给 Agent 自己判断。提示词不承诺未接线的 worktree 隔离，也不包含强制评审指令。
 - 服务端行为与架构约定见 [docs/team-mode-architecture.md](../../../../docs/team-mode-architecture.md)（历史文档）；当前影分身 Tab 的设计目标与原型见 [docs/shadow-clone-tab-ui-design.md](../../../../docs/shadow-clone-tab-ui-design.md)；旧 [docs/team-mode-ui-design.md](../../../../docs/team-mode-ui-design.md) 仅作历史参考。
 
 ## 官方对应
@@ -84,8 +83,10 @@
 - `apps/gui-plugins/src/shadow-clone/machine.test.ts` — attach/detach、快照失败重试与旧 attempt 忽略、`changed` 匹配与子会话保留 sessionID、toggle 单飞/成功/锁定拒绝/卸载中止。
 - `apps/gui-plugins/src/shadow-clone/codec.test.ts` — snapshot（含无任务字段的兼容）/mode 应答/changed/policy delta 的解码与畸形载荷拒绝。
 - `apps/gui-plugins/src/shadow-clone/draft.test.ts` — 草稿选择键、按 server 取下一个待提交草稿及其开关值。
-- `apps/gui-plugins/src/shadow-clone/workbench-model.test.ts` — 显式成员树/嵌套 Fork 子 Agent、归档状态投影、统计、旧看板/树辅助与消息摘要提取。
+- `apps/gui-plugins/src/shadow-clone/workbench-model.test.ts` — 显式成员树/嵌套 Fork 与 Fresh 子 Agent 区分、归档状态投影、统计、旧看板/树辅助与消息摘要提取。
 - `apps/gui-plugins/src/shadow-clone/workbench-timeline.test.ts` — Fork/Fresh 轨道来源与状态、归档状态投影、8 分钟最小时间窗与刻度、回传收据/原因主节点对齐、需要主 Agent 项（失败/旧未送达消息兼容）、completion 作为回传事件、空根会话。
-- `plugins/shadow-clone/src/recovery.test.ts` — 重启中断调用识别、fork 上下文尾部状态分类、pending 候选匹配（调用名/前缀/跨重启调用消息 ID/跳过已完成兄弟与已认领）。
-- `plugins/shadow-clone/src/delegation.test.ts` — 普通 fork 流程、结果交回清理 pending、重启后复用/等待已自动重启原 fork、未自动重启时补发续行通知、已完成原 fork 直接返回、运行中意外中断自动续跑与用户中断不续跑。
+- `plugins/shadow-clone/src/prompt-copy.test.ts` — 影分身子 Agent 提示词 registry 的风格守卫：正向引导、无负向/限制性指令，并禁止已退役或冲突的文件数、worktree、leaf worker 等措辞。
+- `plugins/shadow-clone/src/prompt.test.ts` — policy 注入的 source/revision metadata、同树一致性、幂等与模式门控；`plugins/shadow-clone/index.test.ts` 覆盖 context/compaction/generate 三种 hook 注入与 snapshot/policyDelta revision 一致性。
+- `plugins/shadow-clone/src/delegation.test.ts` — 真实子 Agent fork 创建与成员登记、失败清理、立即返回、并行 fork 发起、深度/名称/boundary 校验，以及工具描述、输入语义与最小 fork 首条提示。
+- `plugins/shadow-clone/src/delegation-http.test.ts` — 公开 HTTP API export/import adapter：边界过滤、消息 ID 重写、parentID/fork/成本与 token、错误映射、CLI 服务发现与认证。
 - `plugins/shadow-clone/src/*.test.ts` — 服务端状态机、RPC、fork、inbox、成员/动态投影与清理测试（见 `plugins/shadow-clone`）。

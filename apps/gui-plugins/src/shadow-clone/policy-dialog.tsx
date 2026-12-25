@@ -97,21 +97,7 @@ export default function PolicyDeltaDialog(props: PolicyDialogProps) {
             <section class="tm-delta">
               <header class="tm-delta-head">
                 <span class="tm-pill tm-pill-add">{ctx.t("block.tools")}</span>
-                <Show when={loaded().tools.length > 0}>
-                  <span class="tm-delta-title">{ctx.plural("tools.count", loaded().tools.length)}</span>
-                </Show>
               </header>
-              <Show when={loaded().tools.length > 0}>
-                <div class="tm-tags">
-                  <For each={loaded().tools}>
-                    {(tool) => (
-                      <code class="tm-tag" title={tool.description}>
-                        {tool.name}
-                      </code>
-                    )}
-                  </For>
-                </div>
-              </Show>
               <p class="tm-delta-body">{ctx.t("policy.control")}</p>
               <div class="tm-tags">
                 <For each={loaded().controlTools}>
@@ -140,7 +126,7 @@ export default function PolicyDeltaDialog(props: PolicyDialogProps) {
               <p class="tm-delta-body">{ctx.t("policy.cache")}</p>
             </section>
 
-            <p class="tm-delta-footnote">{ctx.t("policy.worktree")}</p>
+            <p class="tm-delta-footnote">{ctx.t("policy.workspace")}</p>
           </div>
         )}
       </Show>

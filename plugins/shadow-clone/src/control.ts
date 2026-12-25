@@ -1,13 +1,12 @@
-// ShadowCloneControl：处理 fork 的执行收尾事件。
-// 阻塞式 fork-and-return 由 fork 完成事件（或状态轮询）唤醒主线的 subagent_fork 调用；
-// 这里同时把完成事实写入 inbox 账本供影分身工作台投影，但不再向主会话注入后台通知。
+// ShadowCloneControl：记录 fork 的完成事实供影分身工作台投影。
+// 新版 fork 是官方子 Agent，完成通知与唤醒由官方运行时负责；这里只把完成/失败/中断事件幂等写入插件 inbox 账本
+// 供工作台展示回传收据，不再向主会话重复注入通知。
 
 import type { ShadowCloneMailbox, SessionEventLike } from "./mailbox"
 import { messageIDForEvent } from "./mailbox"
 import type { ShadowCloneMembers } from "./members"
 import { forkFallbackText, lastAssistantText, MAX_FORK_TEXT_CHARS, truncateChars } from "./text"
 import type { ForkExecutionOutcome } from "./types"
-import type { ShadowCloneForkWaiters } from "./waiters"
 
 const MAX_PREVIEW_CHARS = 400
 
@@ -27,7 +26,6 @@ export class ShadowCloneControl {
     private readonly members: ShadowCloneMembers,
     private readonly mailbox: ShadowCloneMailbox,
     private readonly session: ShadowCloneControlSessionPort,
-    private readonly waiters: ShadowCloneForkWaiters,
     private readonly onChanged?: (rootSessionID: string) => Promise<void> | void,
   ) {}
 
@@ -80,37 +78,33 @@ export class ShadowCloneControl {
           ? "failed"
           : "interrupted"
     const reason = typeof event.data?.reason === "string" ? event.data.reason : undefined
-    const resumableInterruption = outcome === "interrupted" && reason !== undefined && reason !== "user"
-    try {
-      if (resumableInterruption) return
-      if (await this.mailbox.hasMessage(fork.rootSessionID, fork.forkOfSessionID, notificationID)) return
-      const parent = await this.session.get({ sessionID: fork.forkOfSessionID }).catch(() => undefined)
-      if (!parent) return
+    // 可恢复的中断不记最终回传；恢复成功后会收到 succeeded 事件。
+    if (outcome === "interrupted" && reason !== undefined && reason !== "user") return
+    if (await this.mailbox.hasMessage(fork.rootSessionID, fork.forkOfSessionID, notificationID)) return
+    const parent = await this.session.get({ sessionID: fork.forkOfSessionID }).catch(() => undefined)
+    if (!parent) return
 
-      let finalText = ""
-      try {
-        const messages = await this.session.context({ sessionID: childSessionID })
-        finalText = lastAssistantText(messages) ?? ""
-      } catch {
-        finalText = ""
-      }
-      const body = truncateChars(finalText || forkFallbackText(outcome), MAX_FORK_TEXT_CHARS)
-      const preview = truncateChars(body.replace(/\s+/g, " ").trim(), MAX_PREVIEW_CHARS)
-      const createdAt = Date.now()
-      const added = await this.mailbox.recordCompletion(fork.rootSessionID, fork.forkOfSessionID, {
-        id: notificationID,
-        rootSessionID: fork.rootSessionID,
-        targetSessionID: fork.forkOfSessionID,
-        senderSessionID: childSessionID,
-        senderName: fork.name,
-        kind: "completion",
-        content: preview,
-        createdAt,
-      })
-      if (added === "exists") return
-      this.changed(fork.rootSessionID)
-    } finally {
-      this.waiters.resolve(childSessionID, outcome, reason)
+    let finalText = ""
+    try {
+      const messages = await this.session.context({ sessionID: childSessionID })
+      finalText = lastAssistantText(messages) ?? ""
+    } catch {
+      finalText = ""
     }
+    const body = truncateChars(finalText || forkFallbackText(outcome), MAX_FORK_TEXT_CHARS)
+    const preview = truncateChars(body.replace(/\s+/g, " ").trim(), MAX_PREVIEW_CHARS)
+    const createdAt = Date.now()
+    const added = await this.mailbox.recordCompletion(fork.rootSessionID, fork.forkOfSessionID, {
+      id: notificationID,
+      rootSessionID: fork.rootSessionID,
+      targetSessionID: fork.forkOfSessionID,
+      senderSessionID: childSessionID,
+      senderName: fork.name,
+      kind: "completion",
+      content: preview,
+      createdAt,
+    })
+    if (added === "exists") return
+    this.changed(fork.rootSessionID)
   }
 }

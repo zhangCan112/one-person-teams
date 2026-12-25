@@ -72,7 +72,7 @@ export class ShadowCloneMailbox {
       .then((inbox) => inbox.messages.some((message) => message.id === messageID))
   }
 
-  /** 记录一条已经通过阻塞工具结果交回主会话的完成事实（deliveredAt 直接落账）。 */
+  /** 记录一条已经回传到主会话的完成事实（deliveredAt 直接落账，供工作台投影）。 */
   async recordCompletion(
     rootSessionID: string,
     targetSessionID: string,
@@ -97,7 +97,7 @@ export class ShadowCloneMailbox {
     const locationDirectory = event.location?.directory
     if (typeof locationDirectory === "string") return sameDirectory(locationDirectory, directory)
     // 事件未带 location 时，用会话记录兜底判断；会话已被删除/读不到（尤其 session.deleted）
-    // 或查不到时放行：本模块的副作用均有事件 id/消息 id/pending 幂等保护。
+    // 或查不到时放行：本模块的副作用均有事件 id/消息 id 幂等保护。
     const data = isRecord(event.data) ? event.data : {}
     const sessionID = typeof data.sessionID === "string" ? data.sessionID : ""
     if (!sessionID) return false

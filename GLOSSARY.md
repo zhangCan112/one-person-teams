@@ -65,7 +65,7 @@ Agent 选择器里的一种工作方式，约定 Agent 能用哪些工具、带�
 _Avoid_: Agent 预设、preset、内置 Agent、agent mode
 
 **影分身模式**:
-开启后由主 Agent 以“上下文分叉（context fork / shadow clone）”方式工作的会话启动选项：对建立在当前对话上下文之上、只关心结果而不关心中间过程的工作，主 Agent 默认主动使用上下文隔离，交给阻塞式 fork-and-return 的继承上下文影子分身（fork，主会话等待其结果并在回到主线核对事实后继续），中间过程留在分支里；需要干净独立上下文的探索或评审交给 fresh 子 Agent；fresh 子 Agent 被网络、额度或限流、服务重启等意外中断时，主 Agent 带它的 `sessionID` 继续同一会话，任务进入下一阶段时再新起一个 fresh 子 Agent；小步骤或紧耦合改动由主线直接处理，主会话保留规划、整合与验收。英文显示 `Shadow clone mode`。由自定义插件 `plugins/shadow-clone` 与内置 GUI 插件 `apps/gui-plugins/src/shadow-clone` 提供；代码标识符、策略段 `shadow-clone:policy` 与存储前缀 `shadow-clone/` 同用此名。
+开启后由主 Agent 以“上下文分叉（context fork / shadow clone）”方式工作的会话启动选项，核心是 context engineering 与事前上下文隔离（ex-ante context isolation）：用户通过该模式要求主 Agent 掌握全局，主要承担规划、编排、整合与验证，并对使用子 Agent 保持积极、主动的态度；主 Agent 主动寻找可委派的实质性工作，并主动守护上下文窗口（Guard the Context Window：按任务的自然边界切分阶段、控制规模、设置相称的轮次预算，并计入简报、验证、并行 token 与延迟等委派开销），按任务上下文选择路径：依赖当前对话继承的上下文、约束与决策且执行过程留在分支里的工作交给继承前缀的 Fork 分身（fork，真实子 Agent，继承分叉点之前的历史并通过官方 background-result 回传 `verified handoff` 与证据，主会话回到主线核对事实后继续），中间过程留在分支里；需要干净独立上下文与独立视角的任务交给 fresh 子 Agent；被网络、额度或限流、服务重启等意外中断时，由委派它的会话带上原 fresh 子 Agent 的 `sessionID` 继续同一会话，用户取消时尊重取消，任务进入下一阶段时再新起一个 fresh 子 Agent；fork 失败、被中断或被取消时，由主 Agent 选择重新定范围、重新分派 fork、改用 fresh 子 Agent 或接手，并在最终回答中说明结果状态；小步骤或紧耦合改动由主线直接处理。阶段按任务的自然边界切分，不按文件数限制；提示词不承诺未接线的 worktree 隔离。英文显示 `Shadow clone mode`。由自定义插件 `plugins/shadow-clone` 与内置 GUI 插件 `apps/gui-plugins/src/shadow-clone` 提供；代码标识符、策略段 `shadow-clone:policy` 与存储前缀 `shadow-clone/` 同用此名。
 _Avoid_: 团队模式、Team mode、Team mode 模式、多人协作模式
 
 **影分身工作台**:

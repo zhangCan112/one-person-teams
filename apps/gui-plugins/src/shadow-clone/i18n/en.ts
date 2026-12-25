@@ -30,15 +30,16 @@ export default {
   "policy.locked": "Locked after the session starts",
   "policy.system":
     "Adds the fixed shadow-clone:policy segment to the system prompt. Every member in the tree receives the exact same text.",
-  "policy.control": "Shadow clone mode exposes subagent_fork to the root session; it is hidden when the mode is off.",
-  "policy.subagentTitle": "Fork and fresh subagent guidance",
+  "policy.control":
+    "Shadow clone mode keeps subagent_fork in the shared tool configuration for every member in the tree so the prefix stays stable. The root session calls it; execution rejects deeper members. When the mode is off, the tool is hidden.",
+  "policy.subagentTitle": "Fork and Fresh subagent guidance",
   "policy.subagent":
-    "Shadow clone mode protects the main conversation's context and attention by isolating execution before it enters the main context: subagent_fork is a blocking fork-and-return branch that inherits the conversation and returns only its result, while fresh subagents start with a clean, independent context and are used when independence is the point. A fresh subagent interrupted by a network error, quota or rate limit, service restart, or another transient failure continues in the same session with its sessionID; when the next stage starts, a new fresh subagent starts with a clean context.",
+    "The fixed shadow-clone:policy above is the single source for fork, fresh subagent, and delegation guidance. Every member in the tree receives the same policy text.",
   "policy.cacheTitle": "Prefix cache impact",
   "policy.cache":
-    "Because Shadow clone mode is chosen before the session starts and locked when it starts, the first request already carries the final system prompt (including shadow-clone:policy) and tool configuration. There is no mid-session prefix rebuild, and dynamic work state stays out of the fixed policy text.",
-  "policy.worktree":
-    "Workers share one working directory by default. Before dispatching parallel workers, check whether their write scopes conflict; when they still need to run in parallel, each worker uses its own worktree, merges its result back, and removes its worktree when done.",
+    "Shadow clone mode is chosen before the session starts and locked when it starts, so the first request already carries the final system prompt (including shadow-clone:policy) and tool configuration. The prefix stays stable for the whole session, and dynamic work state stays out of the fixed policy text.",
+  "policy.workspace":
+    "All workers share one working directory, so edits are immediately visible. Parallel writers follow the single-writer principle with disjoint write scopes; when tasks share a file, one writer owns it per wave or the main conversation applies the shared edit after workers report.",
   "policy.loading": "Reading the prompt changes…",
   "policy.failed": "Could not read the prompt changes from the server.",
   "policy.retry": "Try again",
@@ -49,8 +50,6 @@ export default {
   "block.subagent": "~ subagent",
   "block.cache": "cache",
   "block.policyName": "shadow-clone:policy",
-  "tools.count.one": "{{count}} task tool",
-  "tools.count.other": "{{count}} task tools",
 
   "workbench.tabTitle": "Shadow clones",
   "workbench.mobileTitle": "Shadow clones",
@@ -72,7 +71,7 @@ export default {
   "workbench.view.label": "Shadow clone views",
   "workbench.view.board": "Board",
   "workbench.view.tree": "Topology",
-  "workbench.kind.lead": "Lead",
+  "workbench.kind.lead": "Main agent",
   "workbench.kind.fork": "Fork clone",
   "workbench.kind.subagent": "Subagent",
   "workbench.status.running": "Running",
@@ -173,16 +172,20 @@ export default {
   "workbench.timeline.kind.fork": "Fork clone",
   "workbench.timeline.kind.fresh": "Fresh subagent",
   "workbench.timeline.subtitle":
-    "Fork clones inherit the prefix before the fork point and return a distilled handoff; fresh subagents start with a clean context.",
+    "Fork clones inherit the prefix before the fork point and deliver a distilled result; fresh subagents start with a clean context.",
   "workbench.timeline.count.active.one": "{{count}} running",
   "workbench.timeline.count.active.other": "{{count}} running",
   "workbench.timeline.count.attention.one": "{{count}} needs you",
   "workbench.timeline.count.attention.other": "{{count}} needs you",
   "workbench.timeline.count.returned.one": "{{count}} returned",
   "workbench.timeline.count.returned.other": "{{count}} returned",
+  "workbench.timeline.count.forks.one": "{{count}} Fork",
+  "workbench.timeline.count.forks.other": "{{count}} Forks",
+  "workbench.timeline.count.fresh.one": "{{count}} Fresh",
+  "workbench.timeline.count.fresh.other": "{{count}} Fresh",
 
   "workbench.timeline.shield.title": "Main context shield",
-  "workbench.timeline.shield.role": "Lead · plan / integrate / accept",
+  "workbench.timeline.shield.role": "Main agent · plan / orchestrate / integrate / verify",
   "workbench.timeline.shield.quiet": "Quiet",
   "workbench.timeline.shield.receiptsLabel": "Returns in the main session",
   "workbench.timeline.shield.receiptsHint": "Completion records returned across the boundary",
@@ -269,7 +272,7 @@ export default {
   "workbench.timeline.lens.noEvents": "No events recorded yet.",
   "workbench.timeline.lens.noReceipt": "No handoff or completion record has returned to the main session yet.",
   "workbench.timeline.lens.freshNoReceipt":
-    "Fresh results are delivered by the runtime to the delegating agent, not through the fork return path.",
+    "Fresh results return to the delegating agent as runtime background results; the fork return ledger only tracks fork clones.",
   "workbench.timeline.lens.delivered": "Delivered",
   "workbench.timeline.lens.pending": "Pending",
   "workbench.timeline.elapsed": "Elapsed {{duration}}",

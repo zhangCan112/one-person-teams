@@ -1,6 +1,7 @@
 // shadow-clone 插件入口：把官方公开插件 SDK 接到 ShadowCloneStore / ShadowClonePrompt /
 // ShadowCloneDelegation / ShadowCloneControl / ShadowCloneRpc 上。所有键都在 shadow-clone/<rootSessionID>/... 下。
-// 不修改官方 OpenCode；fork 通过公开 HTTP API 桥接；subagent_fork 阻塞到 fork 完成；worktree 默认关闭。
+// 不修改官方 OpenCode；fork 通过官方公开 HTTP API 的 export/import 组合创建真正子 Agent；
+// subagent_fork 非阻塞，子 Agent 在后台运行并通过官方背景结果通知回传；worktree 默认关闭。
 
 import { Plugin } from "@opencode/plugin"
 import { ShadowCloneCleanup } from "./src/cleanup"
@@ -24,7 +25,6 @@ import { ShadowClonePrompt, type PromptEventLike } from "./src/prompt"
 import { SHADOW_CLONE_POLICY_DELTA_PAYLOAD, ShadowCloneRpc } from "./src/rpc"
 import { readInbox, rootPrefix, ShadowCloneStore, type StoragePort } from "./src/store"
 import { describeError, shadowCloneErrorCode, ShadowCloneError, type ShadowCloneSnapshot } from "./src/types"
-import { ShadowCloneForkWaiters } from "./src/waiters"
 import { projectShadowCloneActivity, projectShadowCloneMembers, type WorkbenchInbox } from "./src/workbench"
 import { ShadowCloneWorktree } from "./src/worktree"
 
@@ -81,9 +81,6 @@ export default Plugin.define({
     }
     const delegationSession: DelegationSessionPort = {
       prompt: (input, options) => ctx.session.prompt(input as never, options),
-      synthetic: (input, options) => ctx.session.synthetic(input as never, options),
-      get: (input, options) => ctx.session.get(input, options),
-      context: sessionContext,
       remove: (input) => ctx.session.remove(input),
       update: (input) => ctx.session.update(input as never),
     }
@@ -91,8 +88,7 @@ export default Plugin.define({
     const members = new ShadowCloneMembers(store, sessionPort)
     const gate = new ShadowCloneModeGate(store, coordinator)
     const mailbox = new ShadowCloneMailbox(store, members, coordinator)
-    const waiters = new ShadowCloneForkWaiters()
-    const control = new ShadowCloneControl(members, mailbox, controlSession, waiters, (root) => emitChanged(root))
+    const control = new ShadowCloneControl(members, mailbox, controlSession, (root) => emitChanged(root))
     let emitChanged: (rootSessionID: string) => Promise<void> = async () => {}
     // 把影分身模式镜像到官方会话 metadata，供其它服务端插件（如主动压缩）只读判断；
     // 只写根会话，fork 成员继承同一份 metadata 但 sessionID 与 rootSessionID 不同，不会收到再次 fork 的提醒。
@@ -135,7 +131,7 @@ export default Plugin.define({
         void publishModeMetadata(rootSessionID, enabled)
       },
     )
-    const cleanup = new ShadowCloneCleanup(store, members, waiters, log)
+    const cleanup = new ShadowCloneCleanup(store, members, log)
 
     const options = (ctx.options ?? {}) as Record<string, unknown>
     const adapter = createHttpForkAdapter({
@@ -146,7 +142,6 @@ export default Plugin.define({
       members,
       session: delegationSession,
       adapter,
-      waiters,
       onChanged: (root) => emitChanged(root),
     })
     const worktree = new ShadowCloneWorktree(store)
@@ -356,7 +351,6 @@ export default Plugin.define({
 
     const controller = new AbortController()
     cleanups.push(() => controller.abort())
-    cleanups.push(() => waiters.cancelAll("SHADOW_CLONE_ABORTED", "shadow clone plugin was unloaded"))
     void (async () => {
       try {
         for await (const raw of ctx.event.subscribe({ types: [...EVENT_TYPES], signal: controller.signal })) {

@@ -492,6 +492,14 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
                   <i />
                   {ctx.plural("workbench.timeline.count.returned", current().counts.returned)}
                 </span>
+                <span class="tmw-count-chip" data-tone="fork">
+                  <i />
+                  {ctx.plural("workbench.timeline.count.forks", current().counts.forks)}
+                </span>
+                <span class="tmw-count-chip" data-tone="fresh">
+                  <i />
+                  {ctx.plural("workbench.timeline.count.fresh", current().counts.fresh)}
+                </span>
                 <Show when={syncing()}>
                   <span class="tmw-syncing">{ctx.t("workbench.syncing")}</span>
                 </Show>

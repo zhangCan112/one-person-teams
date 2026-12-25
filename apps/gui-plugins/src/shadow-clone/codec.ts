@@ -101,15 +101,9 @@ export type ModeAnswer =
   | { readonly ok: true; readonly snapshot: ShadowCloneSnapshot }
   | { readonly ok: false; readonly code: string; readonly detail?: string }
 
-export type PolicyTool = {
-  readonly name: string
-  readonly description: string
-}
-
 export type PolicyDelta = {
   readonly policy: string
   readonly policyRevision: number
-  readonly tools: readonly PolicyTool[]
   readonly controlTools: readonly string[]
 }
 
@@ -371,13 +365,7 @@ export function decodeChanged(value: unknown): ChangedEvent | undefined {
 export function decodePolicyDelta(value: unknown): PolicyDelta | undefined {
   if (!record(value)) return undefined
   if (!nonEmptyString(value.policy) || !finiteNumber(value.policyRevision)) return undefined
-  if (!Array.isArray(value.tools) || !Array.isArray(value.controlTools)) return undefined
-
-  const tools: PolicyTool[] = []
-  for (const item of value.tools) {
-    if (!record(item) || !nonEmptyString(item.name) || typeof item.description !== "string") return undefined
-    tools.push({ name: item.name, description: item.description })
-  }
+  if (!Array.isArray(value.controlTools)) return undefined
 
   const controlTools: string[] = []
   for (const item of value.controlTools) {
@@ -388,7 +376,6 @@ export function decodePolicyDelta(value: unknown): PolicyDelta | undefined {
   return {
     policy: value.policy,
     policyRevision: value.policyRevision,
-    tools,
     controlTools,
   }
 }

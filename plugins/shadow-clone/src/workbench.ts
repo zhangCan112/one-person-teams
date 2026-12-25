@@ -1,7 +1,8 @@
-// Shadow clone workbench projections: explicit shadow clone members (lead, fork teammates, ordinary subagents) and a
-// recent activity feed built from persisted shadow clone facts. Membership is never inferred from tool calls or peer
-// heuristics: forks come from the explicit shadow clone member records and their effective parent is `forkOfSessionID`;
-// ordinary subagents follow the official `parentID` chain back to the root or a shadow clone fork.
+// Shadow clone workbench projections: explicit shadow clone members (lead, fork clones, fresh subagents) and a recent
+// activity feed built from persisted shadow clone facts. Membership and kind are never inferred from tool calls or
+// peer heuristics: forks come from the explicit shadow clone member records and keep `kind: "fork"` even when they are
+// now official child sessions with `parentID`; other subagents follow the official `parentID` chain back to the root
+// or a shadow clone fork and stay `kind: "subagent"`.
 
 import type { SessionInfoLike } from "./members"
 import {

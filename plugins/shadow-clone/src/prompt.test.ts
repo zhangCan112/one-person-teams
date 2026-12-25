@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { SHADOW_CLONE_POLICY } from "./policy"
-import { ShadowClonePrompt } from "./prompt"
+import { SHADOW_CLONE_POLICY, SHADOW_CLONE_POLICY_REVISION } from "./policy"
+import { ShadowClonePrompt, SHADOW_CLONE_POLICY_SOURCE } from "./prompt"
 import { createShadowCloneStack, FakeSessions, sessionActivity } from "./test-support"
 
 function event(sessionID: string) {
@@ -24,6 +24,7 @@ async function setup() {
     name: "worker",
   })
   sessions.add("clone-fork", {
+    parentID: "root",
     fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_1" } },
   })
   const prompt = new ShadowClonePrompt(stack.members, stack.gate)
@@ -31,8 +32,9 @@ async function setup() {
 }
 
 describe("shadow clone prompt", () => {
-  test("enabled root, fresh child and fork member receive identical policy", async () => {
-    const { prompt } = await setup()
+  test("enabled root, fresh child and true fork child receive identical policy and tool config", async () => {
+    const { prompt, members } = await setup()
+    expect(await members.rootOf("clone-fork")).toBe("root")
     const rootEvent = { ...event("root"), tools: { subagent_fork: {}, read: {} } }
     const childEvent = { ...event("child"), tools: { subagent_fork: {}, read: {} } }
     const forkEvent = { ...event("clone-fork"), tools: { subagent_fork: {}, read: {} } }
@@ -40,33 +42,29 @@ describe("shadow clone prompt", () => {
     await prompt.apply(childEvent)
     await prompt.apply(forkEvent)
 
-    const rootPolicy = rootEvent.system[1]
+    const rootPolicy = rootEvent.system[1] as
+      | { readonly text?: string; readonly metadata?: Record<string, unknown> }
+      | undefined
     expect(rootPolicy?.text).toBe(SHADOW_CLONE_POLICY)
-    expect(SHADOW_CLONE_POLICY).toContain("Shadow clone mode")
-    expect(SHADOW_CLONE_POLICY).toContain("context and attention are the scarce resource")
+    expect(rootPolicy?.metadata).toEqual({
+      source: SHADOW_CLONE_POLICY_SOURCE,
+      revision: SHADOW_CLONE_POLICY_REVISION,
+    })
+    expect(SHADOW_CLONE_POLICY).toContain("planner, orchestrator, integrator, and verifier of record")
+    expect(SHADOW_CLONE_POLICY).toContain("Guard the context window proactively")
+    expect(SHADOW_CLONE_POLICY).toContain("verified handoff")
     expect(SHADOW_CLONE_POLICY).toContain("ex-ante context isolation")
-    expect(SHADOW_CLONE_POLICY).toContain("main conversation")
-    expect(SHADOW_CLONE_POLICY).toContain("branch of this conversation")
     expect(SHADOW_CLONE_POLICY).toContain("subagent_fork")
     expect(SHADOW_CLONE_POLICY).toContain("fresh subagent")
-    expect(SHADOW_CLONE_POLICY).toContain("interrupted before it finishes its stage")
-    expect(SHADOW_CLONE_POLICY).toContain("continue that same fresh subagent")
-    expect(SHADOW_CLONE_POLICY).toContain("Call the subagent tool with its sessionID")
-    expect(SHADOW_CLONE_POLICY).toContain("start a new fresh subagent and omit sessionID")
-    expect(SHADOW_CLONE_POLICY).toContain("returns only its result")
-    expect(SHADOW_CLONE_POLICY).toContain("intermediate steps")
-    expect(SHADOW_CLONE_POLICY).toContain("blocking fork-and-return")
-    expect(SHADOW_CLONE_POLICY).toContain("including the current user message")
-    expect(SHADOW_CLONE_POLICY).toContain("wait for its tool result")
-    expect(SHADOW_CLONE_POLICY).toContain("parallel tool calls")
-    expect(SHADOW_CLONE_POLICY).toContain("scope a fork's task to the step or two")
-    expect(SHADOW_CLONE_POLICY).toContain("inherited todo list")
-    expect(SHADOW_CLONE_POLICY).toContain("write scopes conflict")
-    expect(SHADOW_CLONE_POLICY).toContain("own worktree")
-    expect(SHADOW_CLONE_POLICY).toContain("shared file")
+    expect(SHADOW_CLONE_POLICY).toContain("configured subagent depth")
+    expect(SHADOW_CLONE_POLICY).toContain("background-result")
+    expect(SHADOW_CLONE_POLICY).toContain("single-writer principle")
+    expect(SHADOW_CLONE_POLICY).toContain("In the main conversation:")
+    expect(SHADOW_CLONE_POLICY).toContain("In a child agent:")
+    expect(SHADOW_CLONE_POLICY.length).toBeLessThanOrEqual(6_500)
+    expect(SHADOW_CLONE_POLICY).not.toContain("worktree")
+    expect(SHADOW_CLONE_POLICY).not.toContain("leaf worker")
     expect(SHADOW_CLONE_POLICY).not.toContain("teammate")
-    expect(SHADOW_CLONE_POLICY).not.toContain("Lead")
-    expect(SHADOW_CLONE_POLICY).not.toContain("handoff")
     expect(SHADOW_CLONE_POLICY).not.toContain("send_message")
     expect(SHADOW_CLONE_POLICY).not.toContain("wait_agent")
     expect(SHADOW_CLONE_POLICY).not.toContain("task board")

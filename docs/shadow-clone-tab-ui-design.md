@@ -86,7 +86,7 @@
 
 当前 `shadow-clone` 快照与官方会话数据已经提供：
 
-- 显式成员与来源：`kind`（lead / fork / subagent）、`forkOfSessionID`、`boundaryMessageID`、`executionGeneration`、`role`、`parentID` 链。
+- 显式成员与来源：`kind`（lead / fork / subagent）、`forkOfSessionID`、`boundaryMessageID`、`executionGeneration`、`role`、`parentID` 链。新版 fork 是官方子 Agent（带 `parentID` 和 `fork` 指针），仍由显式成员表标记为 `kind: "fork"`，fresh 子 Agent 才标记为 `kind: "subagent"`。
 - 状态与资源：`status`、`outcome`、模型、tokens、费用、目录、会话开始/更新时间；`busy` / `idle` 时间。
 - 通信事实：inbox 的 `agent-message` / `completion`、`deliveredAt`，以及 `changed` 事件。
 

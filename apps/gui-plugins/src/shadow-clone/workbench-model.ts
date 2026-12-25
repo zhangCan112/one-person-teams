@@ -270,11 +270,20 @@ export function buildWorkbenchModel(input: BuildWorkbenchInput): WorkbenchModel 
     if (!info?.id || membersByID.has(info.id)) continue
     if (!reachesShadowClone(info.id)) continue
     const name = info.title?.trim() || info.agent?.trim() || info.id
+    const forkSource = info.fork?.sessionID?.trim()
+    const forkOf = forkSource && teamRoots.has(forkSource) ? forkSource : undefined
     membersByID.set(info.id, {
       sessionID: info.id,
       name,
-      kind: "subagent",
-      ...(info.parentID ? { parentSessionID: info.parentID } : {}),
+      kind: forkOf ? "fork" : "subagent",
+      ...(forkOf
+        ? {
+            ...(info.parentID ? { parentSessionID: info.parentID } : {}),
+            forkOfSessionID: forkOf,
+          }
+        : info.parentID
+          ? { parentSessionID: info.parentID }
+          : {}),
       status: "idle",
       currentTaskIDs: currentTaskIDsByOwner.get(info.id) ?? [],
     })

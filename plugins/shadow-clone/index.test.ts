@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import plugin from "./index"
+import { SHADOW_CLONE_POLICY_REVISION } from "./src/policy"
+import { SHADOW_CLONE_POLICY_SOURCE } from "./src/prompt"
 import { MemoryStorage } from "./src/test-support"
 
 type RegisteredTool = {
@@ -152,8 +154,28 @@ describe("shadow-clone plugin wiring", () => {
       },
     }
     await hooks.get("context")!(onEvent)
-    expect((onEvent.system as unknown[]).length).toBe(2)
+    const injected = onEvent.system as Array<{ metadata?: { source?: string; revision?: number } }>
+    expect(injected).toHaveLength(2)
+    expect(injected[1]?.metadata).toMatchObject({
+      source: SHADOW_CLONE_POLICY_SOURCE,
+      revision: SHADOW_CLONE_POLICY_REVISION,
+    })
     expect((onEvent.tools as Record<string, unknown>).subagent_fork).toBeDefined()
+
+    // context / compaction / generate 三个请求类型统一注入同一 policy 与 revision。
+    for (const hookName of ["compaction", "generate"]) {
+      const event: Record<string, unknown> = {
+        sessionID: "root",
+        system: [{ type: "text", text: "base" }],
+        tools: { read: {}, subagent_fork: {} },
+      }
+      await hooks.get(hookName)!(event)
+      expect(event.system).toHaveLength(2)
+      expect((event.system as Array<{ metadata?: unknown }>)[1]?.metadata).toMatchObject({
+        source: SHADOW_CLONE_POLICY_SOURCE,
+        revision: SHADOW_CLONE_POLICY_REVISION,
+      })
+    }
 
     const locked = (await rpcHandlers.setStartMode!({ sessionID: "root", enabled: false }, call)) as {
       ok: boolean
@@ -167,11 +189,13 @@ describe("shadow-clone plugin wiring", () => {
       snapshot?: {
         mode: { enabled: boolean; locked: boolean }
         tasks?: unknown
+        policyRevision?: number
         members: Array<{ sessionID: string; kind: string; parentSessionID?: string }>
       }
     }
     expect(snap.snapshot?.mode).toMatchObject({ enabled: true, locked: true })
     expect(snap.snapshot?.tasks).toBeUndefined()
+    expect(snap.snapshot?.policyRevision).toBe(SHADOW_CLONE_POLICY_REVISION)
     expect(snap.snapshot?.members).toEqual([
       expect.objectContaining({ sessionID: "root", kind: "lead" }),
       expect.objectContaining({ sessionID: "child", kind: "subagent", parentSessionID: "root" }),
@@ -204,10 +228,11 @@ describe("shadow-clone plugin wiring", () => {
 
     const delta = (await rpcHandlers.getPolicyDelta!({}, call)) as {
       policy: string
-      tools: Array<{ name: string }>
+      policyRevision: number
       controlTools: string[]
     }
-    expect(delta.tools).toEqual([])
+    expect(delta.policyRevision).toBe(SHADOW_CLONE_POLICY_REVISION)
+    expect("tools" in delta).toBe(false)
     expect(delta.controlTools).toEqual(["subagent_fork"])
 
     await booted.cleanup?.()

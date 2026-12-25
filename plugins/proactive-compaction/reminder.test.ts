@@ -17,7 +17,7 @@ import {
   shadowCloneThreshold,
   PROACTIVE_COMPACTION_TOKEN_TTL_MS,
   SHADOW_CLONE_COMPACT_CHOICES_PROMPT,
-  SHADOW_CLONE_FORK_REMINDER_PROMPT,
+  SHADOW_CLONE_ROUTING_REMINDER_PROMPT,
   type MutableRequestMessage,
 } from "./reminder"
 
@@ -282,7 +282,7 @@ describe("proactive-compaction evaluation", () => {
     expect(isShadowCloneRootSession("ses_root", undefined)).toBe(false)
   })
 
-  test("nudges shadow clone root at the 20% default with fork-only guidance before the compaction threshold", () => {
+  test("nudges shadow clone root at the 20% default with routing guidance before the compaction threshold", () => {
     const state = createSessionCompactionState()
     const config = enabledConfig()
     const decision = evaluateReminder({
@@ -294,9 +294,15 @@ describe("proactive-compaction evaluation", () => {
     })
     expect(decision.action).toBe("nudge")
     if (decision.action === "nudge") {
-      expect(SHADOW_CLONE_FORK_REMINDER_PROMPT).toContain("{{usedTokens}}")
+      expect(SHADOW_CLONE_ROUTING_REMINDER_PROMPT).toContain("{{usedTokens}}")
       expect(decision.text).toContain("Shadow clone mode is on")
+      expect(decision.text).toContain("ex-ante context isolation")
+      expect(decision.text).toContain("planning, orchestration, integration, and verification role")
+      expect(decision.text).toContain("next separable chunk")
       expect(decision.text).toContain("subagent_fork")
+      expect(decision.text).toContain("fresh subagent")
+      expect(decision.text).toContain("Small or tightly coupled steps can stay inline")
+      expect(decision.text).toContain("natural task boundary")
       expect(decision.text).not.toContain("{{")
       expect(decision.text).toContain("200k")
       expect(decision.text).toContain("1M")
@@ -305,6 +311,9 @@ describe("proactive-compaction evaluation", () => {
       expect(decision.text).not.toContain("compact_context")
       expect(decision.text).not.toContain(SHADOW_CLONE_COMPACT_CHOICES_PROMPT)
     }
+    expect(SHADOW_CLONE_ROUTING_REMINDER_PROMPT).not.toMatch(/\b(do not|don't|never|cannot|can't|not|only)\b/i)
+    expect(SHADOW_CLONE_ROUTING_REMINDER_PROMPT).not.toContain("Finish the current")
+    expect(SHADOW_CLONE_ROUTING_REMINDER_PROMPT).not.toContain("clear file set")
   })
 
   test("does not nudge fork members or non-shadow-clone sessions at the shadow threshold", () => {
@@ -356,7 +365,7 @@ describe("proactive-compaction evaluation", () => {
     )
   })
 
-  test("at the compaction threshold, root sessions get both fork and compact guidance with scenarios", () => {
+  test("at the compaction threshold, root sessions get the compact and fork asymmetry guidance", () => {
     const state = createSessionCompactionState()
     const config = enabledConfig({ thresholdPercent: 65 })
     const decision = evaluateReminder({
@@ -371,10 +380,17 @@ describe("proactive-compaction evaluation", () => {
       expect(decision.text).toContain("compact_context")
       expect(decision.text).toContain(SHADOW_CLONE_COMPACT_CHOICES_PROMPT)
       expect(decision.text).toContain("subagent_fork")
-      expect(decision.text).toContain("two ways to reduce context")
-      expect(decision.text).toContain("implementation, multi-file edits, debugging")
-      expect(decision.text).toContain("clean boundary")
+      expect(decision.text).toContain("planning, orchestration, integration, and verification")
+      expect(decision.text).toContain("compact_context reduces context already in the main conversation")
+      expect(decision.text).toContain("subagent_fork preserves the conversation prefix")
+      expect(decision.text).toContain("fresh subagent")
+      expect(decision.text).toContain("small steps can stay inline")
+      expect(decision.text).toContain("Compact when current history is the burden")
     }
+    expect(SHADOW_CLONE_COMPACT_CHOICES_PROMPT).not.toContain("two context-engineering options")
+    expect(SHADOW_CLONE_COMPACT_CHOICES_PROMPT).not.toContain("implementation, multi-file edits, debugging")
+    expect(SHADOW_CLONE_COMPACT_CHOICES_PROMPT).not.toContain("clear file set")
+    expect(SHADOW_CLONE_COMPACT_CHOICES_PROMPT).not.toMatch(/\b(do not|don't|never|cannot|can't|not|only)\b/i)
     const forkMember = evaluateReminder({
       config,
       state: createSessionCompactionState(),
