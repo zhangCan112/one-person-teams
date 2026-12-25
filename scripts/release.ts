@@ -27,6 +27,7 @@ const PLUGIN_ASSETS: Record<BundledPlugin, readonly string[]> = {
   "proactive-compaction": [],
   "pinpoint-tool": [],
   "shadow-clone": [],
+  "decision-review": [],
 }
 
 async function run(cmd: string[], cwd: string, label: string, env: NodeJS.ProcessEnv = process.env) {
