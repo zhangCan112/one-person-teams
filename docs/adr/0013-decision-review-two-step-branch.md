@@ -28,4 +28,5 @@ date: 2026-12-25
 - 「轨迹」插件 `apps/gui-plugins/src/trajectory` 内新增 `review.tsx`、`review.css`、`review-model.ts`、`review-codec.ts` 和对应测试；`tab.tsx` 加「过程｜决策复盘」二级视图，默认「过程」，空会话也能切到决策复盘。原轨迹视图的工具栏、节奏带、账本、检查器不变。
 - 轨迹页的「过程」视图仍不依赖自定义插件（只读公开接口）；「决策复盘」需要 `decision-review` 插件运行。插件没有同步/加载失败时，复盘视图给出失败与重试，「过程」视图照常可用。
 - 第 1 步的核对和 Attention 目前由同一模型核对记录并标出需要留意的地方；没有强制跨厂商模型复查，提示词也不让模型调用工具，确保不读取技能文件、不改文件。结果解析失败按该步失败处理。
+- 窗口在 `start` 与 `discuss` 传入当前界面 locale（`ctx.locale.locale()`）：`start.locale` 选择两步分析生成的决策记录与复盘报告语言，`discuss.locale` 同时选择讨论回复语言与新会话标题。提示词只在 locale 是短 BCP 47 形态标签且能解析出英文语言名时追加语言规则，缺失或非法 locale 保持基础提示词不变；规则只要求可读文字使用界面语言，JSON 键名、枚举值（`verified` / `open` / `info`）、id、时间戳、文件路径、代码标识、阶段 `start` 与 `reviewedBy` 不翻译，英文示例文字只是占位。
 - 公开 HTTP API 的 `session.fork` 与 `session.prompt`/`session.context`/`session.interrupt` 形状变化时，`plugins/decision-review` 要随官方版本复核。

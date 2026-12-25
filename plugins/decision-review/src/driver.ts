@@ -3,7 +3,7 @@
 // 一次分析在旁路分支会话里跑两步：先写决策记录，再在同一条分支里把记录复盘成改进报告。
 // 驱动本身不依赖插件 SDK，只通过 session / fork / storage 端口工作；网络 fork 适配器与 SDK 在 index.ts 接入。
 import { parseDecisionRecord, parseReport } from "./parse"
-import { discussionPrompt, REFLECT_PROMPT, SHOW_ME_YOUR_WORK_PROMPT } from "./prompts"
+import { discussionPrompt, reflectPrompt, showMeYourWorkPrompt } from "./prompts"
 import * as store from "./store"
 import type {
   ActiveRun,
@@ -234,11 +234,12 @@ export function createReviewDriver(ports: ReviewDriverPorts): ReviewDriver {
     branchSessionID: string,
     signal: AbortSignal,
     startedAt: number,
+    locale: string | undefined,
   ): Promise<void> => {
     try {
       const decisionText = await runStep(
         branchSessionID,
-        SHOW_ME_YOUR_WORK_PROMPT,
+        showMeYourWorkPrompt(locale),
         "decisions",
         "decision record step",
         signal,
@@ -265,7 +266,7 @@ export function createReviewDriver(ports: ReviewDriverPorts): ReviewDriver {
       })
       if (!advanced) return
 
-      const reportText = await runStep(branchSessionID, REFLECT_PROMPT, "reflect", "reflect step", signal)
+      const reportText = await runStep(branchSessionID, reflectPrompt(locale), "reflect", "reflect step", signal)
       const report = parseReport(reportText)
       if (!report.ok) {
         throw new ReviewFailure("parse", "could not read the review report", report.error)
@@ -362,6 +363,7 @@ export function createReviewDriver(ports: ReviewDriverPorts): ReviewDriver {
   const start = async (input: unknown): Promise<ReviewAnswer> => {
     const sessionID = sessionOf(input)
     if (!sessionID) return INVALID
+    const locale = localeOf(input)
     try {
       return await serial(sessionID, async (): Promise<ReviewAnswer> => {
         const existing = await store.load(io, sessionID)
@@ -410,7 +412,7 @@ export function createReviewDriver(ports: ReviewDriverPorts): ReviewDriver {
         }
         live.set(sessionID, { attempt, controller, branchSessionID })
         await publish(snapshot)
-        void runPipeline(sessionID, attempt, branchSessionID, controller.signal, now)
+        void runPipeline(sessionID, attempt, branchSessionID, controller.signal, now, locale)
         return { ok: true, snapshot }
       })
     } catch (error) {
@@ -458,6 +460,7 @@ export function createReviewDriver(ports: ReviewDriverPorts): ReviewDriver {
   const discuss = async (input: unknown): Promise<DiscussAnswer> => {
     const sessionID = sessionOf(input)
     if (!sessionID) return INVALID_DISCUSS
+    const locale = localeOf(input)
     try {
       const snapshot = await serial(sessionID, () => store.load(io, sessionID))
       if (!snapshot?.result) {
@@ -471,7 +474,7 @@ export function createReviewDriver(ports: ReviewDriverPorts): ReviewDriver {
       let created: { readonly id: string }
       try {
         created = await session.create({
-          title: discussionTitle(sessionID, localeOf(input)),
+          title: discussionTitle(sessionID, locale),
           location: { directory },
           metadata: { source: "decision-review", kind: "discuss", sourceSessionID: sessionID },
         })
@@ -490,7 +493,7 @@ export function createReviewDriver(ports: ReviewDriverPorts): ReviewDriver {
       try {
         await session.prompt({
           sessionID: newSessionID,
-          text: discussionPrompt(sessionID),
+          text: discussionPrompt(sessionID, locale),
           delivery: "steer",
           resume: true,
           metadata: { source: "decision-review", kind: "discuss", sourceSessionID: sessionID },

@@ -13,7 +13,7 @@ const sessionInput = {
   additionalProperties: false,
 } as const
 
-const discussInput = {
+const localizedSessionInput = {
   type: "object",
   properties: { sessionID: text, locale: text },
   required: ["sessionID"],
@@ -155,12 +155,12 @@ export const DecisionReviewRpc = Rpc.define({
   methods: {
     /** 这个会话当前保存的决策复盘快照（结果、进行中的运行、最近一次失败）。 */
     get: { input: sessionInput, output: answer },
-    /** 在旁路分支会话里重新开始两步分析；进行中时拒绝。 */
-    start: { input: sessionInput, output: answer },
+    /** 在旁路分支会话里重新开始两步分析；进行中时拒绝。locale 选择生成的决策记录与复盘报告语言。 */
+    start: { input: localizedSessionInput, output: answer },
     /** 取消进行中的分析，保留上次保存的结果。 */
     cancel: { input: sessionInput, output: answer },
-    /** 基于最终报告打开一个全新的主会话来讨论改进；返回新会话 id。locale 只用于本地化新会话标题。 */
-    discuss: { input: discussInput, output: discussAnswer },
+    /** 基于最终报告打开一个全新的主会话讨论改进；返回新会话 id。locale 选择讨论回复语言与新会话标题。 */
+    discuss: { input: localizedSessionInput, output: discussAnswer },
   },
   events: {
     changed: {

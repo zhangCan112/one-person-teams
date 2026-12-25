@@ -910,6 +910,7 @@ export default function DecisionReviewView(props: {
     const targetSession = sessionID()
     const targetServer = serverID()
     const targetDirectory = directory()
+    const targetLocale = locale()
     const epoch = ++actionEpoch
     const errorTitleKey = kind === "start" ? "review.error.start" : "review.error.cancel"
     const client = ctx.servers.get(targetServer)?.client
@@ -945,7 +946,9 @@ export default function DecisionReviewView(props: {
       try {
         const request =
           kind === "start"
-            ? client.rpc(DecisionReviewRpc).start({ sessionID: targetSession }, { location, signal: signal() })
+            ? client
+                .rpc(DecisionReviewRpc)
+                .start({ sessionID: targetSession, locale: targetLocale }, { location, signal: signal() })
             : client.rpc(DecisionReviewRpc).cancel({ sessionID: targetSession }, { location, signal: signal() })
         const raw = await request
         if (!current()) return

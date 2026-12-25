@@ -1,6 +1,6 @@
 import { describe, expect, setSystemTime, test } from "bun:test"
 import { createReviewDriver, discussionTitle, type ReviewDriverPorts } from "./driver"
-import { REFLECT_PROMPT, SHOW_ME_YOUR_WORK_PROMPT } from "./prompts"
+import { discussionPrompt, reflectPrompt, showMeYourWorkPrompt } from "./prompts"
 import * as store from "./store"
 import { memoryIO, sampleDecisionRecord, sampleReport, sampleStoredReview } from "./test-support"
 import type {
@@ -204,14 +204,14 @@ describe("decision review driver pipeline", () => {
     const [first, second] = h.promptCalls
     expect(first?.input).toMatchObject({
       sessionID: "fork-1",
-      text: SHOW_ME_YOUR_WORK_PROMPT,
+      text: showMeYourWorkPrompt(),
       delivery: "steer",
       resume: true,
       metadata: { source: "decision-review", step: "decisions" },
     })
     expect(second?.input).toMatchObject({
       sessionID: "fork-1",
-      text: REFLECT_PROMPT,
+      text: reflectPrompt(),
       delivery: "steer",
       resume: true,
       metadata: { source: "decision-review", step: "reflect" },
@@ -223,6 +223,29 @@ describe("decision review driver pipeline", () => {
     const stored = await store.load(h.io, "ses_1")
     expect(stored?.result).toEqual(final.result)
     expect(stored?.run).toBeUndefined()
+  })
+
+  test("start sends both analysis prompts with the interface locale rule and saves the parsed result", async () => {
+    const h = harness()
+    h.setPrompt(h.succeedStep)
+
+    const started = await h.driver.start({ sessionID: "ses_1", locale: "zh-Hans" })
+    expect(started.ok).toBe(true)
+    const final = await waitFor(() =>
+      h.notifications.find((snapshot) => snapshot.result !== undefined && snapshot.run === undefined),
+    )
+    expect(final.error).toBeUndefined()
+    expect(final.result).toMatchObject({
+      sessionID: "ses_1",
+      rows: sampleDecisionRecord.rows,
+      report: sampleReport,
+    })
+    expect(h.promptCalls).toHaveLength(2)
+    const [first, second] = h.promptCalls
+    expect(first?.input.text).toBe(showMeYourWorkPrompt("zh-Hans"))
+    expect(first?.input.text).toContain("Simplified Chinese")
+    expect(second?.input.text).toBe(reflectPrompt("zh-Hans"))
+    expect(second?.input.text).toContain("Simplified Chinese")
   })
 
   test("parse failure keeps the previous result, clears the run and stores an error", async () => {
@@ -520,6 +543,26 @@ describe("decision review discuss", () => {
     expect(input.text).not.toContain("fork-1")
     expect(input.text).not.toContain("One durable lesson about verifying on the real artifact.")
     expect(input.text).not.toContain("counted the work before starting")
+    expect(input.text).toBe(discussionPrompt("ses_1", "en-US"))
+    expect(input.text).toContain("Reply in")
+    expect(input.text).toContain("current interface language")
+  })
+
+  test("discuss sends the interface locale rule in the discussion prompt", async () => {
+    const h = harness()
+    await store.save(h.io, {
+      sessionID: "ses_1",
+      directory: "/repo",
+      updatedAt: 1,
+      result: sampleStoredReview,
+    })
+    const answer = await h.driver.discuss({ sessionID: "ses_1", locale: "zh-Hans" })
+    expect(answer).toEqual({ ok: true, sessionID: "ses_discuss_1" })
+    expect(h.created[0]?.title).toBe("决策复盘讨论 (ses_1)")
+    const text = h.promptCalls[0]?.input.text
+    expect(text).toBe(discussionPrompt("ses_1", "zh-Hans"))
+    expect(text).toContain("Reply in Simplified Chinese")
+    expect(text).toContain("current interface language")
   })
 
   test("localizes the discussion session title by locale", () => {
