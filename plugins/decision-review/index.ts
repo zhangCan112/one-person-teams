@@ -36,6 +36,7 @@ export default Plugin.define({
       },
       remove: (input, options) => ctx.session.remove(input as never, options),
       interrupt: (input, options) => ctx.session.interrupt(input as never, options),
+      archive: (input, options) => ctx.session.update({ sessionID: input.sessionID, archived: true } as never, options),
     }
 
     const pluginOptions = (ctx.options ?? {}) as Record<string, unknown>

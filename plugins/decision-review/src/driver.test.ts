@@ -55,6 +55,8 @@ function harness(options?: {
   const created: ReviewSessionCreateInput[] = []
   const removed: string[] = []
   const interrupted: string[] = []
+  const archived: string[] = []
+  const archiveSignals: Array<AbortSignal | undefined> = []
   const forkRequests: ForkRequest[] = []
   const logs: Array<{ where: string; detail: string }> = []
   const sessions = new Map<string, SessionState>()
@@ -71,6 +73,7 @@ function harness(options?: {
   })
   let onRemove: (sessionID: string) => void | Promise<void> = () => {}
   let onInterrupt: (sessionID: string) => void | Promise<void> = () => {}
+  let onArchive: (sessionID: string) => void | Promise<void> = () => {}
   let onPrompt = options?.onPrompt ?? (() => {})
 
   const session: ReviewSessionPort = {
@@ -100,6 +103,11 @@ function harness(options?: {
     interrupt: async (input) => {
       interrupted.push(input.sessionID)
       await onInterrupt(input.sessionID)
+    },
+    archive: async (input, archiveOptions) => {
+      archived.push(input.sessionID)
+      archiveSignals.push(archiveOptions?.signal)
+      await onArchive(input.sessionID)
     },
   }
 
@@ -145,6 +153,8 @@ function harness(options?: {
     created,
     removed,
     interrupted,
+    archived,
+    archiveSignals,
     forkRequests,
     logs,
     sessions,
@@ -164,6 +174,9 @@ function harness(options?: {
     setInterrupt(impl: typeof onInterrupt) {
       onInterrupt = impl
     },
+    setArchive(impl: typeof onArchive) {
+      onArchive = impl
+    },
   }
 }
 
@@ -175,6 +188,7 @@ describe("decision review driver pipeline", () => {
     const started = await h.driver.start({ sessionID: "ses_1" })
     expect(started.ok).toBe(true)
     expect(h.forkRequests).toEqual([{ sessionID: "ses_1" }])
+    expect(h.archived).toEqual(["fork-1"])
     expect(started.snapshot).toMatchObject({
       sessionID: "ses_1",
       directory: "/repo",
@@ -217,12 +231,54 @@ describe("decision review driver pipeline", () => {
       metadata: { source: "decision-review", step: "reflect" },
     })
     expect(h.forkRequests).toHaveLength(1)
+    expect(h.archiveSignals[0]).toBe(first?.signal)
 
     const steps = h.notifications.filter((snapshot) => snapshot.run !== undefined).map((snapshot) => snapshot.run?.step)
     expect(steps).toEqual([0, 1])
     const stored = await store.load(h.io, "ses_1")
     expect(stored?.result).toEqual(final.result)
     expect(stored?.run).toBeUndefined()
+  })
+
+  test("archives the forked branch before the first analysis prompt", async () => {
+    const h = harness()
+    let archivedBeforePrompt: boolean | undefined
+    h.setPrompt((input) => {
+      if (archivedBeforePrompt === undefined) archivedBeforePrompt = h.archived.includes(input.sessionID)
+      h.succeedStep(input)
+    })
+
+    const started = await h.driver.start({ sessionID: "ses_1" })
+    expect(started.ok).toBe(true)
+    expect(h.archived).toEqual(["fork-1"])
+    const final = await waitFor(() =>
+      h.notifications.find((snapshot) => snapshot.result !== undefined && snapshot.run === undefined),
+    )
+    expect(archivedBeforePrompt).toBe(true)
+    expect(final.error).toBeUndefined()
+    expect(final.result?.branchSessionID).toBe("fork-1")
+  })
+
+  test("logs an archive failure and still completes and saves the analysis", async () => {
+    const h = harness()
+    h.setPrompt(h.succeedStep)
+    h.setArchive(async () => {
+      throw new Error("archive boom")
+    })
+
+    const started = await h.driver.start({ sessionID: "ses_1" })
+    expect(started.ok).toBe(true)
+    const final = await waitFor(() =>
+      h.notifications.find((snapshot) => snapshot.result !== undefined && snapshot.run === undefined),
+    )
+    expect(final.error).toBeUndefined()
+    expect(final.result).toMatchObject({
+      sessionID: "ses_1",
+      branchSessionID: "fork-1",
+      report: sampleReport,
+    })
+    expect(h.logs).toContainEqual({ where: "archiving branch session", detail: "archive boom" })
+    expect((await store.load(h.io, "ses_1"))?.result).toEqual(final.result)
   })
 
   test("start sends both analysis prompts with the interface locale rule and saves the parsed result", async () => {
@@ -417,8 +473,9 @@ describe("decision review driver pipeline", () => {
       expect(answer.snapshot?.result).toEqual(sampleStoredReview)
       if (entry.orphan) expect(h.removed).toContain(entry.orphan)
     }
-    // 源会话 id 被原样返回时不能把源会话删掉。
+    // 源会话 id 被原样返回时不能把源会话删掉，也不能归档任何会话。
     expect(h.removed).not.toContain("ses_1")
+    expect(h.archived).toEqual([])
     expect(h.promptCalls).toHaveLength(0)
   })
 

@@ -170,4 +170,8 @@ export type ReviewSessionPort = {
     input: { readonly sessionID: string; readonly resume?: boolean },
     options?: { readonly signal?: AbortSignal },
   ) => Promise<unknown>
+  readonly archive: (
+    input: { readonly sessionID: string },
+    options?: { readonly signal?: AbortSignal },
+  ) => Promise<unknown>
 }

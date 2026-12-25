@@ -24,7 +24,7 @@ type ChangedEvent = {
   }
 }
 
-async function boot(initial: Snapshot[] = []) {
+async function boot(initial: Snapshot[] = [], pluginOptions: Record<string, unknown> = {}) {
   const memory = memoryIO()
   for (const snapshot of initial) await save(memory.io, snapshot)
   const tools = new Map<string, RegisteredTool>()
@@ -32,11 +32,12 @@ async function boot(initial: Snapshot[] = []) {
   const rpc: Record<string, (input: unknown, call: { signal: AbortSignal }) => Promise<unknown>> = {}
   const changed: ChangedEvent[] = []
   const disposals: string[] = []
+  const sessionUpdates: Array<{ input: unknown; options?: { signal?: AbortSignal } }> = []
 
   const io: ReviewIO = memory.io
   const ctx = {
     location: { directory: "/repo" },
-    options: {},
+    options: pluginOptions,
     storage: {
       get: (key: string) => io.get(key),
       set: (key: string, value: unknown) => io.set(key, value),
@@ -52,6 +53,10 @@ async function boot(initial: Snapshot[] = []) {
       create: async () => ({ id: "ses_new" }),
       remove: async () => undefined,
       interrupt: async () => ({ interrupted: false }),
+      update: async (input: unknown, options?: { signal?: AbortSignal }) => {
+        sessionUpdates.push({ input, ...(options ? { options } : {}) })
+        return {}
+      },
     },
     tool: {
       transform: async (
@@ -92,7 +97,7 @@ async function boot(initial: Snapshot[] = []) {
   }
 
   const cleanup = await plugin.setup(ctx as never)
-  return { io, tools, namespaces, rpc, changed, disposals, cleanup }
+  return { io, tools, namespaces, rpc, changed, disposals, cleanup, sessionUpdates }
 }
 
 describe("decision-review plugin wiring", () => {
@@ -191,5 +196,30 @@ describe("decision-review plugin wiring", () => {
     expect(booted.disposals).toContain("tools")
     expect(await load(booted.io, "ses_repo")).toBeDefined()
     expect(keyOf("ses_repo")).toBe("review/ses_repo")
+  })
+
+  test("start archives the forked branch through session.update", async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch() {
+        return Response.json({
+          data: { id: "fork-wired", parentID: null, fork: { sessionID: "ses_1" } },
+        })
+      },
+    })
+    try {
+      const booted = await boot([], { serverUrl: `http://127.0.0.1:${server.port}` })
+      const started = await booted.rpc.start!({ sessionID: "ses_1" }, { signal: new AbortController().signal })
+      expect(started).toMatchObject({
+        ok: true,
+        snapshot: { run: { branchSessionID: "fork-wired" } },
+      })
+      expect(booted.sessionUpdates).toHaveLength(1)
+      expect(booted.sessionUpdates[0]?.input).toEqual({ sessionID: "fork-wired", archived: true })
+      expect(booted.sessionUpdates[0]?.options?.signal).toBeInstanceOf(AbortSignal)
+      await booted.cleanup?.()
+    } finally {
+      server.stop(true)
+    }
   })
 })

@@ -394,6 +394,12 @@ export function createReviewDriver(ports: ReviewDriverPorts): ReviewDriver {
         }
 
         const branchSessionID = forked.sessionID
+        // fork 校验通过后立刻归档新分支，避免它出现在用户的会话列表；归档失败只记录，不阻断分析。
+        try {
+          await session.archive({ sessionID: branchSessionID }, { signal: controller.signal })
+        } catch (error) {
+          log("archiving branch session", describe(error))
+        }
         const now = Date.now()
         const attempt = ++attemptSeed
         const run: ActiveRun = { attempt, step: 0, startedAt: now, branchSessionID }

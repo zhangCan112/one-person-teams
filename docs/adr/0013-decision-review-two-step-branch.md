@@ -24,6 +24,7 @@ date: 2026-12-25
 
 - 新增自定义插件 `plugins/decision-review`：RPC `decision-review`（`get` / `start` / `cancel` / `discuss` 与 `changed`），模型工具 `review_read_decision_review`（名 `read_decision_review`），storage 键 `review/<原会话 id>`。由 `scripts/bundled-plugins.ts` 自动同步到全局插件目录。
 - 快照的 `error` 带 `code`（`fork` / `step-failed` / `timeout` / `no-text` / `parse` / `stale` / `unknown`）、失败步骤 `step: 0|1` 和失败尝试的 `branchSessionID`：界面按码本地化失败原因，冷加载失败卡片也能打开分支会话。`context` / `prompt` / `result` 不把分支会话 id 交给讨论会话。
+- `start` 在 fork 通过校验后、保存运行快照前用插件 SDK `ctx.session.update({ sessionID, archived: true })` 归档新分支，使其不出现在用户的会话列表里；归档尽力而为，失败只记录日志并继续分析，源会话和非法 fork 结果不归档。已归档的分支仍可完成两步分析，界面已有链接照常打开。
 - 新主会话是顶层会话（不是 fork），`session.create` 带 metadata `{ source: "decision-review", kind: "discuss", sourceSessionID }`，标题按 `discuss` 传入的界面 locale 本地化（`决策复盘讨论` / `決策復盤討論` / `Decision review discussion`）；开场只发任务与引用，不内联报告内容，不提旁路分支会话；不编辑任何技能或文件，改动由用户在新会话里批准后再做。
 - 「轨迹」插件 `apps/gui-plugins/src/trajectory` 内新增 `review.tsx`、`review.css`、`review-model.ts`、`review-codec.ts` 和对应测试；`tab.tsx` 加「过程｜决策复盘」二级视图，默认「过程」，空会话也能切到决策复盘。原轨迹视图的工具栏、节奏带、账本、检查器不变。
 - 轨迹页的「过程」视图仍不依赖自定义插件（只读公开接口）；「决策复盘」需要 `decision-review` 插件运行。插件没有同步/加载失败时，复盘视图给出失败与重试，「过程」视图照常可用。
