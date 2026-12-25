@@ -100,7 +100,12 @@ export function ProjectSessionRow(props: {
       void current.data.session
         .remove(props.session.id)
         .then(() => {
-          notifySessionTabsRemoved({ server, directory: props.session.location.directory, sessionIDs: ids })
+          notifySessionTabsRemoved({
+            server,
+            directory: props.session.location.directory,
+            sessionIDs: ids,
+            deleted: true,
+          })
         })
         .catch((cause) => {
           showToast({

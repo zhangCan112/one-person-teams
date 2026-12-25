@@ -36,6 +36,7 @@ import { NavigationTabs } from "@/shell/navigation/tabs"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { createMediaQuery } from "@solid-primitives/media"
 import { readSessionTabsRemovedDetail, SESSION_TABS_REMOVED_EVENT } from "@/shell/titlebar/session-events"
+import { notifySessionsDeleted } from "@/shell/state/session-cleanup"
 import { useGlobal } from "@/runtime/server/runtime"
 import { ServerConnection, useServers } from "@/runtime/server/registry"
 import { tabKey, useTabs, type Tab } from "@/shell/tabs/tabs"
@@ -299,6 +300,13 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
               const detail = readSessionTabsRemovedDetail(event)
 
               if (!detail) return
+              if (detail.deleted) {
+                notifySessionsDeleted({
+                  server: detail.server,
+                  sessions: detail.sessionIDs.map((sessionID) => ({ sessionID, directory: detail.directory })),
+                })
+                return
+              }
               tabsStoreActions.removeSessions(detail)
             })
 

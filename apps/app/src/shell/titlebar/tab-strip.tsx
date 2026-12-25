@@ -229,7 +229,12 @@ function SessionTabEntry(
 
       try {
         await ctx.data.session.remove(value.id)
-        notifySessionTabsRemoved({ server: props.tab.server, directory: value.location.directory, sessionIDs: ids })
+        notifySessionTabsRemoved({
+          server: props.tab.server,
+          directory: value.location.directory,
+          sessionIDs: ids,
+          deleted: true,
+        })
       } catch (cause) {
         showToast({
           title: language.t("session.delete.failed.title"),

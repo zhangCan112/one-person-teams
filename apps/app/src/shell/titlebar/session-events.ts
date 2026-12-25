@@ -6,6 +6,7 @@ export type SessionTabsRemovedDetail = {
   server: ServerConnection.Key
   directory: string
   sessionIDs: string[]
+  deleted?: boolean
 }
 
 export function notifySessionTabsRemoved(input: SessionTabsRemovedDetail) {
@@ -30,6 +31,7 @@ export function readSessionTabsRemovedDetail(event: Event): SessionTabsRemovedDe
   if (!Array.isArray(detail.sessionIDs)) return undefined
 
   const sessionIDs = detail.sessionIDs.filter((id): id is string => typeof id === "string")
+  const deleted = "deleted" in detail && detail.deleted === true
 
   if (sessionIDs.length === 0) return undefined
 
@@ -37,5 +39,6 @@ export function readSessionTabsRemovedDetail(event: Event): SessionTabsRemovedDe
     server: ServerConnection.Key.make(detail.server),
     directory: detail.directory,
     sessionIDs,
+    ...(deleted ? { deleted: true } : {}),
   }
 }

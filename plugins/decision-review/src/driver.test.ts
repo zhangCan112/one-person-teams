@@ -555,6 +555,136 @@ describe("decision review driver pipeline", () => {
   })
 })
 
+describe("decision review forgetSession", () => {
+  test("removes the stored snapshot for its directory, leaves other directories alone and is idempotent", async () => {
+    const h = harness({ directory: "/repo" })
+    await store.save(h.io, {
+      sessionID: "ses_1",
+      directory: "/repo",
+      updatedAt: 1,
+      result: sampleStoredReview,
+    })
+    await store.save(h.io, {
+      sessionID: "ses_other",
+      directory: "/other",
+      updatedAt: 1,
+      result: { ...sampleStoredReview, sessionID: "ses_other" },
+    })
+
+    await h.driver.forgetSession("ses_1")
+    expect(await store.load(h.io, "ses_1")).toBeUndefined()
+    expect(await store.load(h.io, "ses_other")).toMatchObject({
+      sessionID: "ses_other",
+      directory: "/other",
+    })
+
+    await h.driver.forgetSession("ses_1")
+    expect(await store.load(h.io, "ses_1")).toBeUndefined()
+
+    await h.driver.forgetSession("ses_other")
+    expect(await store.load(h.io, "ses_other")).toMatchObject({
+      sessionID: "ses_other",
+      directory: "/other",
+    })
+
+    await h.driver.forgetSession("")
+    await h.driver.forgetSession("   ")
+    expect(await store.load(h.io, "ses_other")).toBeDefined()
+  })
+
+  test("removes branch sessions recorded by the result, run and failure", async () => {
+    const h = harness({ directory: "/repo" })
+    await store.save(h.io, {
+      sessionID: "ses_1",
+      directory: "/repo",
+      updatedAt: 1,
+      result: { ...sampleStoredReview, branchSessionID: "fork-result" },
+      error: { code: "parse", branchSessionID: "fork-error", message: "failed" },
+    })
+
+    await h.driver.forgetSession("ses_1")
+    expect(await store.load(h.io, "ses_1")).toBeUndefined()
+    expect(h.removed).toEqual(["fork-result", "fork-error"])
+  })
+
+  test("logs a branch removal failure and still removes the stored snapshot", async () => {
+    const h = harness({ directory: "/repo" })
+    await store.save(h.io, {
+      sessionID: "ses_1",
+      directory: "/repo",
+      updatedAt: 1,
+      result: { ...sampleStoredReview, branchSessionID: "fork-1" },
+    })
+    h.setRemove(async () => {
+      throw new Error("remove boom")
+    })
+
+    await h.driver.forgetSession("ses_1")
+    expect(await store.load(h.io, "ses_1")).toBeUndefined()
+    expect(h.logs).toContainEqual({
+      where: "removing branch session on forget",
+      detail: "remove boom",
+    })
+  })
+
+  test("does not start a new review after the session was forgotten", async () => {
+    const h = harness()
+    await h.driver.forgetSession("ses_1")
+
+    const answer = await h.driver.start({ sessionID: "ses_1" })
+    expect(answer).toMatchObject({ ok: false, code: "start-failed" })
+    expect(h.forkRequests).toHaveLength(0)
+    expect(await store.load(h.io, "ses_1")).toBeUndefined()
+  })
+
+  test("aborts an active run, interrupts its branch and keeps late results from writing the snapshot back", async () => {
+    const h = harness()
+    h.setPrompt(() => {})
+    await h.driver.start({ sessionID: "ses_1" })
+    await waitFor(() => h.promptCalls.length >= 1)
+    const signal = h.promptCalls[0]?.signal
+    expect(signal?.aborted).toBe(false)
+
+    await h.driver.forgetSession("ses_1")
+    expect(signal?.aborted).toBe(true)
+    expect(h.interrupted).toEqual(["fork-1"])
+    expect(h.removed).toEqual(["fork-1"])
+    expect(await store.load(h.io, "ses_1")).toBeUndefined()
+
+    const branch = h.sessions.get("fork-1")!
+    branch.messages.push(assistantMessage(JSON.stringify(sampleDecisionRecord)))
+    setSettled(h.sessions, "fork-1", "succeeded", 500)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(await store.load(h.io, "ses_1")).toBeUndefined()
+  })
+
+  test("logs an interrupt failure and still removes the stored snapshot", async () => {
+    const h = harness()
+    h.setPrompt(() => {})
+    h.setInterrupt(async () => {
+      throw new Error("interrupt boom")
+    })
+    h.setRemove(async () => {
+      throw new Error("remove boom")
+    })
+    await h.driver.start({ sessionID: "ses_1" })
+    await waitFor(() => h.promptCalls.length >= 1)
+
+    await h.driver.forgetSession("ses_1")
+    await waitFor(() => h.logs.some((entry) => entry.where === "interrupting branch session on forget"))
+    await waitFor(() => h.logs.some((entry) => entry.where === "removing branch session on forget"))
+    expect(h.logs).toContainEqual({
+      where: "interrupting branch session on forget",
+      detail: "interrupt boom",
+    })
+    expect(h.logs).toContainEqual({
+      where: "removing branch session on forget",
+      detail: "remove boom",
+    })
+    expect(await store.load(h.io, "ses_1")).toBeUndefined()
+  })
+})
+
 describe("decision review discuss", () => {
   test("requires a stored result", async () => {
     const h = harness()

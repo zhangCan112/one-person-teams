@@ -145,16 +145,21 @@ export default Plugin.define({
               "session.execution.succeeded",
               "session.execution.failed",
               "session.execution.interrupted",
+              "session.deleted",
             ],
             signal: controller.signal,
           })
           if (!stream) return
           for await (const ev of stream) {
             try {
-              if (!owns(ev)) continue
               const v = obj(ev) // 事件载荷按不可信数据处理（obj 收口，不直达属性）
               const d = obj(v.data)
               const sessionID = str(d.sessionID)
+              if (v.type === "session.deleted") {
+                if (sessionID) void store.forgetSessionReferences(sessionID)
+                continue
+              }
+              if (!owns(ev)) continue
               if (v.type === "session.inbox.enqueued") {
                 const item = obj(d.item)
                 if (item.type !== "user") continue

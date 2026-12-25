@@ -76,7 +76,24 @@ export default Plugin.define({
 
     await driver.reconcileStale()
 
+    const deleted = new AbortController()
+    void (async () => {
+      try {
+        for await (const event of ctx.event.subscribe({
+          types: ["session.deleted"],
+          signal: deleted.signal,
+        })) {
+          const sessionID = (event as { data?: { sessionID?: unknown } }).data?.sessionID
+          if (typeof sessionID !== "string" || sessionID === "") continue
+          void driver.forgetSession(sessionID).catch((error) =>
+            log("forgetting the session", error instanceof Error ? error.message : String(error)),
+          )
+        }
+      } catch {}
+    })()
+
     return () => {
+      deleted.abort()
       driver.dispose()
       void toolRegistration.dispose()
       void registration.dispose()

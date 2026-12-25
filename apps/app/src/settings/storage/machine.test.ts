@@ -16,7 +16,7 @@ import {
 const NOW = Date.UTC(2026, 11, 24, 12, 0, 0)
 const DAY = 86_400_000
 
-function session(id: string, updated: number, parentID?: string): SessionInfo {
+function session(id: string, updated: number, parentID?: string, directory = "/repo"): SessionInfo {
   return {
     id,
     parentID,
@@ -24,18 +24,18 @@ function session(id: string, updated: number, parentID?: string): SessionInfo {
     cost: 0 as SessionInfo["cost"],
     tokens: {} as SessionInfo["tokens"],
     time: { created: updated - DAY, updated },
-    location: { directory: "/repo" } as SessionInfo["location"],
+    location: { directory } as SessionInfo["location"],
   } as SessionInfo
 }
 
 describe("storage cleanup plan", () => {
   test("selects whole old trees, keeps recent trees and active trees, and sorts oldest first", () => {
     const sessions = [
-      session("root_old", NOW - 40 * DAY),
-      session("child_old", NOW - 45 * DAY, "root_old"),
-      session("root_old_more", NOW - 35 * DAY),
-      session("child_more_1", NOW - 31 * DAY, "root_old_more"),
-      session("child_more_2", NOW - 32 * DAY, "root_old_more"),
+      session("root_old", NOW - 40 * DAY, undefined, "/repo/old"),
+      session("child_old", NOW - 45 * DAY, "root_old", "/repo/old-child"),
+      session("root_old_more", NOW - 35 * DAY, undefined, "/repo/more"),
+      session("child_more_1", NOW - 31 * DAY, "root_old_more", "/repo/more-1"),
+      session("child_more_2", NOW - 32 * DAY, "root_old_more", "/repo/more-2"),
       session("root_recent", NOW - DAY),
       session("child_old_under_recent", NOW - 50 * DAY, "root_recent"),
       session("root_active", NOW - 40 * DAY),
@@ -57,18 +57,35 @@ describe("storage cleanup plan", () => {
     expect(plan.skippedActiveRoots).toBe(2)
     expect(plan.totalSessionCount).toBe(10)
     expect(plan.targets).toEqual([
-      { sessionID: "root_old", updated: NOW - 40 * DAY, sessions: 2 },
-      { sessionID: "root_old_more", updated: NOW - 31 * DAY, sessions: 3 },
+      {
+        sessionID: "root_old",
+        updated: NOW - 40 * DAY,
+        members: [
+          { sessionID: "child_old", directory: "/repo/old-child" },
+          { sessionID: "root_old", directory: "/repo/old" },
+        ],
+      },
+      {
+        sessionID: "root_old_more",
+        updated: NOW - 31 * DAY,
+        members: [
+          { sessionID: "child_more_1", directory: "/repo/more-1" },
+          { sessionID: "child_more_2", directory: "/repo/more-2" },
+          { sessionID: "root_old_more", directory: "/repo/more" },
+        ],
+      },
     ])
   })
 
   test("treats trees with an unknown update time as recent and tolerates missing parents", () => {
     const unknown = session("root_unknown", Number.NaN)
-    const orphan = session("orphan", NOW - 40 * DAY, "missing_parent")
+    const orphan = session("orphan", NOW - 40 * DAY, "missing_parent", "/repo/orphan")
 
     const plan = planCleanup({ sessions: [unknown, orphan], active: {}, days: 30, now: NOW })
 
-    expect(plan.targets).toEqual([{ sessionID: "orphan", updated: NOW - 40 * DAY, sessions: 1 }])
+    expect(plan.targets).toEqual([
+      { sessionID: "orphan", updated: NOW - 40 * DAY, members: [{ sessionID: "orphan", directory: "/repo/orphan" }] },
+    ])
     expect(plan.totalSessionCount).toBe(2)
   })
 
@@ -117,8 +134,16 @@ const PLAN: CleanupPlan = {
   skippedActiveRoots: 0,
   totalSessionCount: 4,
   targets: [
-    { sessionID: "root_a", updated: NOW - 40 * DAY, sessions: 1 },
-    { sessionID: "root_b", updated: NOW - 35 * DAY, sessions: 3 },
+    { sessionID: "root_a", updated: NOW - 40 * DAY, members: [{ sessionID: "root_a", directory: "/repo/a" }] },
+    {
+      sessionID: "root_b",
+      updated: NOW - 35 * DAY,
+      members: [
+        { sessionID: "child_b1", directory: "/repo/b1" },
+        { sessionID: "child_b2", directory: "/repo/b2" },
+        { sessionID: "root_b", directory: "/repo/b" },
+      ],
+    },
   ],
 }
 

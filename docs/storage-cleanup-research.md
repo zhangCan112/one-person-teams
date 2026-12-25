@@ -48,7 +48,8 @@
   - `staged-goals`：`queue/<sessionID>`、`transfer/<sessionID>`。
   - `shadow-clone`：`shadow-clone/<rootSessionID>/...`。
   - `glm-quota-wakeup`：`wake/<sessionID>`。
-  - `skill-trail`：只有按技能聚合的计数与最近 300 个会话 ID；旧版逐会话 `trail:*` 在插件启动清理时删除。
+  - `decision-review`：`review/<源会话ID>`（每会话一条决策复盘快照，含报告与决策记录，体积随内容增长）。
+  - `skill-trail`：按技能聚合的计数与最近 300 个会话 ID（会话删除时从该列表移除被删 ID，计数不变）；旧版逐会话 `trail:*` 在插件启动清理时删除。
   - `proactive-compaction`：只有一份全局 `config`。
   - 官方 goal 插件：`session:<sessionID>`。
 - 历史上被删除会话留下的旧插件键仍有少量留存（如 `handoff-compaction`、旧 `team-mode` 等第三方/旧插件命名空间），它们不在本仓库任何插件的命名空间内，插件 SDK 无法跨命名空间清理。
@@ -66,7 +67,8 @@
 
 - 用了一段时间后硬盘吃紧，主要是 **会话库 + 快照**：两者都随使用单调增长，且都没有自动清理入口。插件 storage 本身目前不是问题（几十 KB 级），但每会话一个键的设计确实会随会话数线性增加，所以删除会话时一并清掉是对的。
 - 设置页「存储清理」通过公开 HTTP API `session.list` 列出所有会话（含子会话，分页取全），用 `session.active` 排除正在运行的会话；只选「整棵子树最后更新时间都早于截止时间」的根会话，避免拆散父子关系或动到活跃树。删除时逐个调用 `session.remove`，再重新扫描刷新预览。
-- 每会话插件数据由各插件监听 `session.deleted` 清理：`token-meter` 删 `meter:<sessionID>` 但保留 `meter:scope:*` 终身桶；`staged-goals` 删 `queue/<sessionID>` 与 `transfer/<sessionID>`；`glm-quota-wakeup` 删 `wake/<sessionID>` 并取消该会话的唤醒任务；`shadow-clone` 与官方 goal 插件原本就会清理。
+- 每会话插件数据由各插件监听 `session.deleted` 清理：`token-meter` 删 `meter:<sessionID>` 但保留 `meter:scope:*` 终身桶；`staged-goals` 删 `queue/<sessionID>` 与 `transfer/<sessionID>`；`glm-quota-wakeup` 删 `wake/<sessionID>` 并取消该会话的唤醒任务；`decision-review` 删 `review/<sessionID>`、中止活动复盘并尽力删除其归档分支会话；`skill-trail` 从技能累计的最近会话列表移除该 ID；`shadow-clone` 与官方 goal 插件原本就会清理。
+- 自有 Web UI 的本地持久化也在会话删除时清理：服务端 `session.deleted` 只按会话 ID 经页面内广播触发 Layout 与 Tabs 清理（事件信封的 `location.directory` 是请求目录而不是会话目录）；窗口内删除入口在 `notifySessionTabsRemoved` 里带 `deleted: true` 与已知目录，titlebar 转发到同一广播；设置页删除成功后按启动该次删除时捕获的清理计划整树成员广播一次（含子会话）并逐个调 `sessionPreferences.forget`。清的是会话作用域键 `session:<sessionID>:<name>`（`prompt` 在 draftStore 并带 `Persist.prompt` 目标标记，`comments`、按原始目录写入的 `file-view`、按 base64 目录写入的插件 session store 在 workspace 存储）、全局 layout 的 `sessionTabs`/`sessionView`、窗口 tabs 的标签/最近关闭/信息/面板状态，以及会话偏好；workspace 级数据、其他会话与全局统计不动。LRU 修剪仍保留未发送输入与批注。
 - 不能通过公开 API/插件 SDK 清的部分：快照、日志、旧版 `storage/`、旧版表、`opencode.db` 文件压缩。需要释放这几块时只能由官方 OpenCode 以后提供维护入口，或停机后人工处理官方数据目录（不属于本工具自动清理范围）。`shell/` 和 `tool-output/` 由官方按 7 天保留期自动处理；worktree 在 设置 › Worktrees 清理。
 
 ## 设置页展示的数字与口径

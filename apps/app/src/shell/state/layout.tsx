@@ -8,12 +8,20 @@ import { ServerConnection, useServers } from "@/runtime/server/registry"
 import { usePlatform } from "@/runtime/platform/platform"
 import type { Project } from "@/runtime/server/types"
 import { Persist, persisted, removePersisted } from "@/runtime/persistence/storage"
+import { flushPersisted } from "@/runtime/persistence/persist"
 import { Persistence } from "@/runtime/persistence/schema"
 import { TabStorage } from "@/shell/tabs/schema"
 import { createScrollPersistence, type SessionScroll } from "./scroll"
 import type { ClosedSideTab } from "@/runtime/plugin/closed-tabs"
 import { SessionStateKey } from "@/runtime/server/scope"
-import { createSessionKeyReader, ensureSessionKey, pruneSessionKeys } from "./helpers"
+import { onSessionsDeleted } from "./session-cleanup"
+import {
+  createSessionKeyReader,
+  ensureSessionKey,
+  pruneSessionKeys,
+  sessionDeletionKeys,
+  sessionStateTargets,
+} from "./helpers"
 import { requireServerKey } from "@/shell/routes/session"
 import {
   appendSessionTab,
@@ -422,25 +430,37 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
       })
     }
 
-    const dropSessionState = (keys: string[]) => {
-      const names = ["prompt", "file-view", ...scoped]
+    const dropSessionState = (keys: string[], deleted: boolean) => {
+      const names = deleted ? ["prompt", "comments", "file-view", ...scoped] : ["prompt", "file-view", ...scoped]
+      for (const target of sessionStateTargets({ keys, names, deleted })) {
+        void removePersisted(target, platform)
+      }
+    }
+
+    const forgetSessionKeys = (keys: string[], deleted: boolean) => {
+      setStore(
+        produce((draft) => {
+          for (const key of keys) {
+            delete draft.sessionView[key]
+            delete draft.sessionTabs[key]
+          }
+        }),
+      )
+
+      scroll.drop(keys)
+      dropSessionState(keys, deleted)
+      setEphemeral(
+        "sessionTabPreview",
+        produce((draft) => {
+          for (const key of keys) delete draft[key]
+        }),
+      )
 
       for (const key of keys) {
-        const scope = SessionStateKey.scope(key)
-        const parts = SessionStateKey.route(key).split("/")
-        const dir = parts[0]
-        const session = parts[1]
-
-        if (!dir) continue
-
-        for (const entry of names) {
-          const target = session
-            ? Persist.serverSession(scope, dir, session, entry)
-            : Persist.serverWorkspace(scope, dir, entry)
-
-          void removePersisted(target, platform)
-        }
+        used.delete(key)
       }
+
+      dispatchIntent({ type: "sessions.pruned", keys })
     }
 
     function prune(keep?: string) {
@@ -461,30 +481,25 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
 
       if (drop.length === 0) return
 
-      setStore(
-        produce((draft) => {
-          for (const key of drop) {
-            delete draft.sessionView[key]
-            delete draft.sessionTabs[key]
-          }
-        }),
-      )
-
-      scroll.drop(drop)
-      dropSessionState(drop)
-      setEphemeral(
-        "sessionTabPreview",
-        produce((draft) => {
-          for (const key of drop) delete draft[key]
-        }),
-      )
-
-      for (const key of drop) {
-        used.delete(key)
-      }
-
-      dispatchIntent({ type: "sessions.pruned", keys: drop })
+      forgetSessionKeys(drop, false)
     }
+
+    onCleanup(
+      onSessionsDeleted((detail) =>
+        untrack(() => {
+          const scope = servers.scope(ServerConnection.Key.make(detail.server))
+          const keys = sessionDeletionKeys({
+            scope,
+            members: detail.sessions,
+            stored: [...Object.keys(store.sessionTabs), ...Object.keys(store.sessionView)],
+          })
+
+          if (keys.length === 0) return
+          flushPersisted()
+          forgetSessionKeys(keys, true)
+        }),
+      ),
+    )
 
     function touch(sessionKey: string) {
       used.set(sessionKey, Date.now())

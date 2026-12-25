@@ -22,6 +22,7 @@ import { useSettings } from "@/settings/model"
 import { uuid } from "@opencode/util/uuid"
 import { SessionTabsRemovedDetail } from "@/shell/titlebar/session-events"
 import { sessionHref } from "@/shell/routes/session"
+import { onSessionsDeleted } from "@/shell/state/session-cleanup"
 import { createTabMemory } from "./memory"
 import { createSessionPreview } from "./preview"
 import {
@@ -889,6 +890,8 @@ export const { use: useTabs, provider: TabsProvider } = createSimpleContext({
         for (const key of removed) memory.remove(key)
 
         for (const key of removed) removeInfo(key)
+
+        for (const key of removed) removeRegions(key)
       },
       rememberSessionInfo(tab: SessionTab, session: SessionInfo, prompted: boolean) {
         const key = tabKey(tab)
@@ -1056,6 +1059,16 @@ export const { use: useTabs, provider: TabsProvider } = createSimpleContext({
         setRegions(key, name, value)
       },
     }
+
+    onCleanup(
+      onSessionsDeleted((detail) =>
+        actions.removeSessions({
+          server: detail.server,
+          directory: detail.sessions.find((session) => session.directory)?.directory ?? "",
+          sessionIDs: detail.sessions.map((session) => session.sessionID),
+        }),
+      ),
+    )
 
     return {
       ...actions,

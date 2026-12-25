@@ -16,6 +16,18 @@ const details: { name: string; event: Event; expected: ReturnType<typeof readSes
     }),
     expected: { server: "remote" as ServerConnection.Key, directory: "/tmp/project", sessionIDs: ["ses_1", "ses_2"] },
   },
+  {
+    name: "a deleted session",
+    event: new CustomEvent(SESSION_TABS_REMOVED_EVENT, {
+      detail: { server: "remote", directory: "/tmp/project", sessionIDs: ["ses_1"], deleted: true },
+    }),
+    expected: {
+      server: "remote" as ServerConnection.Key,
+      directory: "/tmp/project",
+      sessionIDs: ["ses_1"],
+      deleted: true,
+    },
+  },
 ]
 
 test.each(details)("removed session tab details validate $name", ({ event, expected }) => {
