@@ -17,7 +17,6 @@ class FakeDelegationSession implements DelegationSessionPort {
   readonly updates: Array<{
     readonly sessionID: string
     readonly title?: string
-    readonly archived?: boolean
   }> = []
   failPrompt = false
   failUpdate = false
@@ -30,16 +29,11 @@ class FakeDelegationSession implements DelegationSessionPort {
     return undefined
   }
 
-  async update(input: {
-    readonly sessionID: string
-    readonly title?: string
-    readonly archived?: boolean
-  }): Promise<unknown> {
+  async update(input: { readonly sessionID: string; readonly title?: string }): Promise<unknown> {
     if (this.failUpdate) throw new Error("update boom")
     this.updates.push({
       sessionID: input.sessionID,
       ...(input.title === undefined ? {} : { title: input.title }),
-      ...(input.archived === undefined ? {} : { archived: input.archived }),
     })
     return undefined
   }
@@ -128,10 +122,7 @@ describe("subagent_fork", () => {
     expect((await members.listForks("root")).map((fork) => fork.childSessionID)).toEqual(["fork-1"])
     expect(storage.map.has("shadow-clone/root/fork/fork-1")).toBe(true)
     expect(storage.map.has("shadow-clone/root/members")).toBe(true)
-    expect(fake.updates).toEqual([
-      { sessionID: "fork-1", title: "widget-worker (fork from Fix login)" },
-      { sessionID: "fork-1", archived: true },
-    ])
+    expect(fake.updates).toEqual([{ sessionID: "fork-1", title: "widget-worker (fork from Fix login)" }])
 
     // No wait is held: the child can finish later through the official runtime notification path.
     expect((await members.getFork("fork-1"))?.name).toBe("widget-worker")
@@ -145,10 +136,7 @@ describe("subagent_fork", () => {
       { prompt: "do work" },
       { signal: new AbortController().signal, messageID: "msg_1" },
     )
-    expect(fake.updates).toEqual([
-      { sessionID: "fork-1", title: "fork-1 (fork from Fix login)" },
-      { sessionID: "fork-1", archived: true },
-    ])
+    expect(fake.updates).toEqual([{ sessionID: "fork-1", title: "fork-1 (fork from Fix login)" }])
     expect(forkSessionTitle({ name: "worker", sourceTitle: "  ", sourceSessionID: "ses_root" })).toBe(
       "worker (fork from ses_root)",
     )

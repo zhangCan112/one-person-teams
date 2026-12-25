@@ -438,7 +438,6 @@ export type DelegationSessionPort = {
   readonly update: (input: {
     readonly sessionID: string
     readonly title?: string
-    readonly archived?: boolean
   }) => Promise<unknown>
 }
 
@@ -530,8 +529,6 @@ export class ShadowCloneDelegation {
       })
       // 标题更新是展示增强，失败不阻断 fork。
       await Promise.resolve(this.runtime.session.update({ sessionID: childSessionID, title })).catch(() => undefined)
-      // fork 会话从创建起即归档：归档只影响活动列表可见性，不阻断首条 prompt、执行或回传。
-      await this.archiveFork(childSessionID)
       await Promise.resolve(this.runtime.onChanged?.(resolved.rootSessionID)).catch(() => undefined)
     } catch (error) {
       const cleanup = await this.cleanupSession(childSessionID)
@@ -573,12 +570,6 @@ export class ShadowCloneDelegation {
       )
     }
     return { member, parentID: resolved.sessionID }
-  }
-
-  private async archiveFork(childSessionID: string): Promise<void> {
-    await Promise.resolve(this.runtime.session.update({ sessionID: childSessionID, archived: true })).catch(
-      () => undefined,
-    )
   }
 
   private async cleanupSession(sessionID: string): Promise<string | undefined> {
