@@ -66,6 +66,7 @@ Agent 通过工具 `pinpoint` 把方案或长文本按要点交给用户逐点�
 - 选择题：单选时选其他会清空选项、选选项会取消其他（保留已输入文本但不提交）；多选时其他可与选项并存，`customSelected` 决定是否提交自定义文本；输入非空自定义答案会自动切到其他。已作答的选择题算已处理（进度条与未批注/未作答计数），点击“其他”的 radio/checkbox 或直接在文本域输入都算切换。推荐选项带「推荐」徽标与「同意推荐」快捷选中，不自动预选
 - Mermaid 图表：`panel.tsx` 用 `MarkdownProvider codeBlocks` 接管 `mermaid` 围栏，不改共享 Markdown 组件；`mermaid-block.tsx` 调用共享 `renderMermaidSvg` 与 `diagram-preview`，源码视图只读并显示原始行号，点击源码行/图表元素/空白处分别创建或聚焦行级/整图批注（同一 `block`+`line` 共用卡片）。**标注绝不改写 Mermaid 源码**：只新增 DOM 属性（`data-pp-element`、`data-pp-line`、`data-pp-tone`、命中路径），目标元数据存草稿并在提交时由服务端 `validateFeedbackTargets` 按快照核对；无效 Mermaid 源码回退为共享 Markdown 代码块，图表只读、不提供拖拽改图。
 - 图表配色与映射：`diagram-dom.ts` 按元素角色/顺序写 `data-pp-tone`（流程节点蓝、判断琥珀、数据青、起止绿、子程序紫；时序参与者循环蓝/紫/青/琥珀/玫红；注释暖黄、子图灰蓝；类图紫、ER 实体青），CSS 用 `color-mix` 随明暗主题自适应；`mermaid-source.ts` 解析块和元素→行映射（flowchart/sequence/state/class/er，其他类型按 id/标签回退整图），纯函数单测覆盖重复块、多行元素、源码保留；SVG 文本选中仍走正文引用批注
+- 要点 Markdown 中的文件链接与行内文件路径沿会话屏幕的 Markdown 上下文交给 `ctx.links`，由文件插件在当前会话打开新的侧栏文件页签，Pinpoint 页签保留；`panel.tsx` 的嵌套 `MarkdownProvider` 只覆盖 `codeBlocks`，`openLocalFile` 未传入时继承父级（`apps/session-ui/src/context/markdown.tsx`）
 - 改完界面代码后跑根 `bun run typecheck`、`bun run test`、`bun run lint`；改 `plugins/pinpoint-tool` 后跑该插件的 test/typecheck 并 `bun run plugins:sync`；停用服务端插件在全局配置 `plugins` 加 `-pinpoint-tool`
 
 ## 官方对应

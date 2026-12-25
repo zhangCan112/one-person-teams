@@ -94,7 +94,7 @@ export function MarkdownProvider(
           return props.readImage
         },
         get openLocalFile() {
-          return props.openLocalFile
+          return props.openLocalFile ?? parent?.openLocalFile
         },
         get localFileExists() {
           return props.localFileExists ?? parent?.localFileExists
