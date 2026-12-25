@@ -10,6 +10,7 @@ import Inspector from "./inspector"
 import { LedgerRow } from "./ledger"
 import { clampInspectorWidth, INSPECTOR_DEFAULT, layoutMode } from "./layout"
 import { Overview } from "./overview"
+import DecisionReviewView, { ViewSwitch, type TrajectorySubview } from "./review"
 import {
   allTurnsFolded,
   copyFold,
@@ -120,6 +121,8 @@ export default function TrajectoryTab(props: {
   const data = () => props.session.server.data
   const sessionID = () => props.session.id
   const key = () => props.session.key
+  /** 轨迹页内切换：默认「过程」是原来的轨迹账本，「决策复盘」是复盘视图。 */
+  const [subview, setSubview] = createSignal<TrajectorySubview>("process")
 
   // 这块面板自己有多宽，决定表和检查器能不能并排。
   const [root, setRoot] = createSignal<HTMLDivElement>()
@@ -171,6 +174,8 @@ export default function TrajectoryTab(props: {
   const rows = createMemo(() => withSubcalls(base(), subtools()))
   // 上次离开这个会话时留在哪、折叠成什么样；第一次打开为空。
   const remembered = props.scrollPositions.get(props.session.key)
+  // 页内切到「决策复盘」再切回来时，折叠状态之外的当前位置也跟着记住。
+  let lastTop = remembered?.top
 
   // 官方接口给的当前提示词（系统提示词分段、工具定义、窗口上限和当前模型）。
   // 来源键带最后一条消息的重读依据（`promptRevision`）：换了会话、来了新消息、最后一步流完各重读一次；
@@ -378,18 +383,29 @@ export default function TrajectoryTab(props: {
   })
 
   const [scroller, setScroller] = createSignal<HTMLDivElement>()
+  /** 切换页内视图；换过去后把焦点放到新视图里选中的页签上，键盘用户不会掉回页面开头。 */
+  const switchView = (next: TrajectorySubview) => {
+    if (subview() === next) return
+    setSubview(next)
+    if (next === "review") setScroller(undefined)
+    queueMicrotask(() => {
+      root()?.querySelector<HTMLElement>('.rv-view-tab[aria-selected="true"]')?.focus({ preventScroll: true })
+    })
+  }
   // 上次离开时在往上读，就仍然算暂停：回来时接着那个位置，不跟着最新一行走。
   const [follow, setFollow] = createSignal<FollowState>(
     remembered?.following === false ? { status: "paused" } : { status: "following" },
   )
   /** 筛选时列表不跟着底部走：命中从第一条看起，新消息来了也不跳。 */
   const listFollow = createMemo<FollowState>(() => (filtering() ? PAUSED : follow()))
-  const remember = (top: number, state: FollowState) =>
+  const remember = (top: number, state: FollowState) => {
+    lastTop = top
     props.scrollPositions.set(props.session.key, {
       top,
       following: state.status === "following",
       fold: copyFold(view.fold),
     })
+  }
   // 虚拟列表挂上之后给出滚到最后一行的方法；用户点「回到底部」时调用。
   let scrollToEnd: (() => void) | undefined
   const backToBottom = () =>
@@ -563,13 +579,22 @@ export default function TrajectoryTab(props: {
   return (
     <div ref={setRoot} class="trj-root relative flex h-full min-h-0 min-w-0 flex-col">
       <Show
-        when={rows().length > 0}
+        when={subview() === "process"}
         fallback={
-          <div role="status" class="px-3 py-6 text-center text-12-regular text-text-weak">
-            {ctx.t("row.empty")}
-          </div>
+          <DecisionReviewView session={props.session} onViewChange={switchView} />
         }
       >
+        <div class="rv-switch-row">
+          <ViewSwitch view="process" onChange={switchView} />
+        </div>
+        <Show
+          when={rows().length > 0}
+          fallback={
+            <div role="status" class="px-3 py-6 text-center text-12-regular text-text-weak">
+              {ctx.t("row.empty")}
+            </div>
+          }
+        >
         <Toolbar
           quiet={view.fold.calls === "folded"}
           onModeChange={(quiet) => setCalls(quiet ? "folded" : "open")}
@@ -647,7 +672,7 @@ export default function TrajectoryTab(props: {
                     onLoadOlder={loadOlder}
                     allRows={() => rows().length}
                     leadingNeedsParent={() => leadingTurnNeedsParent(rows())}
-                    restoreTop={remembered?.following === false ? remembered.top : undefined}
+                    restoreTop={follow().status === "paused" ? lastTop : undefined}
                     reveal={reveal}
                     outside={outsideFocus}
                    />
@@ -697,6 +722,7 @@ export default function TrajectoryTab(props: {
             </div>
           </Show>
         </div>
+        </Show>
       </Show>
     </div>
   )

@@ -85,6 +85,7 @@
         "@opencode/schema": "catalog:",
         "@opencode/util": "catalog:",
         "@opt-harness/ghostty-web": "workspace:*",
+        "@opt-harness/plugin-decision-review": "workspace:*",
         "@opt-harness/plugin-shadow-clone": "workspace:*",
         "@opt-harness/session-ui": "workspace:*",
         "@opt-harness/ui": "workspace:*",
@@ -232,6 +233,18 @@
       "peerDependencies": {
         "@solidjs/meta": "^0.29.0",
         "solid-js": "^1.9.8",
+      },
+    },
+    "plugins/decision-review": {
+      "name": "@opt-harness/plugin-decision-review",
+      "version": "0.1.0",
+      "dependencies": {
+        "@opencode/plugin": "workspace:*",
+      },
+      "devDependencies": {
+        "@tsconfig/bun": "catalog:",
+        "@types/bun": "catalog:",
+        "@typescript/native": "catalog:",
       },
     },
     "plugins/glm-quota-wakeup": {
@@ -862,6 +875,8 @@
     "@opt-harness/gui-plugins": ["@opt-harness/gui-plugins@workspace:apps/gui-plugins"],
 
     "@opt-harness/patchmark": ["@opt-harness/patchmark@workspace:apps/patchmark"],
+
+    "@opt-harness/plugin-decision-review": ["@opt-harness/plugin-decision-review@workspace:plugins/decision-review"],
 
     "@opt-harness/plugin-glm-quota-wakeup": ["@opt-harness/plugin-glm-quota-wakeup@workspace:plugins/glm-quota-wakeup"],
 

@@ -21,6 +21,7 @@ export const BUNDLED_PLUGINS = [
   "staged-goals",
   "pinpoint-tool",
   "shadow-clone",
+  "decision-review",
 ] as const
 
 const STAMP = ".source-hash"
@@ -57,6 +58,10 @@ const CONSEQUENCE: Record<(typeof BUNDLED_PLUGINS)[number], { zh: string; en: st
   "shadow-clone": {
     zh: "影分身模式与 fork 委派不可用",
     en: "Shadow clone mode and fork delegation are unavailable",
+  },
+  "decision-review": {
+    zh: "轨迹页的「决策复盘」用不了：不能生成决策记录和复盘报告，也不能打开新会话讨论改进",
+    en: "Decision review in Trajectory is unavailable: no decision record or review report, and no session to discuss improvements",
   },
 }
 

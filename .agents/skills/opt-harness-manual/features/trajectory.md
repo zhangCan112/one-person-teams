@@ -5,15 +5,17 @@
 ## 入口
 
 - 会话顶部的页面条（对话｜轨迹）：`apps/gui-plugins/src/trajectory/renderer.tsx` 注册 `region: "main"` 的页面，选中时铺满会话区。
-- 页签主体从上到下是工具栏、会话节奏带、账本（滚动区），选中一行后右边出检查器；点「时间详情」时节奏带换成原来的三泳道时间轴：`apps/gui-plugins/src/trajectory/tab.tsx`。
+- 轨迹页签顶部是二级视图切换「过程｜决策复盘」（`ViewSwitch`），默认停在「过程」；空会话也显示切换。「决策复盘」的流程、数据与规则见 [decision-review](decision-review.md)。
+- 「过程」主体从上到下是工具栏、会话节奏带、账本（滚动区），选中一行后右边出检查器；点「时间详情」时节奏带换成原来的三泳道时间轴：`apps/gui-plugins/src/trajectory/tab.tsx`。
 - 检查器宽度存在插件存储的 `inspector` 键（`plugin.trajectory` 命名空间），默认 440，范围 320–720。
-- 不需要任何自定义插件：老会话、别的项目的会话打开都有完整数据。
+- 「过程」视图不需要任何自定义插件：老会话、别的项目的会话打开都有完整数据。「决策复盘」视图需要自定义插件 `plugins/decision-review`。
 
 ## 代码地图
 
 - `apps/gui-plugins/src/trajectory/index.ts` — 插件定义、检查器宽度存储、i18n
-- `apps/gui-plugins/src/trajectory/renderer.tsx` — 页面注册、懒加载、账本样式的注册
-- `apps/gui-plugins/src/trajectory/tab.tsx` — 组装：工具栏、节奏带／详细时间轴、账本与检查器的分栏；虚拟列表（逐行 `measureElement` 量高）、滚动位置记忆、选中状态、拖宽；「展开全文」的行集合、行动预览与「还有 N 次行动」的展开；官方上下文接口的读取（`createLatest`）；筛选索引
+- `apps/gui-plugins/src/trajectory/renderer.tsx` — 页面注册、懒加载、账本与决策复盘样式的注册
+- `apps/gui-plugins/src/trajectory/tab.tsx` — 组装：二级视图切换（`subview`，默认 `process`）、工具栏、节奏带／详细时间轴、账本与检查器的分栏；虚拟列表（逐行 `measureElement` 量高）、滚动位置记忆、选中状态、拖宽；「展开全文」的行集合、行动预览与「还有 N 次行动」的展开；官方上下文接口的读取（`createLatest`）；筛选索引
+- `apps/gui-plugins/src/trajectory/review.tsx`、`review.css`、`review-model.ts`、`review-codec.ts` — 决策复盘视图、样式、视图选择器与 RPC/事件解码；见 [decision-review](decision-review.md)
 - `apps/gui-plugins/src/trajectory/toolbar.tsx` — 工具栏：「完整过程 / 只看思考」开关、统计（轮／步／行动）、筛选框（候选列表、`part:` 等内容类型）、时间详情与时长开关、轮次／子调用开关、带计数的快捷芯片（隐藏 0 的类目）
 - `apps/gui-plugins/src/trajectory/ledger.tsx`、`ledger.css` — 账本的一行：用户卡片、步骤的思考／回复卡片（默认两行／四行截断，可展开全文；思考标题右边带「耗时 X 秒」标签和复制按钮，复制这一步的完整思考，不受截断影响）、行动行（工具名参数一行、结果一行、耗时与状态）、环境行、摘要行、步骤编号与竖轨、请求圆点；颜色约定：用户蓝、思考紫、工具调用橙、回复青绿、错误红；工具栏、节奏带和窄表样式也在这里
 - `apps/gui-plugins/src/trajectory/story.ts` — 纯逻辑：`rowDecorations` 把步骤行、行动、子调用和行动摘要划成一组（间距和竖轨用）；工具名摘要
@@ -57,7 +59,7 @@
 
 ## 规则
 
-- 只用公开接口：会话消息和 `experimental.session.context*`。不要读官方内部文件或数据库，也不要再为这一页写自定义插件（`docs/adr/0003-custom-plugins-under-plugins.md`）。
+- 「过程」视图只用公开接口：会话消息和 `experimental.session.context*`。不要读官方内部文件或数据库，也不要把「过程」的数据搬进自定义插件（`docs/adr/0003-custom-plugins-under-plugins.md`）；「决策复盘」由独立的自定义插件驱动，见 [decision-review](decision-review.md)。
 - 接口标着 experimental，返回形状可能变：解码逐项校验、永不抛错；读不到时界面写明失败，不留一直转圈的加载。窗口的数不对只影响窗口自己，系统提示词和工具照常。
 - `createLatest` 的 `latest` 在换会话后的重读期间和重读失败之后都留着上一个会话的返回体：只有 `sessionID` 对得上的才能显示。
 - 读取的来源键要带最后一条助手消息的 `streamed` 和 `completed`：消息一开始就有 id，流完才补这两个数，窗口的当前占用要到那时才更新。
@@ -79,5 +81,5 @@
 
 ## 测试
 
-- `apps/gui-plugins/src/trajectory/*.test.ts` — 行、折叠与分区、时间概览的换算、布局、格式、筛选（含 `part` 分面与计数）、用量；`story.test.ts` 覆盖步骤分组与工具名摘要；`rhythm.test.ts` 覆盖步骤缩略图的汇总、工具构成、格内占比（15%／20% 保底）与缺失数据处理；`rows.test.ts` 覆盖全文保留、token 字段、思考时长、压缩触发判定和子调用配对
+- `apps/gui-plugins/src/trajectory/*.test.ts` — 行、折叠与分区、时间概览的换算、布局、格式、筛选（含 `part` 分面与计数）、用量；`story.test.ts` 覆盖步骤分组与工具名摘要；`rhythm.test.ts` 覆盖步骤缩略图的汇总、工具构成、格内占比（15%／20% 保底）与缺失数据处理；`rows.test.ts` 覆盖全文保留、token 字段、思考时长、压缩触发判定和子调用配对；`review-model.test.ts`、`review-codec.test.ts` 覆盖决策复盘的视图派生、分轮/筛选/时间格式与 RPC 解码
 - 界面行为没有单元测试，靠在真实会话上逐项看；要挑一个别的项目、从没装过自定义插件的老会话
