@@ -89,7 +89,7 @@ describe("storage cleanup plan", () => {
     expect(plan.totalSessionCount).toBe(2)
   })
 
-  test("estimates cleanable bytes by session share and formats sizes", () => {
+  test("estimates reusable session data without claiming disk usage drops", () => {
     const usage: StorageUsage = {
       totalBytes: 6 * 1024 * 1024 * 1024,
       databaseBytes: 3 * 1024 * 1024 * 1024,
@@ -101,7 +101,14 @@ describe("storage cleanup plan", () => {
     expect(estimateStorage(PLAN, usage)).toEqual({
       currentBytes: 6 * 1024 * 1024 * 1024,
       cleanableBytes: 3 * 1024 * 1024 * 1024,
-      remainingBytes: 3 * 1024 * 1024 * 1024,
+      diskAfterBytes: 6 * 1024 * 1024 * 1024,
+    })
+    expect(
+      estimateStorage({ ...PLAN, sessionCount: 1, targets: PLAN.targets.slice(0, 1) }, usage),
+    ).toEqual({
+      currentBytes: 6 * 1024 * 1024 * 1024,
+      cleanableBytes: Math.round((3 * 1024 * 1024 * 1024) / 4),
+      diskAfterBytes: 6 * 1024 * 1024 * 1024,
     })
     expect(estimateStorage(PLAN, undefined)).toBeUndefined()
     expect(formatBytes(0)).toBe("0 B")
@@ -164,7 +171,9 @@ describe("storage cleanup page machine", () => {
   test("loads, degrades on failure, retries, and ignores stale scans", () => {
     const init = createStorageCleanupState("srv-a")
     expect(init.status).toBe("loading")
-    expect(initialScanEffect(init)).toHaveLength(1)
+    expect(initialScanEffect(init)).toEqual([
+      { type: "scan", attempt: 1, serverKey: "srv-a", days: 30, timeoutMs: 30_000, refreshUsage: false },
+    ])
 
     const failed = transitionStorageCleanup(init, { type: "scan.failed", attempt: 1, message: "network" })
     expect(failed.state.status).toBe("unavailable")
@@ -190,7 +199,7 @@ describe("storage cleanup page machine", () => {
     const changed = transitionStorageCleanup(withUsage, { type: "days.changed", days: 60 })
 
     expect(changed.state).toMatchObject({ status: "loading", days: 60, attempt: 2, usage: USAGE })
-    expect(changed.effects[0]?.type).toBe("scan")
+    expect(changed.effects[0]).toMatchObject({ type: "scan", attempt: 2, refreshUsage: false })
 
     const server = transitionStorageCleanup(withUsage, { type: "server.synced", serverKey: "srv-b" })
     expect(server.state).toMatchObject({ status: "loading", serverKey: "srv-b", attempt: 2 })
@@ -233,7 +242,7 @@ describe("storage cleanup page machine", () => {
       lastResult: { deletedRoots: 1, deletedSessions: 1, failedRoots: 1, firstError: "server error" },
       usage: USAGE,
     })
-    expect(settled.effects[0]).toMatchObject({ type: "scan", attempt: 3 })
+    expect(settled.effects[0]).toMatchObject({ type: "scan", attempt: 3, refreshUsage: true })
 
     const reloaded = transitionStorageCleanup(settled.state, {
       type: "scan.succeeded",
@@ -268,5 +277,6 @@ describe("storage cleanup page machine", () => {
       lastResult: { deletedRoots: 2, deletedSessions: 4, failedRoots: 0 },
     })
     expect(finished.state.lastResult).not.toHaveProperty("firstError")
+    expect(finished.effects[0]).toMatchObject({ type: "scan", attempt: 3, refreshUsage: true })
   })
 })

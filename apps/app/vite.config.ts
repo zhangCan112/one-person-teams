@@ -71,14 +71,14 @@ const storageUsageEndpoint: Plugin = {
   name: "opencode-app:storage-usage",
   configureServer(server) {
     server.middlewares.use((request, response, next) => {
-      const path = request.url?.split("?")[0] ?? ""
-      if (!path.endsWith("/local/storage-usage")) return next()
+      const url = new URL(request.url ?? "/", "http://localhost")
+      if (!url.pathname.endsWith("/local/storage-usage")) return next()
       if (request.method !== "GET" && request.method !== "HEAD") {
         response.statusCode = 405
         response.end("Method Not Allowed")
         return
       }
-      void storageUsage().then(
+      void storageUsage(url.searchParams.has("refresh")).then(
         (usage) => {
           response.statusCode = 200
           response.setHeader("content-type", "application/json; charset=utf-8")

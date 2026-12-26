@@ -38,8 +38,10 @@ export type StorageUsage = {
 
 export type StorageEstimate = {
   readonly currentBytes: number
+  /** Estimated bytes of selected session data that deletion frees for reuse inside the database. */
   readonly cleanableBytes: number
-  readonly remainingBytes: number
+  /** Disk usage after cleanup stays the same: deleting rows does not shrink the SQLite file. */
+  readonly diskAfterBytes: number
 }
 
 export type CleanupResult = {
@@ -87,7 +89,14 @@ export type StorageCleanupEvent =
   | { readonly type: "delete.failed"; readonly attempt: number; readonly sessionID: string; readonly message: string }
 
 export type StorageCleanupEffect =
-  | { readonly type: "scan"; readonly attempt: number; readonly serverKey: string; readonly days: number; readonly timeoutMs: number }
+  | {
+      readonly type: "scan"
+      readonly attempt: number
+      readonly serverKey: string
+      readonly days: number
+      readonly timeoutMs: number
+      readonly refreshUsage: boolean
+    }
   | { readonly type: "remove"; readonly attempt: number; readonly serverKey: string; readonly sessionID: string }
 
 export type StorageCleanupTransition = {
@@ -115,6 +124,7 @@ function startScan(
   issued: number,
   lastResult?: CleanupResult,
   usage?: StorageUsage,
+  refreshUsage = false,
 ): StorageCleanupTransition {
   return {
     state: {
@@ -126,14 +136,25 @@ function startScan(
       ...(lastResult ? { lastResult } : {}),
       ...(usage ? { usage } : {}),
     },
-    effects: [{ type: "scan", attempt: issued, serverKey, days, timeoutMs: STORAGE_SCAN_TIMEOUT_MS }],
+    effects: [
+      { type: "scan", attempt: issued, serverKey, days, timeoutMs: STORAGE_SCAN_TIMEOUT_MS, refreshUsage },
+    ],
   }
 }
 
 export function initialScanEffect(state: StorageCleanupState): readonly StorageCleanupEffect[] {
   if (state.status !== "loading") return NONE
 
-  return [{ type: "scan", attempt: state.attempt, serverKey: state.serverKey, days: state.days, timeoutMs: STORAGE_SCAN_TIMEOUT_MS }]
+  return [
+    {
+      type: "scan",
+      attempt: state.attempt,
+      serverKey: state.serverKey,
+      days: state.days,
+      timeoutMs: STORAGE_SCAN_TIMEOUT_MS,
+      refreshUsage: false,
+    },
+  ]
 }
 
 export function transitionStorageCleanup(
@@ -247,7 +268,7 @@ export function transitionStorageCleanup(
         ...(firstError !== undefined ? { firstError } : {}),
       }
 
-      return startScan(state.serverKey, state.days, state.issued + 1, result, state.usage)
+      return startScan(state.serverKey, state.days, state.issued + 1, result, state.usage, true)
     }
 
     const nextIndex = state.index + 1
@@ -380,7 +401,11 @@ export function readStorageUsage(value: unknown): StorageUsage | undefined {
   return { totalBytes, databaseBytes, snapshotBytes, otherBytes, measuredAt }
 }
 
-/** Estimates the session database share the selected cleanup will free by session-count share. */
+/**
+ * Estimates the session database share the selected cleanup frees for reuse by session-count share. SQLite keeps the
+ * freed pages in the same file (auto_vacuum is off, with no public VACUUM API), so disk usage after cleanup equals the
+ * measured usage instead of shrinking by that share.
+ */
 export function estimateStorage(plan: CleanupPlan, usage: StorageUsage | undefined): StorageEstimate | undefined {
   if (!usage) return undefined
   const share = plan.totalSessionCount > 0 ? Math.min(1, plan.sessionCount / plan.totalSessionCount) : 0
@@ -389,7 +414,7 @@ export function estimateStorage(plan: CleanupPlan, usage: StorageUsage | undefin
   return {
     currentBytes: usage.totalBytes,
     cleanableBytes,
-    remainingBytes: Math.max(0, usage.totalBytes - cleanableBytes),
+    diskAfterBytes: usage.totalBytes,
   }
 }
 

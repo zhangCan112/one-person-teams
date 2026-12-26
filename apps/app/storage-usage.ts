@@ -110,8 +110,8 @@ async function measureDirectory(root: string): Promise<Measured> {
 
 let cachedUsage: { value: StorageUsage; at: number } | undefined
 
-export async function storageUsage(): Promise<StorageUsage> {
-  if (cachedUsage && Date.now() - cachedUsage.at < 30_000) return cachedUsage.value
+export async function storageUsage(refresh = false): Promise<StorageUsage> {
+  if (!refresh && cachedUsage && Date.now() - cachedUsage.at < 30_000) return cachedUsage.value
 
   const paths = resolvePaths()
   const data = await measureDirectory(paths.data)

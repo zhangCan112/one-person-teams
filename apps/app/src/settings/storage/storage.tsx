@@ -35,9 +35,10 @@ import {
 import "@/settings/settings.css"
 import "./storage.css"
 
-async function fetchStorageUsage(signal: AbortSignal): Promise<StorageUsage | undefined> {
+async function fetchStorageUsage(signal: AbortSignal, refresh: boolean): Promise<StorageUsage | undefined> {
   try {
-    const response = await fetch(withBasePath("/local/storage-usage"), {
+    const path = withBasePath("/local/storage-usage")
+    const response = await fetch(refresh ? `${path}?refresh=1` : path, {
       signal,
       headers: { accept: "application/json" },
     })
@@ -169,7 +170,7 @@ export const SettingsStorage: Component = () => {
       void Promise.all([
         listAllSessions(serverSdk.api.session, { limit: 500, order: "desc" }, { signal: controller.signal }),
         serverSdk.api.session.active({ signal: controller.signal }),
-        local() ? fetchStorageUsage(controller.signal) : Promise.resolve(undefined),
+        local() ? fetchStorageUsage(controller.signal, effect.refreshUsage) : Promise.resolve(undefined),
       ]).then(
         ([sessions, active, usage]) => {
           const plan = planCleanup({ sessions, active, days: effect.days, now: Date.now() })
@@ -331,7 +332,7 @@ export const SettingsStorage: Component = () => {
           <div class="settings-storage-summary-cell">
             <span class="settings-storage-summary-label">{language.t("settings.storage.stats.remaining")}</span>
             <span class="settings-storage-summary-value remain" data-stat="remaining">
-              {estimate() ? formatBytes(estimate()!.remainingBytes) : "—"}
+              {estimate() ? formatBytes(estimate()!.diskAfterBytes) : "—"}
             </span>
             <span class="settings-storage-summary-sub">{projectDetail("remainingDetail")}</span>
           </div>

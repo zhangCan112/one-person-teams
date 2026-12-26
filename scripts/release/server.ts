@@ -263,7 +263,7 @@ function createApp(target: string, authorization?: string) {
         plain(res, 405, "Method Not Allowed")
         return
       }
-      void storageUsage().then(
+      void storageUsage(url.searchParams.has("refresh")).then(
         (usage) => {
           const body = Buffer.from(JSON.stringify(usage))
           res.writeHead(200, {

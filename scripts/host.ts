@@ -201,7 +201,7 @@ const server = Bun.serve({
     if (path.endsWith("/local/storage-usage")) {
       if (request.method !== "GET" && request.method !== "HEAD") return plainResponse("Method Not Allowed", 405)
       try {
-        const body = JSON.stringify(await storageUsage())
+        const body = JSON.stringify(await storageUsage(url.searchParams.has("refresh")))
         return new Response(request.method === "HEAD" ? null : body, {
           headers: secure(
             new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }),

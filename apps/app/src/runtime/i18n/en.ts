@@ -2022,11 +2022,11 @@ export const dict = {
   "settings.storage.empty": "No sessions were last updated more than {{days}} days ago.",
   "settings.storage.stats.label": "Storage summary",
   "settings.storage.stats.current": "Current usage",
-  "settings.storage.stats.cleanable": "Estimated cleanup",
-  "settings.storage.stats.remaining": "Estimated remaining",
+  "settings.storage.stats.cleanable": "Session data to remove (est.)",
+  "settings.storage.stats.remaining": "Disk usage after cleanup",
   "settings.storage.stats.currentDetail": "Database {{database}} · Snapshots {{snapshots}} · Other {{other}}",
   "settings.storage.stats.cleanableDetail": "Approximation from session share ({{percent}}%)",
-  "settings.storage.stats.remainingDetail": "Pages are reused before the database file shrinks",
+  "settings.storage.stats.remainingDetail": "Unchanged: the database file keeps its size and freed pages are reused",
   "settings.storage.stats.loading": "Measuring…",
   "settings.storage.stats.unavailable": "Couldn't measure disk usage",
   "settings.storage.stats.localOnly": "Only available for the local server",
@@ -2055,9 +2055,10 @@ export const dict = {
   "settings.storage.notes.scope":
     "Deletes messages, tool output, and per-session records kept by plugins such as token meter, shadow clone, staged goals, and quota wake-up.",
   "settings.storage.notes.keep": "Keeps lifetime totals, running sessions, and active session trees.",
-  "settings.storage.notes.limits": "Does not clean file snapshots, logs, cached binaries, or legacy storage and tables.",
+  "settings.storage.notes.limits":
+    "Does not clean file snapshots, logs, cached binaries, or legacy storage and tables, and does not compact the database file.",
   "settings.storage.notes.estimate":
-    "Current usage is measured from this machine's OpenCode data directory (plugin copies and caches are counted separately). The cleanable amount is estimated from the selected sessions' share of the session database; actual disk release depends on the official server reusing freed pages.",
+    "Current usage is measured from this machine's OpenCode data directory (plugin copies and caches are counted separately). Deleting sessions frees pages inside the session database for reuse; it does not shrink the database file, snapshots, or logs. Session data to remove is estimated from the selected sessions' share of the session database.",
 
   "settings.proactiveCompaction.title": "Proactive compaction",
   "settings.proactiveCompaction.description":
