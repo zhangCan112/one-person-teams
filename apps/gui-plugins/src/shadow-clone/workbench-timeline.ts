@@ -3,7 +3,13 @@
 // cross the boundary. Everything here is read-only metadata; no transcripts are copied into the main session.
 
 import type { ShadowCloneActivityItem, ShadowCloneSnapshot } from "./codec"
-import { formatClock, type WorkbenchModel, type WorkbenchNode, type WorkbenchStatus } from "./workbench-model"
+import {
+  formatClock,
+  type WorkbenchModel,
+  type WorkbenchNode,
+  type WorkbenchRoundOutcome,
+  type WorkbenchStatus,
+} from "./workbench-model"
 
 export type TimelineBranchKind = "fork" | "fresh"
 export type TimelineBranchStatus = "running" | "waiting" | "idle" | "succeeded" | "failed" | "interrupted"
@@ -166,6 +172,19 @@ export type TimelineBranch = {
   readonly workspaceIsolated: boolean
 }
 
+export type TimelineRound = {
+  readonly id: string
+  readonly index: number
+  readonly status: "completed" | "active"
+  readonly startAt: number
+  readonly endAt: number
+  readonly startRatio: number
+  readonly endRatio: number
+  readonly durationMs: number
+  readonly final: boolean
+  readonly outcome?: WorkbenchRoundOutcome
+}
+
 export type TimelineCounts = {
   readonly active: number
   readonly attention: number
@@ -177,6 +196,8 @@ export type TimelineCounts = {
 
 export type TimelineModel = {
   readonly rootID: string
+  readonly rounds: readonly TimelineRound[]
+  readonly finalIdle: boolean
   readonly branches: readonly TimelineBranch[]
   readonly branchByID: ReadonlyMap<string, TimelineBranch>
   readonly mainEvents: readonly TimelineMainEvent[]
@@ -610,7 +631,9 @@ export function buildTimelineModel(input: {
   const remember = (value: number | undefined): void => {
     if (value !== undefined && Number.isFinite(value) && value > 0) recorded.push(value)
   }
-  if (rootNode) {
+  // With root messages, round boundaries are authoritative for the root timeline; a later session updated/idle
+  // timestamp from metadata must not stretch the axis past the final round's completion and idle marker.
+  if (rootNode && model.rounds.length === 0) {
     remember(rootNode.created)
     remember(rootNode.startedAt)
     remember(rootNode.lastMessageAt)
@@ -623,14 +646,18 @@ export function buildTimelineModel(input: {
     remember(node.endedAt)
   }
   for (const item of [...allBranchActivity, ...rootActivity]) remember(item.at)
+  for (const round of model.rounds) {
+    remember(round.startAt)
+    remember(round.status === "completed" ? round.completedAt : round.latestAt)
+    remember(round.latestAt)
+  }
 
   const earliest = recorded.length === 0 ? undefined : Math.min(...recorded)
   const latestRecorded = recorded.length === 0 ? undefined : Math.max(...recorded)
   const active = isTimelineActive(model)
-  const windowStart = earliest ?? snapshot.changedAt
-  const windowEnd = active
-    ? Math.max(windowStart, Date.now(), latestRecorded ?? windowStart)
-    : Math.max(windowStart, latestRecorded ?? windowStart)
+  const firstRound = model.rounds[0]
+  const windowStart = firstRound ? firstRound.startAt : (earliest ?? snapshot.changedAt)
+  const windowEnd = Math.max(windowStart, latestRecorded ?? windowStart)
   const scale = buildTimelineTimeScale({
     timestamps: recorded,
     windowStart,
@@ -668,6 +695,66 @@ export function buildTimelineModel(input: {
   const ticks = tickMarks.map((mark) => mark.at)
   const tickPositions = tickMarks.map((mark) => mark.position)
   const nowRatio = ratioOf(windowEnd)
+
+  const timelineRound = (
+    source: {
+      readonly id: string
+      readonly startAt: number
+      readonly endAt: number
+      readonly status: "completed" | "active"
+      readonly outcome?: WorkbenchRoundOutcome
+    },
+    index: number,
+    final: boolean,
+  ): TimelineRound => ({
+    id: source.id,
+    index,
+    status: source.status,
+    startAt: source.startAt,
+    endAt: source.endAt,
+    startRatio: ratioOf(source.startAt),
+    endRatio: ratioOf(source.endAt),
+    durationMs: Math.max(0, source.endAt - source.startAt),
+    final,
+    ...(source.outcome ? { outcome: source.outcome } : {}),
+  })
+
+  const timelineRounds: TimelineRound[] = []
+  if (model.rounds.length > 0) {
+    for (let index = 0; index < model.rounds.length; index++) {
+      const round = model.rounds[index]!
+      const endAt = round.status === "completed" ? round.completedAt : round.latestAt
+      const final = index === model.rounds.length - 1 && round.status === "completed" && !active
+      timelineRounds.push(
+        timelineRound(
+          {
+            id: round.id,
+            startAt: round.startAt,
+            endAt,
+            status: round.status,
+            outcome: round.status === "completed" ? round.outcome : undefined,
+          },
+          index + 1,
+          final,
+        ),
+      )
+    }
+  } else {
+    timelineRounds.push(
+      timelineRound(
+        {
+          id: "fallback",
+          startAt: windowStart,
+          endAt: windowEnd,
+          status: active ? "active" : "completed",
+          outcome: active ? undefined : rootNode?.outcome,
+        },
+        1,
+        !active,
+      ),
+    )
+  }
+  const finalIdle = timelineRounds.length > 0 && timelineRounds[timelineRounds.length - 1]!.final
 
   const attention: TimelineAttentionItem[] = []
   const unsorted: TimelineBranch[] = []
@@ -916,6 +1003,8 @@ export function buildTimelineModel(input: {
   const count = (predicate: (branch: TimelineBranch) => boolean): number => branches.filter(predicate).length
   return {
     rootID,
+    rounds: timelineRounds,
+    finalIdle,
     branches,
     branchByID,
     mainEvents,

@@ -3,6 +3,7 @@ import { builtinCatalog } from "@opencode/plugin/gui/builtin"
 import { Plugin, Store } from "@opencode/plugin/gui"
 import en from "./i18n/en"
 import fresh from "./icons/fresh.svg?raw"
+import roundStart from "./icons/round-start.svg?raw"
 
 export const ShadowCloneDraftState = Schema.Struct({
   drafts: Schema.Record(Schema.String, Schema.Boolean),
@@ -14,7 +15,7 @@ const ShadowCloneExperimentalState = Schema.Struct({
 })
 
 export default Plugin.define({
-  icons: { fresh },
+  icons: { fresh, roundStart },
   stores: {
     // New-session draft choices and the draft whose first prompt is next on each server; see draft.ts.
     draft: Store.global(ShadowCloneDraftState, { drafts: {}, next: {} }, "plugin.team-mode.draft"),

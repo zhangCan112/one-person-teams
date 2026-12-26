@@ -353,4 +353,273 @@ describe("team workbench model", () => {
     expect(latest).toMatchObject({ id: "m2", role: "assistant", text: "latest answer", at: 2 })
     expect(latestConversationMessage([])).toBeUndefined()
   })
+
+  test("derives rounds from root messages, sealing the old round on consecutive user messages", () => {
+    const model = roundModel({
+      messages: [
+        { id: "u1", type: "user", text: "one", time: { created: 10 } },
+        { id: "u2", type: "user", text: "two", time: { created: 20 } },
+      ],
+      rootTime: { created: 10, updated: 20 },
+      statusOf: () => "running",
+    })
+    expect(model.rounds).toEqual([
+      { id: "u1", status: "completed", startAt: 10, completedAt: 10, latestAt: 10 },
+      { id: "u2", status: "active", startAt: 20, latestAt: 20 },
+    ])
+  })
+
+  test("uses assistant completion as latest and seals root idle/ended timestamps without an idle message", () => {
+    const assistantCompletion = roundModel({
+      messages: [
+        { id: "u1", type: "user", text: "task", time: { created: 10 } },
+        {
+          id: "a1",
+          type: "assistant",
+          agent: "build",
+          model: { providerID: "p", id: "m" },
+          content: [],
+          time: { created: 12, completed: 15 },
+        },
+      ],
+      rootTime: { created: 10, updated: 13 },
+    })
+    expect(assistantCompletion.rounds).toEqual([
+      { id: "u1", status: "completed", startAt: 10, completedAt: 15, latestAt: 15 },
+    ])
+
+    const rootEnded = roundModel({
+      messages: [
+        { id: "u1", type: "user", text: "task", time: { created: 10 } },
+        {
+          id: "a1",
+          type: "assistant",
+          agent: "build",
+          model: { providerID: "p", id: "m" },
+          content: [],
+          time: { created: 11, completed: 12 },
+        },
+      ],
+      rootTime: { created: 10, updated: 14, busy: 10, idle: 30 },
+      rootOutcome: "succeeded",
+    })
+    expect(rootEnded.rounds).toEqual([
+      {
+        id: "u1",
+        status: "completed",
+        startAt: 10,
+        completedAt: 30,
+        latestAt: 12,
+        outcome: "succeeded",
+      },
+    ])
+  })
+
+  test("keeps the current round active while the root is running", () => {
+    const model = roundModel({
+      messages: [
+        { id: "u1", type: "user", text: "task", time: { created: 10 } },
+        {
+          id: "a1",
+          type: "assistant",
+          agent: "build",
+          model: { providerID: "p", id: "m" },
+          content: [],
+          time: { created: 11, completed: 12 },
+        },
+      ],
+      rootTime: { created: 10, updated: 13 },
+      statusOf: () => "running",
+    })
+    expect(model.rounds).toEqual([{ id: "u1", status: "active", startAt: 10, latestAt: 13 }])
+  })
+
+  test("keeps one round across an idle followed by synthetic continuation and a second idle", () => {
+    const model = roundModel({
+      messages: [
+        { id: "u1", type: "user", text: "task", time: { created: 10 } },
+        {
+          id: "a1",
+          type: "assistant",
+          agent: "build",
+          model: { providerID: "p", id: "m" },
+          content: [],
+          time: { created: 11, completed: 12 },
+        },
+        { id: "i1", type: "idle", outcome: "succeeded", time: { created: 15 } },
+        { id: "s1", type: "synthetic", text: "background-result", time: { created: 20 } },
+        {
+          id: "a2",
+          type: "assistant",
+          agent: "build",
+          model: { providerID: "p", id: "m" },
+          content: [],
+          time: { created: 21, completed: 24 },
+        },
+        { id: "i2", type: "idle", outcome: "succeeded", time: { created: 26 } },
+        { id: "u2", type: "user", text: "next", time: { created: 30 } },
+      ],
+      rootTime: { created: 10, updated: 30 },
+    })
+    expect(model.rounds).toEqual([
+      {
+        id: "u1",
+        status: "completed",
+        startAt: 10,
+        completedAt: 26,
+        latestAt: 24,
+        outcome: "succeeded",
+      },
+      { id: "u2", status: "completed", startAt: 30, completedAt: 30, latestAt: 30 },
+    ])
+  })
+
+  test("keeps the last round active while a branch is running, then seals at the branch end", () => {
+    const messages = [
+      { id: "u1", type: "user", text: "task", time: { created: 10 } },
+      {
+        id: "a1",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "p", id: "m" },
+        content: [],
+        time: { created: 11, completed: 12 },
+      },
+      { id: "i1", type: "idle", outcome: "succeeded", time: { created: 15 } },
+    ]
+    const running = roundModel({
+      messages,
+      rootTime: { created: 10, updated: 15, busy: 10, idle: 15 },
+      branches: [{ id: "branch-1", created: 11, updated: 18, busy: 11 }],
+      statusOf: (id) => (id === "branch-1" ? "running" : "idle"),
+    })
+    expect(running.rounds).toEqual([{ id: "u1", status: "active", startAt: 10, latestAt: 18 }])
+    expect(running.rounds.some((round) => round.status === "completed")).toBe(false)
+
+    const finished = roundModel({
+      messages,
+      rootTime: { created: 10, updated: 15, busy: 10, idle: 15 },
+      branches: [{ id: "branch-1", created: 11, updated: 25, idle: 25, busy: 11, outcome: "succeeded" }],
+    })
+    expect(finished.rounds).toEqual([
+      {
+        id: "u1",
+        status: "completed",
+        startAt: 10,
+        completedAt: 25,
+        latestAt: 12,
+        outcome: "succeeded",
+      },
+    ])
+
+    const laterIdle = roundModel({
+      messages: [
+        ...messages.slice(0, 2),
+        { id: "i1", type: "idle", outcome: "succeeded", time: { created: 30 } },
+      ],
+      rootTime: { created: 10, updated: 30, busy: 10, idle: 30 },
+      branches: [{ id: "branch-1", created: 11, updated: 25, idle: 25, busy: 11, outcome: "succeeded" }],
+    })
+    expect(laterIdle.rounds).toEqual([
+      {
+        id: "u1",
+        status: "completed",
+        startAt: 10,
+        completedAt: 30,
+        latestAt: 12,
+        outcome: "succeeded",
+      },
+    ])
+  })
+
+  test("returns no rounds without user messages and reads each session's messages once", () => {
+    const calls: string[] = []
+    const model = roundModel({
+      messages: [
+        {
+          id: "a1",
+          type: "assistant",
+          agent: "build",
+          model: { providerID: "p", id: "m" },
+          content: [],
+          time: { created: 11, completed: 12 },
+        },
+      ],
+      rootTime: { created: 10, updated: 12 },
+      calls,
+    })
+    expect(model.rounds).toEqual([])
+    expect(calls.filter((id) => id === "root")).toHaveLength(1)
+  })
 })
+
+function roundModel(input: {
+  messages: readonly unknown[]
+  statusOf?: (id: string) => "idle" | "running"
+  rootTime: { created: number; updated: number; busy?: number; idle?: number }
+  rootOutcome?: "succeeded" | "failed" | "interrupted"
+  calls?: string[]
+  branches?: readonly {
+    readonly id: string
+    readonly name?: string
+    readonly kind?: "fork" | "subagent"
+    readonly created: number
+    readonly updated: number
+    readonly busy?: number
+    readonly idle?: number
+    readonly outcome?: "succeeded" | "failed" | "interrupted"
+    readonly messages?: readonly unknown[]
+  }[]
+}) {
+  const branches = input.branches ?? []
+  const roundSnapshot: ShadowCloneSnapshot = {
+    ...snapshot,
+    members: [
+      {
+        sessionID: "root",
+        name: "lead",
+        kind: "lead",
+        status: "idle",
+        ...(input.rootOutcome ? { outcome: input.rootOutcome } : {}),
+        currentTaskIDs: [],
+      },
+      ...branches.map((branch) => ({
+        sessionID: branch.id,
+        name: branch.name ?? branch.id,
+        kind: branch.kind ?? ("subagent" as const),
+        parentSessionID: "root",
+        status: "idle" as const,
+        ...(branch.outcome ? { outcome: branch.outcome } : {}),
+        currentTaskIDs: [],
+      })),
+    ],
+    activity: [],
+  }
+  return buildWorkbenchModel({
+    snapshot: roundSnapshot,
+    currentSessionID: "root",
+    sessions: [
+      session({ id: "root", title: "Root", time: input.rootTime }),
+      ...branches.map((branch) =>
+        session({
+          id: branch.id,
+          parentID: "root",
+          title: branch.name ?? branch.id,
+          time: {
+            created: branch.created,
+            updated: branch.updated,
+            ...(branch.busy !== undefined ? { busy: branch.busy } : {}),
+            ...(branch.idle !== undefined ? { idle: branch.idle } : {}),
+          },
+        }),
+      ),
+    ],
+    statusOf: input.statusOf ?? (() => "idle"),
+    messagesOf: (id) => {
+      input.calls?.push(id)
+      if (id === "root") return input.messages as never
+      return (branches.find((branch) => branch.id === id)?.messages ?? []) as never
+    },
+    untitledLabel: "Untitled",
+  })
+}

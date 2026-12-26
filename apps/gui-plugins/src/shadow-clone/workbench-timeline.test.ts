@@ -284,6 +284,48 @@ function model(snap = snapshot(), statusOf: (id: string) => "idle" | "running" =
   })
 }
 
+function roundSnapshot(input: {
+  status?: "idle" | "running"
+  outcome?: "succeeded" | "failed" | "interrupted"
+  changedAt?: number
+}): ShadowCloneSnapshot {
+  return {
+    ...snapshot(),
+    members: [
+      {
+        sessionID: "root",
+        name: "lead",
+        kind: "lead",
+        status: input.status ?? "idle",
+        ...(input.outcome ? { outcome: input.outcome } : {}),
+        currentTaskIDs: [],
+      },
+    ],
+    activity: [],
+    ...(input.changedAt !== undefined ? { changedAt: input.changedAt } : {}),
+  }
+}
+
+function roundModel(input: {
+  messages: readonly unknown[]
+  status?: "idle" | "running"
+  outcome?: "succeeded" | "failed" | "interrupted"
+  rootTime: { created: number; updated: number; busy?: number; idle?: number }
+  changedAt?: number
+}) {
+  const snap = roundSnapshot(input)
+  const status = input.status ?? "idle"
+  const assembled = buildWorkbenchModel({
+    snapshot: snap,
+    currentSessionID: "root",
+    sessions: [session({ id: "root", title: "Main", time: input.rootTime })],
+    statusOf: (id) => (id === "root" ? status : "idle"),
+    messagesOf: (id) => (id === "root" ? (input.messages as never) : []),
+    untitledLabel: "Untitled",
+  })
+  return { snap, assembled }
+}
+
 beforeEach(() => setSystemTime(new Date(NOW)))
 afterEach(() => setSystemTime())
 
@@ -294,11 +336,12 @@ describe("shadow clone timeline model", () => {
       snapshot: snapshot(),
     })
 
-    expect(timeline.windowEnd).toBe(NOW)
+    expect(timeline.windowEnd).toBe(at(20 * SECOND))
     expect(timeline.windowStart).toBe(NOW - 10 * MINUTE)
     expect(timeline.ticks).toHaveLength(5)
     expect(timeline.ticks[0]).toBe(timeline.windowStart)
     expect(timeline.ticks[4]).toBe(timeline.windowEnd)
+    expect(timeline.finalIdle).toBe(false)
 
     // Attention/failed lanes sort above running, idle and succeeded lanes.
     expect(timeline.branches.map((branch) => branch.id)).toEqual(["fork-2", "fork-1", "fresh-2", "fresh-1"])
@@ -312,26 +355,26 @@ describe("shadow clone timeline model", () => {
       model: "claude-sonnet",
       subtitle: "Fork work",
     })
-    expect(fork.startRatio).toBe(50)
+    expect(fork.startRatio).toBe(51.72)
     expect(fork.endRatio).toBe(100)
     expect(fork.events.map((event) => event.kind)).toEqual(["fork", "message"])
 
     const waiting = timeline.branchByID.get("fork-2")!
     expect(waiting).toMatchObject({ kind: "fork", status: "waiting", ghost: true })
-    expect(waiting.startRatio).toBe(70)
-    expect(waiting.endRatio).toBe(95)
+    expect(waiting.startRatio).toBe(72.41)
+    expect(waiting.endRatio).toBe(98.28)
     expect(waiting.events.map((event) => event.kind)).toEqual(["fork", "message"])
 
     const fresh = timeline.branchByID.get("fresh-1")!
     expect(fresh).toMatchObject({ kind: "fresh", status: "succeeded", ghost: true, parentKind: "root" })
-    expect(fresh.startRatio).toBe(60)
-    expect(fresh.endRatio).toBe(90)
+    expect(fresh.startRatio).toBe(62.07)
+    expect(fresh.endRatio).toBe(93.1)
     expect(fresh.events.map((event) => event.kind)).toEqual(["fresh", "completed"])
 
     const nestedFresh = timeline.branchByID.get("fresh-2")!
     expect(nestedFresh).toMatchObject({ kind: "fresh", status: "failed", parentKind: "fork", parentName: "界面原型" })
-    expect(nestedFresh.startRatio).toBe(80)
-    expect(nestedFresh.endRatio).toBe(96.67)
+    expect(nestedFresh.startRatio).toBe(82.76)
+    expect(nestedFresh.endRatio).toBe(100)
     expect(nestedFresh.events.map((event) => event.kind)).toEqual(["fresh", "failed"])
 
     expect(timeline.counts).toEqual({
@@ -371,7 +414,7 @@ describe("shadow clone timeline model", () => {
       snapshot: snap,
     })
 
-    expect(timeline.forkPositions).toEqual([50, 70])
+    expect(timeline.forkPositions).toEqual([51.72, 72.41])
     expect(timeline.receipts).toMatchObject([
       {
         id: "message:m1",
@@ -380,7 +423,7 @@ describe("shadow clone timeline model", () => {
         kind: "message",
         content: "进度更新：三套结构已完成",
         delivered: true,
-        position: 80,
+        position: 82.76,
       },
       {
         id: "message:m2",
@@ -389,13 +432,13 @@ describe("shadow clone timeline model", () => {
         kind: "message",
         content: "是否把原始步骤默认展开？",
         delivered: false,
-        position: 95,
+        position: 98.28,
       },
     ])
     expect(timeline.mainEvents.map((event) => [event.kind, event.position, event.row])).toEqual([
-      ["fork", 50, "up"],
-      ["message", 80, "down"],
-      ["message", 95, "up"],
+      ["fork", 51.72, "up"],
+      ["message", 82.76, "down"],
+      ["message", 98.28, "up"],
     ])
     expect(timeline.attention.map((item) => [item.kind, item.branchID, item.content])).toEqual([
       ["failed", "fresh-2", undefined],
@@ -426,9 +469,9 @@ describe("shadow clone timeline model", () => {
     const branch = timeline.branchByID.get("fork-2")!
     expect(branch.status).toBe("succeeded")
     expect(branch.events.map((event) => event.kind)).toEqual(["fork", "completion"])
-    expect(branch.endRatio).toBe(95)
-    expect(timeline.receipts).toMatchObject([{ kind: "completion", delivered: true, position: 90 }])
-    expect(timeline.mainEvents.some((event) => event.kind === "completion" && event.position === 90)).toBe(true)
+    expect(branch.endRatio).toBe(98.28)
+    expect(timeline.receipts).toMatchObject([{ kind: "completion", delivered: true, position: 93.1 }])
+    expect(timeline.mainEvents.some((event) => event.kind === "completion" && event.position === 93.1)).toBe(true)
   })
 
   test("returns an empty window with no lanes when only the root session exists", () => {
@@ -540,20 +583,27 @@ describe("shadow clone timeline model", () => {
     }
   })
 
-  test("extends active runs to the current time only while work is running", () => {
+  test("keeps active runs at the latest recorded time without following the system clock", () => {
     const snap = snapshot()
     const running = () =>
       buildTimelineModel({
         model: model(snap, (id) => (id === "root" ? "running" : "idle")),
         snapshot: snap,
       })
-    expect(running().windowEnd).toBe(NOW)
+    const first = running()
+    expect(first.windowEnd).toBe(at(20 * SECOND))
+    expect(first.finalIdle).toBe(false)
+    expect(first.rounds).toHaveLength(1)
+    expect(first.rounds[0]).toMatchObject({ index: 1, status: "active", final: false, startAt: first.windowStart, endAt: first.windowEnd })
+
     setSystemTime(new Date(NOW + 5 * MINUTE))
     const later = running()
-    expect(later.windowEnd).toBe(NOW + 5 * MINUTE)
+    expect(later.windowEnd).toBe(first.windowEnd)
     const fork = later.branchByID.get("fork-1")!
+    expect(fork.endAt).toBe(later.windowEnd)
+    expect(fork.endRatio).toBe(later.nowRatio)
     expect(fork.endRatio).toBe(100)
-    expect(fork.elapsedMs).toBe(10 * MINUTE)
+    expect(fork.elapsedMs).toBe(4 * MINUTE + 40 * SECOND)
   })
 
   test("ends the timeline at the last assistant message completion", () => {
@@ -885,7 +935,7 @@ describe("shadow clone timeline model", () => {
     }
   })
 
-  test("extends active runs to NOW without opening a synthetic gap or zero-width segment", () => {
+  test("keeps a running branch anchored to the recorded window without a synthetic gap", () => {
     const base = gapSnapshot()
     const snap: ShadowCloneSnapshot = {
       ...base,
@@ -900,45 +950,45 @@ describe("shadow clone timeline model", () => {
       })
 
     const timeline = running()
-    expect(timeline.windowEnd).toBe(NOW)
+    expect(timeline.windowEnd).toBe(at(10 * MINUTE))
     expect(timeline.segments).toHaveLength(2)
     expect(timeline.gaps).toHaveLength(1)
     expect(timeline.segments[1]).toMatchObject({
       startAt: at(14 * MINUTE),
-      endAt: NOW,
-      durationMs: 14 * MINUTE,
+      endAt: at(10 * MINUTE),
+      durationMs: 4 * MINUTE,
       activeStartMs: 2 * MINUTE,
-      activeEndMs: 16 * MINUTE,
-      startRatio: 16,
+      activeEndMs: 6 * MINUTE,
+      startRatio: 36,
       endRatio: 100,
     })
-    expect(timeline.gaps[0]).toMatchObject({ startRatio: 12, endRatio: 16 })
-    expect(timeline.activeDurationMs).toBe(16 * MINUTE)
+    expect(timeline.gaps[0]).toMatchObject({ startRatio: 32, endRatio: 36 })
+    expect(timeline.activeDurationMs).toBe(6 * MINUTE)
     expect(timeline.nowRatio).toBe(100)
     const branch = timeline.branchByID.get("fork-2")!
     expect(branch).toMatchObject({
       status: "running",
       startAt: at(14 * MINUTE),
-      endAt: NOW,
-      startRatio: 16,
+      endAt: at(10 * MINUTE),
+      startRatio: 36,
       endRatio: 100,
-      elapsedMs: 14 * MINUTE,
+      elapsedMs: 4 * MINUTE,
     })
-    expect(branch.events.map((event) => [event.kind, event.position])).toEqual([["fork", 16]])
-    expect(timeline.tickPositions).toEqual([0, 28, 52, 76, 100])
+    expect(branch.events.map((event) => [event.kind, event.position])).toEqual([["fork", 36]])
+    expect(timeline.tickPositions).toEqual([0, 24, 52, 76, 100])
     expect(timeline.ratioOf(at(14 * MINUTE))).toBe(timeline.gaps[0]!.endRatio)
     expect(timeline.ratioOf(timeline.windowEnd)).toBe(timeline.nowRatio)
 
     setSystemTime(new Date(NOW + 5 * MINUTE))
     const later = running()
-    expect(later.windowEnd).toBe(NOW + 5 * MINUTE)
+    expect(later.windowEnd).toBe(at(10 * MINUTE))
     expect(later.segments).toHaveLength(2)
     expect(later.gaps).toHaveLength(1)
-    expect(later.segments[1]!.endAt).toBe(NOW + 5 * MINUTE)
+    expect(later.segments[1]!.endAt).toBe(at(10 * MINUTE))
     expect(later.branchByID.get("fork-2")).toMatchObject({
-      endAt: NOW + 5 * MINUTE,
+      endAt: at(10 * MINUTE),
       endRatio: later.nowRatio,
-      elapsedMs: 19 * MINUTE,
+      elapsedMs: 4 * MINUTE,
     })
     expect(later.nowRatio).toBe(100)
     for (const segment of later.segments) {
@@ -949,5 +999,398 @@ describe("shadow clone timeline model", () => {
       expect(later.ratioOf(gapItem.startAt)).toBe(gapItem.startRatio)
       expect(later.ratioOf(gapItem.endAt)).toBe(gapItem.endRatio)
     }
+  })
+
+  test("drives the axis from round milestones and ends at the last idle without following the system clock", () => {
+    const messages = [
+      { id: "u1", type: "user", text: "first", time: { created: at(30 * MINUTE) } },
+      {
+        id: "a1",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "p", id: "m" },
+        content: [{ type: "text", text: "first answer" }],
+        time: { created: at(29 * MINUTE), completed: at(28 * MINUTE) },
+      },
+      { id: "i1", type: "idle", outcome: "succeeded", time: { created: at(27 * MINUTE) } },
+      { id: "u2", type: "user", text: "second", time: { created: at(7 * MINUTE) } },
+      {
+        id: "a2",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "p", id: "m" },
+        content: [{ type: "text", text: "second answer" }],
+        time: { created: at(6 * MINUTE), completed: at(5 * MINUTE) },
+      },
+      { id: "i2", type: "idle", outcome: "succeeded", time: { created: at(4 * MINUTE) } },
+    ]
+    const { snap, assembled } = roundModel({
+      messages,
+      // A later session update/idle timestamp must not stretch the axis past the idle message that closed round 2.
+      rootTime: { created: at(30 * MINUTE), updated: at(MINUTE), busy: at(30 * MINUTE), idle: at(MINUTE) },
+    })
+    const timeline = buildTimelineModel({ model: assembled, snapshot: snap })
+
+    expect(assembled.rounds).toMatchObject([
+      {
+        id: "u1",
+        status: "completed",
+        startAt: at(30 * MINUTE),
+        completedAt: at(27 * MINUTE),
+        latestAt: at(28 * MINUTE),
+        outcome: "succeeded",
+      },
+      {
+        id: "u2",
+        status: "completed",
+        startAt: at(7 * MINUTE),
+        completedAt: at(4 * MINUTE),
+        latestAt: at(5 * MINUTE),
+        outcome: "succeeded",
+      },
+    ])
+    expect(timeline.windowStart).toBe(at(30 * MINUTE))
+    expect(timeline.windowEnd).toBe(at(4 * MINUTE))
+    expect(timeline.rounds).toHaveLength(2)
+    const [first, second] = timeline.rounds
+    expect(first).toMatchObject({
+      id: "u1",
+      index: 1,
+      status: "completed",
+      startAt: at(30 * MINUTE),
+      endAt: at(27 * MINUTE),
+      startRatio: 0,
+      endRatio: 48,
+      durationMs: 3 * MINUTE,
+      final: false,
+      outcome: "succeeded",
+    })
+    expect(second).toMatchObject({
+      id: "u2",
+      index: 2,
+      status: "completed",
+      startAt: at(7 * MINUTE),
+      endAt: at(4 * MINUTE),
+      startRatio: 52,
+      endRatio: 100,
+      durationMs: 3 * MINUTE,
+      final: true,
+      outcome: "succeeded",
+    })
+    expect(first!.startRatio).toBe(timeline.ratioOf(first!.startAt))
+    expect(first!.endRatio).toBe(timeline.ratioOf(first!.endAt))
+    expect(second!.startRatio).toBe(timeline.ratioOf(second!.startAt))
+    expect(second!.endRatio).toBe(timeline.ratioOf(second!.endAt))
+    expect(timeline.finalIdle).toBe(true)
+    expect(timeline.gaps).toHaveLength(1)
+    expect(timeline.gaps[0]).toMatchObject({
+      startAt: at(27 * MINUTE),
+      endAt: at(7 * MINUTE),
+      omittedMs: 20 * MINUTE,
+      startRatio: 48,
+      endRatio: 52,
+    })
+    expect(timeline.segments).toHaveLength(2)
+
+    setSystemTime(new Date(NOW + 3 * 60 * MINUTE))
+    const later = buildTimelineModel({ model: assembled, snapshot: snap })
+    expect(later.windowStart).toBe(at(30 * MINUTE))
+    expect(later.windowEnd).toBe(at(4 * MINUTE))
+    expect(later.rounds.map((round) => [round.startRatio, round.endRatio])).toEqual([
+      [0, 48],
+      [52, 100],
+    ])
+    expect(later.finalIdle).toBe(true)
+  })
+
+  test("keeps an active round open until its idle arrives", () => {
+    const openingMessages = [
+      { id: "u1", type: "user", text: "first", time: { created: at(20 * MINUTE) } },
+      {
+        id: "a1",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "p", id: "m" },
+        content: [],
+        time: { created: at(19 * MINUTE), completed: at(18 * MINUTE) },
+      },
+      { id: "i1", type: "idle", outcome: "succeeded", time: { created: at(17 * MINUTE) } },
+      { id: "u2", type: "user", text: "second", time: { created: at(8 * MINUTE) } },
+      {
+        id: "a2",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "p", id: "m" },
+        content: [],
+        time: { created: at(7 * MINUTE), completed: at(6 * MINUTE) },
+      },
+    ]
+    const activeModel = roundModel({
+      messages: openingMessages,
+      status: "running",
+      rootTime: { created: at(20 * MINUTE), updated: at(6 * MINUTE), busy: at(20 * MINUTE) },
+    })
+    const active = buildTimelineModel({ model: activeModel.assembled, snapshot: activeModel.snap })
+    expect(activeModel.assembled.rounds).toEqual([
+      { id: "u1", status: "completed", startAt: at(20 * MINUTE), completedAt: at(17 * MINUTE), latestAt: at(18 * MINUTE), outcome: "succeeded" },
+      { id: "u2", status: "active", startAt: at(8 * MINUTE), latestAt: at(6 * MINUTE) },
+    ])
+    expect(active.windowStart).toBe(at(20 * MINUTE))
+    expect(active.windowEnd).toBe(at(6 * MINUTE))
+    expect(active.finalIdle).toBe(false)
+    expect(active.rounds[0]).toMatchObject({ index: 1, status: "completed", endAt: at(17 * MINUTE), final: false })
+    expect(active.rounds[1]).toMatchObject({
+      id: "u2",
+      index: 2,
+      status: "active",
+      startAt: at(8 * MINUTE),
+      endAt: at(6 * MINUTE),
+      endRatio: 100,
+      final: false,
+    })
+    expect(active.rounds[1]!.endRatio).toBe(active.ratioOf(active.rounds[1]!.endAt))
+    expect(active.rounds.some((round) => round.final)).toBe(false)
+
+    setSystemTime(new Date(NOW + 2 * 60 * MINUTE))
+    const stillActive = buildTimelineModel({ model: activeModel.assembled, snapshot: activeModel.snap })
+    expect(stillActive.windowStart).toBe(at(20 * MINUTE))
+    expect(stillActive.windowEnd).toBe(at(6 * MINUTE))
+    expect(stillActive.rounds[1]).toMatchObject({
+      status: "active",
+      endAt: at(6 * MINUTE),
+      endRatio: 100,
+      final: false,
+    })
+    expect(stillActive.finalIdle).toBe(false)
+
+    const completedModel = roundModel({
+      messages: [...openingMessages, { id: "i2", type: "idle", outcome: "succeeded", time: { created: at(5 * MINUTE) } }],
+      status: "idle",
+      rootTime: { created: at(20 * MINUTE), updated: at(5 * MINUTE), busy: at(20 * MINUTE), idle: at(5 * MINUTE) },
+    })
+    const completed = buildTimelineModel({ model: completedModel.assembled, snapshot: completedModel.snap })
+    expect(completedModel.assembled.rounds[1]).toMatchObject({
+      id: "u2",
+      status: "completed",
+      completedAt: at(5 * MINUTE),
+      outcome: "succeeded",
+    })
+    expect(completed.windowEnd).toBe(at(5 * MINUTE))
+    expect(completed.rounds[1]).toMatchObject({
+      index: 2,
+      status: "completed",
+      endAt: at(5 * MINUTE),
+      endRatio: 100,
+      final: true,
+    })
+    expect(completed.finalIdle).toBe(true)
+  })
+
+  test("covers the subagent completion and the final continuation idle in the last round", () => {
+    const branchID = "branch-axis"
+    const rootMessages = [
+      { id: "u8", type: "user", text: "第 8 轮", time: { created: at(20 * MINUTE) } },
+      {
+        id: "a8",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "p", id: "m" },
+        content: [],
+        time: { created: at(18 * MINUTE), completed: at(17 * MINUTE) },
+      },
+      { id: "i8-early", type: "idle", outcome: "succeeded", time: { created: at(15 * MINUTE) } },
+      { id: "s8", type: "synthetic", text: "background-result", time: { created: at(3 * MINUTE) } },
+      {
+        id: "a8-cont",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "p", id: "m" },
+        content: [{ type: "text", text: "整合完成" }],
+        time: { created: at(2 * MINUTE), completed: at(MINUTE) },
+      },
+      { id: "i8-final", type: "idle", outcome: "succeeded", time: { created: at(30 * SECOND) } },
+    ]
+    const branchMessages = [
+      { id: "b1", type: "user", text: "实现轮次时间轴方案 A", time: { created: at(14 * MINUTE) } },
+      {
+        id: "b2",
+        type: "assistant",
+        agent: "build",
+        model: { providerID: "p", id: "m" },
+        content: [{ type: "text", text: "完成" }],
+        time: { created: at(11 * MINUTE), completed: at(10 * MINUTE) },
+      },
+    ]
+    const snap: ShadowCloneSnapshot = {
+      ...snapshot(),
+      members: [
+        { sessionID: "root", name: "lead", kind: "lead", status: "idle", outcome: "succeeded", currentTaskIDs: [] },
+        {
+          sessionID: branchID,
+          name: "实现轮次时间轴方案 A",
+          kind: "subagent",
+          parentSessionID: "root",
+          status: "idle",
+          outcome: "succeeded",
+          currentTaskIDs: [],
+          createdAt: at(14 * MINUTE),
+          updatedAt: at(10 * MINUTE),
+        },
+      ],
+      activity: [],
+    }
+    const assembled = buildWorkbenchModel({
+      snapshot: snap,
+      currentSessionID: "root",
+      sessions: [
+        session({
+          id: "root",
+          title: "Main",
+          time: { created: at(20 * MINUTE), updated: at(30 * SECOND), busy: at(20 * MINUTE), idle: at(30 * SECOND) },
+        }),
+        session({
+          id: branchID,
+          parentID: "root",
+          title: "实现轮次时间轴方案 A",
+          time: { created: at(14 * MINUTE), updated: at(10 * MINUTE), busy: at(14 * MINUTE), idle: at(10 * MINUTE) },
+        }),
+      ],
+      statusOf: () => "idle",
+      messagesOf: (id) => (id === "root" ? (rootMessages as never) : id === branchID ? (branchMessages as never) : []),
+      untitledLabel: "Untitled",
+    })
+    const timeline = buildTimelineModel({ model: assembled, snapshot: snap })
+
+    expect(assembled.rounds).toEqual([
+      {
+        id: "u8",
+        status: "completed",
+        startAt: at(20 * MINUTE),
+        completedAt: at(30 * SECOND),
+        latestAt: at(MINUTE),
+        outcome: "succeeded",
+      },
+    ])
+    expect(timeline.rounds).toHaveLength(1)
+    const round = timeline.rounds[0]!
+    expect(round).toMatchObject({
+      id: "u8",
+      index: 1,
+      status: "completed",
+      startAt: at(20 * MINUTE),
+      endAt: at(30 * SECOND),
+      endRatio: 100,
+      final: true,
+      outcome: "succeeded",
+    })
+    expect(timeline.windowEnd).toBe(at(30 * SECOND))
+    expect(round.endRatio).toBe(100)
+    expect(timeline.finalIdle).toBe(true)
+    expect(round.final).toBe(true)
+    const branch = timeline.branchByID.get(branchID)!
+    expect(branch.endAt).toBe(at(10 * MINUTE))
+    expect(round.endAt).toBeGreaterThan(branch.endAt)
+
+    setSystemTime(new Date(NOW + 5 * MINUTE))
+    const later = buildTimelineModel({ model: assembled, snapshot: snap })
+    expect(later.windowEnd).toBe(timeline.windowEnd)
+    expect(later.rounds[0]).toMatchObject({ endAt: round.endAt, endRatio: 100, final: true })
+    expect(later.finalIdle).toBe(true)
+  })
+
+  test("keeps the last round active while the root is idle but a branch is still running", () => {
+    const branchID = "branch-running"
+    const snap: ShadowCloneSnapshot = {
+      ...snapshot(),
+      members: [
+        { sessionID: "root", name: "lead", kind: "lead", status: "idle", currentTaskIDs: [] },
+        {
+          sessionID: branchID,
+          name: "仍在运行的分支",
+          kind: "fork",
+          parentSessionID: "root",
+          forkOfSessionID: "root",
+          boundaryMessageID: "msg_1",
+          status: "running",
+          currentTaskIDs: [],
+          createdAt: at(14 * MINUTE),
+          updatedAt: at(6 * MINUTE),
+        },
+      ],
+      activity: [],
+    }
+    const rootMessages = [
+      { id: "u1", type: "user", text: "task", time: { created: at(20 * MINUTE) } },
+      { id: "i1", type: "idle", outcome: "succeeded", time: { created: at(10 * MINUTE) } },
+    ]
+    const assembled = buildWorkbenchModel({
+      snapshot: snap,
+      currentSessionID: "root",
+      sessions: [
+        session({
+          id: "root",
+          title: "Main",
+          time: { created: at(20 * MINUTE), updated: at(10 * MINUTE), busy: at(20 * MINUTE), idle: at(10 * MINUTE) },
+        }),
+        session({
+          id: branchID,
+          parentID: "root",
+          title: "仍在运行的分支",
+          fork: { sessionID: "root", boundary: { type: "before", messageID: "msg_1" } },
+          time: { created: at(14 * MINUTE), updated: at(6 * MINUTE), busy: at(14 * MINUTE) },
+        }),
+      ],
+      statusOf: (id) => (id === branchID ? "running" : "idle"),
+      messagesOf: (id) => (id === "root" ? (rootMessages as never) : []),
+      untitledLabel: "Untitled",
+    })
+    const timeline = buildTimelineModel({ model: assembled, snapshot: snap })
+
+    expect(assembled.rounds).toEqual([
+      { id: "u1", status: "active", startAt: at(20 * MINUTE), latestAt: at(6 * MINUTE) },
+    ])
+    expect(timeline.rounds[0]).toMatchObject({ status: "active", endAt: at(6 * MINUTE), final: false })
+    expect(timeline.finalIdle).toBe(false)
+    expect(timeline.rounds.some((round) => round.status === "completed")).toBe(false)
+  })
+
+  test("falls back to a single round when the root has no user messages", () => {
+    const idleModel = roundModel({
+      messages: [],
+      status: "idle",
+      outcome: "succeeded",
+      rootTime: { created: at(10 * MINUTE), updated: at(MINUTE), busy: at(10 * MINUTE), idle: at(MINUTE) },
+    })
+    const idleTimeline = buildTimelineModel({ model: idleModel.assembled, snapshot: idleModel.snap })
+    expect(idleModel.assembled.rounds).toEqual([])
+    expect(idleTimeline.rounds).toHaveLength(1)
+    expect(idleTimeline.rounds[0]).toMatchObject({
+      index: 1,
+      status: "completed",
+      startAt: idleTimeline.windowStart,
+      endAt: idleTimeline.windowEnd,
+      startRatio: 0,
+      endRatio: 100,
+      durationMs: 9 * MINUTE,
+      final: true,
+      outcome: "succeeded",
+    })
+    expect(idleTimeline.finalIdle).toBe(true)
+
+    const runningModel = roundModel({
+      messages: [],
+      status: "running",
+      rootTime: { created: at(10 * MINUTE), updated: at(MINUTE), busy: at(10 * MINUTE) },
+    })
+    const runningTimeline = buildTimelineModel({ model: runningModel.assembled, snapshot: runningModel.snap })
+    expect(runningTimeline.rounds).toHaveLength(1)
+    expect(runningTimeline.rounds[0]).toMatchObject({
+      index: 1,
+      status: "active",
+      startAt: runningTimeline.windowStart,
+      endAt: runningTimeline.windowEnd,
+      final: false,
+    })
+    expect(runningTimeline.finalIdle).toBe(false)
   })
 })

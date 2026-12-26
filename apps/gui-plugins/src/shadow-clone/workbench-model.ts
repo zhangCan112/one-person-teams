@@ -7,6 +7,24 @@ import { resolveCost, type ModelPrice, type ModelPriceRef, type ResolvedCost } f
 import type { ShadowCloneActivityItem, ShadowCloneMember, ShadowCloneSnapshot, ShadowCloneTask, ShadowCloneTaskStatus } from "./codec"
 
 export type WorkbenchStatus = "running" | "succeeded" | "failed" | "interrupted" | "idle"
+export type WorkbenchRoundOutcome = "succeeded" | "failed" | "interrupted"
+
+export type WorkbenchRound =
+  | {
+      readonly id: string
+      readonly status: "completed"
+      readonly startAt: number
+      readonly completedAt: number
+      readonly latestAt: number
+      readonly outcome?: WorkbenchRoundOutcome
+    }
+  | {
+      readonly id: string
+      readonly status: "active"
+      readonly startAt: number
+      readonly latestAt: number
+    }
+
 export type BoardColumn = "pending" | "blocked" | "progress" | "done"
 export type WorkbenchBilling = ResolvedCost["kind"]
 
@@ -82,6 +100,7 @@ export type WorkbenchModel = {
   readonly columns: Readonly<Record<BoardColumn, readonly string[]>>
   readonly stats: WorkbenchStats
   readonly activity: readonly ShadowCloneActivityItem[]
+  readonly rounds: readonly WorkbenchRound[]
   readonly changedAt: number
 }
 
@@ -216,12 +235,114 @@ export function latestConversationMessage(
   return undefined
 }
 
+function deriveWorkbenchRounds(
+  messages: readonly SessionMessageInfo[],
+  rootNode: WorkbenchNode | undefined,
+  treeActive: boolean,
+  latestBranchAt: number,
+): WorkbenchRound[] {
+  const entries: { readonly message: SessionMessageInfo; readonly created: number }[] = []
+  for (const message of messages) {
+    const created = message.time?.created
+    if (typeof created !== "number" || !Number.isFinite(created) || created <= 0) continue
+    entries.push({ message, created })
+  }
+  entries.sort((left, right) => left.created - right.created)
+
+  type CurrentRound = {
+    readonly id: string
+    readonly startAt: number
+    latestAt: number
+    lastIdleAt?: number
+    lastIdleOutcome?: WorkbenchRoundOutcome
+  }
+  const rounds: WorkbenchRound[] = []
+  let current: CurrentRound | undefined
+  const seal = (round: CurrentRound, completedAt: number, outcome: WorkbenchRoundOutcome | undefined): void => {
+    rounds.push({
+      id: round.id,
+      status: "completed",
+      startAt: round.startAt,
+      completedAt,
+      latestAt: round.latestAt,
+      ...(outcome ? { outcome } : {}),
+    })
+  }
+
+  for (const { message, created } of entries) {
+    if (message.type === "user") {
+      if (current) seal(current, Math.max(current.latestAt, current.lastIdleAt ?? 0), current.lastIdleOutcome)
+      current = { id: message.id, startAt: created, latestAt: created }
+      continue
+    }
+    if (message.type === "idle") {
+      if (!current) continue
+      current.lastIdleAt = Math.max(current.latestAt, current.lastIdleAt ?? 0, created)
+      current.lastIdleOutcome = normalizeOutcome(message.outcome)
+      continue
+    }
+    if (!current) continue
+    if (message.type === "assistant") {
+      const completed = message.time?.completed
+      const end = typeof completed === "number" && Number.isFinite(completed) && completed > 0 ? completed : created
+      if (end > current.latestAt) current.latestAt = end
+    } else if (created > current.latestAt) {
+      current.latestAt = created
+    }
+  }
+
+  if (current) {
+    if (treeActive || rootNode?.status === "running") {
+      rounds.push({
+        id: current.id,
+        status: "active",
+        startAt: current.startAt,
+        latestAt: Math.max(
+          current.latestAt,
+          current.lastIdleAt ?? 0,
+          rootNode?.lastMessageAt ?? 0,
+          rootNode?.updated ?? 0,
+          latestBranchAt,
+          current.startAt,
+        ),
+      })
+    } else if (current.lastIdleAt !== undefined) {
+      seal(
+        current,
+        Math.max(current.latestAt, current.lastIdleAt, latestBranchAt, current.startAt),
+        current.lastIdleOutcome ?? rootNode?.outcome,
+      )
+    } else {
+      seal(
+        current,
+        Math.max(
+          current.latestAt,
+          rootNode?.lastMessageAt ?? 0,
+          rootNode?.endedAt ?? 0,
+          rootNode?.updated ?? 0,
+          current.startAt,
+        ),
+        rootNode?.outcome,
+      )
+    }
+  }
+  return rounds
+}
+
 export function buildWorkbenchModel(input: BuildWorkbenchInput): WorkbenchModel {
   const { snapshot } = input
   const rootID = snapshot.rootSessionID
   const sessionMap = new Map<string, SessionInfo>()
   for (const info of input.sessions) {
     if (info?.id) sessionMap.set(info.id, info)
+  }
+  const messagesBySession = new Map<string, readonly SessionMessageInfo[]>()
+  const messagesOf = (sessionID: string): readonly SessionMessageInfo[] => {
+    const cached = messagesBySession.get(sessionID)
+    if (cached !== undefined) return cached
+    const messages = input.messagesOf(sessionID)
+    messagesBySession.set(sessionID, messages)
+    return messages
   }
 
   const membersByID = new Map<string, ShadowCloneMember>()
@@ -314,7 +435,7 @@ export function buildWorkbenchModel(input: BuildWorkbenchInput): WorkbenchModel 
     const startedAt = info?.time?.busy ?? (created || undefined)
     const ended =
       status === "running" ? undefined : Math.max(info?.time?.idle ?? updated, startedAt ?? 0) || undefined
-    const lastMessageAt = lastMessageEndedAt(input.messagesOf(member.sessionID))
+    const lastMessageAt = lastMessageEndedAt(messagesOf(member.sessionID))
     const node: WorkbenchNode = {
       id: member.sessionID,
       parentID: parentID && membersByID.has(parentID) && parentID !== member.sessionID ? parentID : undefined,
@@ -389,7 +510,17 @@ export function buildWorkbenchModel(input: BuildWorkbenchInput): WorkbenchModel 
   }
   computeDepthAndCounts(rootID, 0, new Set())
 
-  const lanes = nodes.get(rootID)?.children ?? []
+  const rootNode = nodes.get(rootID)
+  let treeActive = false
+  let latestBranchAt = 0
+  for (const node of nodes.values()) {
+    if (node.id === rootID) continue
+    if (node.status === "running") treeActive = true
+    latestBranchAt = Math.max(latestBranchAt, node.created, node.updated, node.lastMessageAt ?? 0, node.endedAt ?? 0)
+  }
+  const rounds = deriveWorkbenchRounds(messagesOf(rootID), rootNode, treeActive, latestBranchAt)
+
+  const lanes = rootNode?.children ?? []
 
   const memberName = (id: string | undefined): string | undefined => (id ? nodes.get(id)?.name : undefined)
 
@@ -476,6 +607,7 @@ export function buildWorkbenchModel(input: BuildWorkbenchInput): WorkbenchModel 
     columns,
     stats,
     activity,
+    rounds,
     changedAt: snapshot.changedAt,
   }
 }

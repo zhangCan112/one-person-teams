@@ -91,6 +91,9 @@ export function createWorkbenchSync(input: {
         }
       }
     }
+    // Root messages feed the round milestones on the main track; sync them once from the same pass.
+    if (signal.aborted) return
+    await syncMessages(rootSessionID, signal, force)
   }
 
   return {
