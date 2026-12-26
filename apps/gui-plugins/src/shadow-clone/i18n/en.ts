@@ -246,11 +246,24 @@ export default {
 
   "workbench.timeline.axis.label": "Main / branches",
   "workbench.timeline.console.title": "Progress tracks",
-  "workbench.timeline.console.hint": "Full task duration · nodes are recorded events, not percentages",
+  "workbench.timeline.console.hint":
+    "Active time expanded, idle gaps folded to fixed breaks · nodes are recorded events, not percentages",
   "workbench.timeline.legend.fork": "Fork track",
   "workbench.timeline.legend.fresh": "Fresh perspective",
   "workbench.timeline.legend.return": "Return",
   "workbench.timeline.legend.waiting": "Needs you",
+  "workbench.timeline.legend.gap": "Collapsed idle gap",
+  "workbench.timeline.gap.omitted": "{{duration}} omitted",
+  "workbench.timeline.gap.title": "Idle gap omitted: {{duration}} ({{start}} – {{end}})",
+  "workbench.timeline.focus.title": "Focus + context · wall-clock proportions",
+  "workbench.timeline.focus.hint":
+    "Tracks above expand active time; this strip keeps the real wall-clock width of every omitted gap.",
+  "workbench.timeline.focus.active": "Active {{duration}}",
+  "workbench.timeline.focus.omitted": "Omitted {{duration}}",
+  "workbench.timeline.focus.wall": "Total {{duration}}",
+  "workbench.timeline.focus.fork": "Fork point",
+  "workbench.timeline.focus.return": "Return",
+  "workbench.timeline.focus.segmentTitle": "Active {{start}} – {{end}} · {{duration}}",
   "workbench.timeline.empty.title": "No branches yet",
   "workbench.timeline.empty.body":
     "When the main agent forks work or delegates to a fresh subagent, its track will appear here.",

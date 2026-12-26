@@ -7,6 +7,7 @@ import type definition from "./index"
 import { buildWorkbenchModel, formatClock, formatTokenCount, type WorkbenchModel } from "./workbench-model"
 import {
   buildTimelineModel,
+  formatTimelineDuration,
   isTimelineActive,
   timelineTickLabel,
   type TimelineAttentionItem,
@@ -266,6 +267,60 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
       receipt.kind === "completion" ? "workbench.timeline.packet.completion" : "workbench.timeline.packet.message",
     )
 
+  const gapLabel = (gap: { readonly omittedMs: number }) =>
+    ctx.t("workbench.timeline.gap.omitted", { duration: formatTimelineDuration(gap.omittedMs) })
+
+  const gapTitle = (gap: { readonly startAt: number; readonly endAt: number; readonly omittedMs: number }) =>
+    ctx.t("workbench.timeline.gap.title", {
+      duration: formatTimelineDuration(gap.omittedMs),
+      start: formatClock(gap.startAt, locale()),
+      end: formatClock(gap.endAt, locale()),
+    })
+
+  const gapAlign = (gap: { readonly startRatio: number; readonly endRatio: number }) => {
+    const mid = (gap.startRatio + gap.endRatio) / 2
+    return mid < 12 ? "start" : mid > 88 ? "end" : "mid"
+  }
+
+  // Greedily stack gap badges into rows so neighboring breaks never overlap in the axis.
+  const gapBadges = createMemo(() => {
+    const current = timeline()
+    if (!current) return { rows: 1, items: [] as [] }
+    const rowEnds: number[] = []
+    const items = current.gaps.map((gap) => {
+      const label = gapLabel(gap)
+      const mid = (gap.startRatio + gap.endRatio) / 2
+      const estimatedWidth = Math.min(18, Math.max(4, label.length * 1.15 + 1.5))
+      let row = 0
+      while (row < rowEnds.length && mid - estimatedWidth / 2 < rowEnds[row]! + 1) row++
+      rowEnds[row] = mid + estimatedWidth / 2
+      return {
+        gap,
+        label,
+        mid,
+        row,
+        align: gapAlign(gap),
+      }
+    })
+    return { rows: Math.max(1, rowEnds.length), items }
+  })
+
+  const trackGuides = (current: TimelineModel) => (
+    <>
+      <For each={current.tickPositions.slice(1, -1)}>
+        {(position) => <span class="tmw-grid-line" style={{ left: `${position}%` }} />}
+      </For>
+      <For each={current.gaps}>
+        {(gap) => {
+          const width = Math.max(0, gap.endRatio - gap.startRatio)
+          return (
+            <span class="tmw-gap-band" style={{ left: `${gap.startRatio}%`, width: `${width}%` }} />
+          )
+        }}
+      </For>
+    </>
+  )
+
   const attentionLabel = (item: TimelineAttentionItem) => {
     if (item.kind === "failed") return ctx.t("workbench.timeline.attention.failedLabel")
     if (item.kind === "interrupted") return ctx.t("workbench.timeline.attention.interruptedLabel")
@@ -333,7 +388,7 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
     return last !== undefined && Math.abs(last.position - branch.endRatio) < 0.75
   }
 
-  const renderLane = (branch: TimelineBranch) => {
+  const renderLane = (branch: TimelineBranch, current: TimelineModel) => {
     const attention = branch.status === "waiting" || branch.status === "failed" || branch.status === "interrupted"
     const terminal = isTerminal(branch)
     const beacon = branch.status === "running" || branch.status === "waiting"
@@ -381,11 +436,15 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
           </span>
         </span>
         <span class="tmw-track">
+          {trackGuides(current)}
           <Show when={branch.ghost}>
             <span
               class="tmw-ghost"
               data-kind={branch.kind}
-              style={{ left: "0.8%", width: `${Math.max(0, branch.startRatio - 1.8)}%` }}
+              style={{
+                left: `${branch.ghostStartRatio}%`,
+                width: `${Math.max(0, branch.ghostEndRatio - branch.ghostStartRatio)}%`,
+              }}
             >
               <i>{ctx.t(branch.kind === "fork" ? "workbench.timeline.ghost.fork" : "workbench.timeline.ghost.fresh")}</i>
             </span>
@@ -428,7 +487,7 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
               class="tmw-beacon"
               data-status={branch.status}
               data-kind={branch.kind}
-              style={{ left: `${branch.status === "waiting" ? branch.endRatio : 100}%` }}
+              style={{ left: `${branch.status === "waiting" ? branch.endRatio : current.nowRatio}%` }}
             />
           </Show>
           <Show when={terminal}>
@@ -635,23 +694,44 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
                     <i class="tmw-legend-dot" data-tone="waiting" />
                     {ctx.t("workbench.timeline.legend.waiting")}
                   </span>
+                  <span>
+                    <i class="tmw-legend-gap" />
+                    {ctx.t("workbench.timeline.legend.gap")}
+                  </span>
                 </div>
               </div>
               <div class="tmw-scroll" data-scrollable="">
                 <div class="tmw-board">
-                  <div class="tmw-axis-row">
+                  <div
+                    class="tmw-axis-row"
+                    style={{ height: `${Math.max(42, 20 + gapBadges().rows * 20)}px` }}
+                  >
                     <div class="tmw-axis-label">{ctx.t("workbench.timeline.axis.label")}</div>
                     <div class="tmw-axis-track">
                       <For each={current().ticks}>
                         {(_tick, index) => (
                           <span
+                            class="tmw-axis-tick"
                             classList={{
                               "tmw-axis-first": index() === 0,
-                              "tmw-axis-end": index() === current().ticks.length - 1,
+                              "tmw-axis-end":
+                                current().ticks.length > 1 && index() === current().ticks.length - 1,
                             }}
-                            style={{ left: `${(index() / (current().ticks.length - 1)) * 100}%` }}
+                            style={{ left: `${current().tickPositions[index()] ?? 0}%` }}
                           >
                             {timelineTickLabel(current(), index(), locale())}
+                          </span>
+                        )}
+                      </For>
+                      <For each={gapBadges().items}>
+                        {(badge) => (
+                          <span
+                            class="tmw-gap-badge"
+                            data-align={badge.align}
+                            style={{ left: `${badge.mid}%`, top: `${4 + badge.row * 18}px` }}
+                            title={gapTitle(badge.gap)}
+                          >
+                            {badge.label}
                           </span>
                         )}
                       </For>
@@ -678,6 +758,7 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
                       </div>
                     </div>
                     <div class="tmw-track tmw-main-track">
+                      {trackGuides(current())}
                       <span class="tmw-rail tmw-rail-main" />
                       <For each={current().forkPositions}>
                         {(position) => <span class="tmw-rail-fork" style={{ left: `${position}%` }} />}
@@ -717,7 +798,7 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
                       </div>
                     }
                   >
-                    <For each={current().branches}>{(branch) => renderLane(branch)}</For>
+                    <For each={current().branches}>{(branch) => renderLane(branch, current())}</For>
                   </Show>
                 </div>
               </div>
@@ -732,6 +813,104 @@ export default function ShadowCloneWorkbench(props: { readonly session: MountedS
                   data-archived={branch().archived ? "true" : "false"}
                   aria-label={ctx.t("workbench.timeline.lens.kicker")}
                 >
+                  <div class="tmw-focus" aria-label={ctx.t("workbench.timeline.focus.title")}>
+                    <div class="tmw-focus-head">
+                      <div class="tmw-focus-title">
+                        <b>{ctx.t("workbench.timeline.focus.title")}</b>
+                        <span>{ctx.t("workbench.timeline.focus.hint")}</span>
+                      </div>
+                      <div class="tmw-focus-stats">
+                        <span>
+                          {ctx.t("workbench.timeline.focus.active", {
+                            duration: formatTimelineDuration(current().activeDurationMs),
+                          })}
+                        </span>
+                        <Show when={current().gaps.length > 0}>
+                          <span data-tone="gap">
+                            {ctx.t("workbench.timeline.focus.omitted", {
+                              duration: formatTimelineDuration(current().omittedDurationMs),
+                            })}
+                          </span>
+                        </Show>
+                        <span>
+                          {ctx.t("workbench.timeline.focus.wall", {
+                            duration: formatTimelineDuration(current().wallDurationMs),
+                          })}
+                        </span>
+                      </div>
+                    </div>
+                    <div class="tmw-focus-track">
+                      <div class="tmw-focus-bars">
+                        <For each={current().overview.segments}>
+                          {(segment) => (
+                            <span
+                              class="tmw-focus-segment"
+                              style={{
+                                left: `${segment.startRatio}%`,
+                                width: `${Math.max(0, segment.endRatio - segment.startRatio)}%`,
+                              }}
+                              title={ctx.t("workbench.timeline.focus.segmentTitle", {
+                                start: formatClock(segment.startAt, locale()),
+                                end: formatClock(segment.endAt, locale()),
+                                duration: formatTimelineDuration(segment.durationMs),
+                              })}
+                            />
+                          )}
+                        </For>
+                        <For each={current().overview.gaps}>
+                          {(gap) => (
+                            <span
+                              class="tmw-focus-gap"
+                              style={{
+                                left: `${gap.startRatio}%`,
+                                width: `${Math.max(0, gap.endRatio - gap.startRatio)}%`,
+                              }}
+                              title={gapTitle(gap)}
+                            />
+                          )}
+                        </For>
+                      </div>
+                      <For each={current().overview.forkPositions}>
+                        {(position) => (
+                          <span
+                            class="tmw-focus-fork"
+                            style={{ left: `${position}%` }}
+                            title={ctx.t("workbench.timeline.focus.fork")}
+                          />
+                        )}
+                      </For>
+                      <For each={current().overview.returnPositions}>
+                        {(position) => (
+                          <span
+                            class="tmw-focus-return"
+                            style={{ left: `${position}%` }}
+                            title={ctx.t("workbench.timeline.focus.return")}
+                          />
+                        )}
+                      </For>
+                    </div>
+                    <div class="tmw-focus-axis">
+                      <span>{formatClock(current().windowStart, locale())}</span>
+                      <span>{formatClock(current().windowEnd, locale())}</span>
+                    </div>
+                    <Show when={current().overview.gaps.length > 0}>
+                      <div class="tmw-focus-gaps">
+                        <For each={current().overview.gaps}>
+                          {(gap) => (
+                            <span class="tmw-focus-gap-chip" title={gapTitle(gap)}>
+                              <i />
+                              {gapLabel(gap)}
+                              <em>
+                                {formatClock(gap.startAt, locale())}
+                                {" – "}
+                                {formatClock(gap.endAt, locale())}
+                              </em>
+                            </span>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </div>
                   <div class="tmw-lens-head">
                     <div class="tmw-lens-title">
                       <span class="tmw-glyph" data-kind={branch().kind}>

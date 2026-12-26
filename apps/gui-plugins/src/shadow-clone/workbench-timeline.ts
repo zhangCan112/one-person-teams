@@ -65,6 +65,81 @@ export type TimelineAttentionItem = {
   readonly content?: string
 }
 
+export type TimelineSegment = {
+  readonly index: number
+  readonly startAt: number
+  readonly endAt: number
+  readonly durationMs: number
+  readonly activeStartMs: number
+  readonly activeEndMs: number
+  readonly startRatio: number
+  readonly endRatio: number
+  readonly widthRatio: number
+  readonly overviewStartRatio: number
+  readonly overviewEndRatio: number
+}
+
+export type TimelineGap = {
+  readonly index: number
+  readonly afterSegmentIndex: number
+  readonly beforeSegmentIndex: number
+  readonly startAt: number
+  readonly endAt: number
+  readonly omittedMs: number
+  readonly startRatio: number
+  readonly endRatio: number
+  readonly widthRatio: number
+  readonly overviewStartRatio: number
+  readonly overviewEndRatio: number
+}
+
+export type TimelineTickMark = {
+  readonly at: number
+  readonly position: number
+  readonly activeElapsedMs: number
+}
+
+export type TimelineOverviewSegment = {
+  readonly index: number
+  readonly startAt: number
+  readonly endAt: number
+  readonly durationMs: number
+  readonly startRatio: number
+  readonly endRatio: number
+}
+
+export type TimelineOverviewGap = {
+  readonly index: number
+  readonly startAt: number
+  readonly endAt: number
+  readonly omittedMs: number
+  readonly startRatio: number
+  readonly endRatio: number
+}
+
+export type TimelineOverview = {
+  readonly segments: readonly TimelineOverviewSegment[]
+  readonly gaps: readonly TimelineOverviewGap[]
+  readonly forkPositions: readonly number[]
+  readonly returnPositions: readonly number[]
+}
+
+export type TimelineTimeScale = {
+  readonly windowStart: number
+  readonly windowEnd: number
+  readonly inactivityGapMs: number
+  readonly gapWidthRatio: number
+  readonly activeDurationMs: number
+  readonly omittedDurationMs: number
+  readonly wallDurationMs: number
+  readonly segments: readonly TimelineSegment[]
+  readonly gaps: readonly TimelineGap[]
+  readonly ratioOf: (at: number) => number
+  readonly activeElapsedOf: (at: number) => number
+  readonly atActiveElapsed: (elapsedMs: number) => number
+  readonly linearRatioOf: (at: number) => number
+}
+
 export type TimelineBranch = {
   readonly id: string
   readonly name: string
@@ -78,6 +153,8 @@ export type TimelineBranch = {
   readonly startRatio: number
   readonly endRatio: number
   readonly ghost: boolean
+  readonly ghostStartRatio: number
+  readonly ghostEndRatio: number
   readonly events: readonly TimelineBranchEvent[]
   readonly parentID?: string
   readonly parentName?: string
@@ -111,14 +188,34 @@ export type TimelineModel = {
   readonly windowStart: number
   readonly windowEnd: number
   readonly ticks: readonly number[]
+  readonly tickPositions: readonly number[]
+  readonly tickMarks: readonly TimelineTickMark[]
+  readonly segments: readonly TimelineSegment[]
+  readonly gaps: readonly TimelineGap[]
+  readonly overview: TimelineOverview
+  readonly activeDurationMs: number
+  readonly omittedDurationMs: number
+  readonly wallDurationMs: number
+  readonly inactivityGapMs: number
+  readonly gapWidthRatio: number
+  readonly nowRatio: number
+  readonly ratioOf: (at: number) => number
+  readonly activeElapsedOf: (at: number) => number
+  readonly linearRatioOf: (at: number) => number
 }
 
 const TICK_COUNT = 5
 const MAX_MAIN_DELIVERY_LABELS = 6
 const TERMINAL_EVENT_WINDOW_MS = 10_000
 const GHOST_MIN_RATIO = 16
-const EVENT_MARGIN_RATIO = 1.5
-const EVENT_MAX_RATIO = 98.5
+const GHOST_START_RATIO = 0.8
+const GHOST_GAP_BEFORE_EVENT_RATIO = 1
+const TIMELINE_MAX_TOTAL_GAP_RATIO = 60
+
+/** A session break is inserted when consecutive recorded timestamps are farther apart than this threshold. */
+export const TIMELINE_INACTIVITY_GAP_MS = 5 * 60_000
+/** Each collapsed idle span takes this fixed percentage of the broken axis. */
+export const TIMELINE_GAP_WIDTH_RATIO = 4
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -148,9 +245,29 @@ function formatElapsedTick(deltaMs: number): string {
   return minutes === 0 ? `+${hours}h` : `+${hours}h ${minutes}m`
 }
 
-/** Start and end ticks show wall-clock time; ticks between them show elapsed time since the start. */
+/** Compact duration for collapsed gaps and focus/context totals: 45s, 12m, 2h 15m, 1d 4h. */
+export function formatTimelineDuration(deltaMs: number): string {
+  if (!Number.isFinite(deltaMs) || deltaMs <= 0) return "0s"
+  const seconds = Math.max(0, Math.round(deltaMs / 1000))
+  if (seconds < 60) return `${seconds}s`
+  const totalMinutes = Math.round(seconds / 60)
+  if (totalMinutes < 60) return `${totalMinutes}m`
+  const totalHours = Math.round(totalMinutes / 60)
+  if (totalHours < 24) {
+    const hours = Math.floor(totalMinutes / 60)
+    const minutes = totalMinutes % 60
+    return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`
+  }
+  const days = Math.floor(totalHours / 24)
+  const hours = totalHours % 24
+  return hours === 0 ? `${days}d` : `${days}d ${hours}h`
+}
+
+/** Start and end ticks show wall-clock time; ticks between them show active elapsed time (omitted gaps excluded). */
 export function timelineTickLabel(
-  model: Pick<TimelineModel, "windowStart" | "windowEnd" | "ticks">,
+  model: Pick<TimelineModel, "windowStart" | "windowEnd" | "ticks"> & {
+    readonly tickMarks?: readonly TimelineTickMark[]
+  },
   index: number,
   locale?: string,
 ): string {
@@ -158,7 +275,238 @@ export function timelineTickLabel(
   if (tick === undefined) return ""
   if (index === 0) return formatClock(model.windowStart, locale)
   if (index === model.ticks.length - 1) return formatClock(model.windowEnd, locale)
-  return formatElapsedTick(tick - model.windowStart)
+  const activeElapsedMs = model.tickMarks?.[index]?.activeElapsedMs
+  return formatElapsedTick(activeElapsedMs ?? tick - model.windowStart)
+}
+
+type RawTimelineSession = {
+  startAt: number
+  endAt: number
+}
+
+type ExactTimelineSegment = {
+  startAt: number
+  endAt: number
+  durationMs: number
+  activeStartMs: number
+  activeEndMs: number
+  startRatio: number
+  endRatio: number
+}
+
+type ExactTimelineGap = {
+  startAt: number
+  endAt: number
+  omittedMs: number
+  startRatio: number
+  endRatio: number
+  activeBeforeMs: number
+}
+
+function normalizeInactivityGapMs(value: number | undefined): number {
+  if (value === undefined) return TIMELINE_INACTIVITY_GAP_MS
+  return Number.isFinite(value) && value > 0 ? value : TIMELINE_INACTIVITY_GAP_MS
+}
+
+function uniqueTimelineAnchors(
+  timestamps: readonly number[],
+  windowStart: number,
+  windowEnd: number,
+  gapMs: number,
+): RawTimelineSession[] {
+  const values = [...new Set(timestamps.filter((value) => Number.isFinite(value) && value >= windowStart && value <= windowEnd))]
+  values.sort((left, right) => left - right)
+  if (values.length === 0 || values[0]! > windowStart) values.unshift(windowStart)
+  const sessions: RawTimelineSession[] = []
+  let sessionStart = values[0]!
+  let previous = values[0]!
+  for (let index = 1; index < values.length; index++) {
+    const current = values[index]!
+    if (current - previous > gapMs) {
+      sessions.push({ startAt: sessionStart, endAt: previous })
+      sessionStart = current
+    }
+    previous = current
+  }
+  sessions.push({ startAt: sessionStart, endAt: previous })
+  // The active NOW tail belongs to the final session instead of opening a synthetic zero-width segment.
+  const tail = sessions[sessions.length - 1]!
+  if (tail.endAt < windowEnd) tail.endAt = windowEnd
+  return sessions
+}
+
+/**
+ * Build the monotonic broken time scale: sessionization splits recorded timestamps at inactivity gaps, each idle
+ * span becomes a fixed-width break, and active segments share the remaining width linearly by active duration.
+ */
+export function buildTimelineTimeScale(input: {
+  readonly timestamps: readonly number[]
+  readonly windowStart: number
+  readonly windowEnd: number
+  readonly inactivityGapMs?: number
+}): TimelineTimeScale {
+  const windowStart = Number.isFinite(input.windowStart) ? input.windowStart : 0
+  const windowEnd = Number.isFinite(input.windowEnd) ? Math.max(windowStart, input.windowEnd) : windowStart
+  const inactivityGapMs = normalizeInactivityGapMs(input.inactivityGapMs)
+  const wallDurationMs = Math.max(0, windowEnd - windowStart)
+  let rawSessions = uniqueTimelineAnchors(input.timestamps, windowStart, windowEnd, inactivityGapMs)
+  let activeDurationMs = rawSessions.reduce((sum, session) => sum + Math.max(0, session.endAt - session.startAt), 0)
+  // Without any positive-duration session there is nothing to focus, so keep the measured window linear instead of
+  // giving every point anchor a full-width zero-duration segment.
+  if (activeDurationMs <= 0 && wallDurationMs > 0) {
+    rawSessions = [{ startAt: windowStart, endAt: windowEnd }]
+    activeDurationMs = wallDurationMs
+  }
+  const pointOnly = activeDurationMs <= 0
+  const omittedDurationMs = Math.max(0, wallDurationMs - activeDurationMs)
+  const gapCount = Math.max(0, rawSessions.length - 1)
+  const gapWidthRatio =
+    gapCount === 0 ? 0 : Math.min(TIMELINE_GAP_WIDTH_RATIO, TIMELINE_MAX_TOTAL_GAP_RATIO / gapCount)
+  const activeAreaRatio = Math.max(0, 100 - gapWidthRatio * gapCount)
+
+  const linearRatioOf = (at: number): number => {
+    if (wallDurationMs <= 0) return 50
+    if (!Number.isFinite(at)) return 50
+    return round2(clamp(((at - windowStart) / wallDurationMs) * 100, 0, 100))
+  }
+
+  const exactSegments: ExactTimelineSegment[] = []
+  const exactGaps: ExactTimelineGap[] = []
+  const segments: TimelineSegment[] = []
+  const gaps: TimelineGap[] = []
+  let cursor = 0
+  let activeCursor = 0
+  for (let index = 0; index < rawSessions.length; index++) {
+    const session = rawSessions[index]!
+    const durationMs = Math.max(0, session.endAt - session.startAt)
+    const width = pointOnly ? 0 : (durationMs / activeDurationMs) * activeAreaRatio
+    const startRatio = pointOnly ? 50 : cursor
+    const endRatio = pointOnly ? 50 : cursor + width
+    const roundedStart = round2(startRatio)
+    const roundedEnd = round2(endRatio)
+    const activeStartMs = activeCursor
+    const activeEndMs = activeCursor + durationMs
+    exactSegments.push({
+      startAt: session.startAt,
+      endAt: session.endAt,
+      durationMs,
+      activeStartMs,
+      activeEndMs,
+      startRatio,
+      endRatio,
+    })
+    segments.push({
+      index,
+      startAt: session.startAt,
+      endAt: session.endAt,
+      durationMs,
+      activeStartMs,
+      activeEndMs,
+      startRatio: roundedStart,
+      endRatio: roundedEnd,
+      widthRatio: round2(roundedEnd - roundedStart),
+      overviewStartRatio: linearRatioOf(session.startAt),
+      overviewEndRatio: linearRatioOf(session.endAt),
+    })
+    cursor = endRatio
+    activeCursor = activeEndMs
+    if (index < rawSessions.length - 1) {
+      const next = rawSessions[index + 1]!
+      const omittedMs = Math.max(0, next.startAt - session.endAt)
+      const gapStartRatio = cursor
+      const gapEndRatio = cursor + gapWidthRatio
+      exactGaps.push({
+        startAt: session.endAt,
+        endAt: next.startAt,
+        omittedMs,
+        startRatio: gapStartRatio,
+        endRatio: gapEndRatio,
+        activeBeforeMs: activeEndMs,
+      })
+      gaps.push({
+        index,
+        afterSegmentIndex: index,
+        beforeSegmentIndex: index + 1,
+        startAt: session.endAt,
+        endAt: next.startAt,
+        omittedMs,
+        startRatio: round2(gapStartRatio),
+        endRatio: round2(gapEndRatio),
+        widthRatio: round2(gapWidthRatio),
+        overviewStartRatio: linearRatioOf(session.endAt),
+        overviewEndRatio: linearRatioOf(next.startAt),
+      })
+      cursor = gapEndRatio
+    }
+  }
+
+  const ratioOf = (at: number): number => {
+    if (activeDurationMs <= 0) return 50
+    if (!Number.isFinite(at)) return 50
+    if (at <= windowStart) return 0
+    if (at >= windowEnd) return 100
+    for (const segment of exactSegments) {
+      if (at >= segment.startAt && at <= segment.endAt) {
+        if (segment.durationMs <= 0) return round2(segment.startRatio)
+        const progress = clamp((at - segment.startAt) / segment.durationMs, 0, 1)
+        return round2(clamp(segment.startRatio + progress * (segment.endRatio - segment.startRatio), 0, 100))
+      }
+    }
+    for (const gap of exactGaps) {
+      if (at > gap.startAt && at < gap.endAt) {
+        const progress = gap.omittedMs > 0 ? clamp((at - gap.startAt) / gap.omittedMs, 0, 1) : 0
+        return round2(clamp(gap.startRatio + progress * (gap.endRatio - gap.startRatio), 0, 100))
+      }
+    }
+    return at <= windowStart ? 0 : 100
+  }
+
+  const activeElapsedOf = (at: number): number => {
+    if (activeDurationMs <= 0) return 0
+    if (!Number.isFinite(at) || at <= windowStart) return 0
+    if (at >= windowEnd) return activeDurationMs
+    for (const segment of exactSegments) {
+      if (at >= segment.startAt && at <= segment.endAt) {
+        if (segment.durationMs <= 0) return segment.activeStartMs
+        const progress = clamp((at - segment.startAt) / segment.durationMs, 0, 1)
+        return segment.activeStartMs + progress * segment.durationMs
+      }
+    }
+    for (const gap of exactGaps) {
+      if (at > gap.startAt && at < gap.endAt) return gap.activeBeforeMs
+    }
+    return at <= windowStart ? 0 : activeDurationMs
+  }
+
+  const atActiveElapsed = (elapsedMs: number): number => {
+    if (activeDurationMs <= 0) return windowStart
+    const target = clamp(Number.isFinite(elapsedMs) ? elapsedMs : 0, 0, activeDurationMs)
+    if (target <= 0) return windowStart
+    if (target >= activeDurationMs) return windowEnd
+    for (const segment of exactSegments) {
+      if (target <= segment.activeEndMs) {
+        if (segment.durationMs <= 0) return segment.startAt
+        return segment.startAt + clamp(target - segment.activeStartMs, 0, segment.durationMs)
+      }
+    }
+    return windowEnd
+  }
+
+  return {
+    windowStart,
+    windowEnd,
+    inactivityGapMs,
+    gapWidthRatio,
+    activeDurationMs,
+    omittedDurationMs,
+    wallDurationMs,
+    segments,
+    gaps,
+    ratioOf,
+    activeElapsedOf,
+    atActiveElapsed,
+    linearRatioOf,
+  }
 }
 
 function isBranchNode(node: WorkbenchNode, rootID: string): boolean {
@@ -221,6 +569,7 @@ function sortBranches(branches: readonly TimelineBranch[]): TimelineBranch[] {
 export function buildTimelineModel(input: {
   readonly model: WorkbenchModel
   readonly snapshot: ShadowCloneSnapshot
+  readonly inactivityGapMs?: number
 }): TimelineModel {
   const { model, snapshot } = input
   const rootID = model.rootID
@@ -282,19 +631,43 @@ export function buildTimelineModel(input: {
   const windowEnd = active
     ? Math.max(windowStart, Date.now(), latestRecorded ?? windowStart)
     : Math.max(windowStart, latestRecorded ?? windowStart)
-  const duration = windowEnd - windowStart
-  const ticks: number[] = []
-  for (let index = 0; index < TICK_COUNT; index++) {
-    ticks.push(
-      index === 0
-        ? windowStart
-        : index === TICK_COUNT - 1
-          ? windowEnd
-          : windowStart + (duration * index) / (TICK_COUNT - 1),
-    )
+  const scale = buildTimelineTimeScale({
+    timestamps: recorded,
+    windowStart,
+    windowEnd,
+    inactivityGapMs: input.inactivityGapMs,
+  })
+  const {
+    segments,
+    gaps,
+    ratioOf,
+    activeElapsedOf,
+    linearRatioOf,
+    activeDurationMs,
+    omittedDurationMs,
+    wallDurationMs,
+    inactivityGapMs,
+    gapWidthRatio,
+  } = scale
+  const tickMarks: TimelineTickMark[] = []
+  if (activeDurationMs <= 0) {
+    tickMarks.push({ at: windowStart, position: ratioOf(windowStart), activeElapsedMs: 0 })
+  } else {
+    for (let index = 0; index < TICK_COUNT; index++) {
+      if (index === 0) {
+        tickMarks.push({ at: windowStart, position: ratioOf(windowStart), activeElapsedMs: 0 })
+      } else if (index === TICK_COUNT - 1) {
+        tickMarks.push({ at: windowEnd, position: ratioOf(windowEnd), activeElapsedMs: activeDurationMs })
+      } else {
+        const targetActiveMs = (activeDurationMs * index) / (TICK_COUNT - 1)
+        const at = scale.atActiveElapsed(targetActiveMs)
+        tickMarks.push({ at, position: ratioOf(at), activeElapsedMs: targetActiveMs })
+      }
+    }
   }
-  const ratioOf = (at: number): number =>
-    duration <= 0 ? 50 : round2(clamp(((at - windowStart) / duration) * 100, EVENT_MARGIN_RATIO, EVENT_MAX_RATIO))
+  const ticks = tickMarks.map((mark) => mark.at)
+  const tickPositions = tickMarks.map((mark) => mark.position)
+  const nowRatio = ratioOf(windowEnd)
 
   const attention: TimelineAttentionItem[] = []
   const unsorted: TimelineBranch[] = []
@@ -396,7 +769,9 @@ export function buildTimelineModel(input: {
     const effectiveEnd = Math.max(endAt, terminalLastEvent?.at ?? endAt)
     const effectiveStart = Math.min(startAt, terminalLastEvent?.at ?? startAt)
     const startRatio = ratioOf(effectiveStart)
-    const endRatio = status === "running" ? 100 : ratioOf(effectiveEnd)
+    const endRatio = status === "running" ? nowRatio : ratioOf(effectiveEnd)
+    const ghostStartRatio = GHOST_START_RATIO
+    const ghostEndRatio = round2(Math.max(ghostStartRatio, startRatio - GHOST_GAP_BEFORE_EVENT_RATIO))
 
     const branch: TimelineBranch = {
       id: node.id,
@@ -411,6 +786,8 @@ export function buildTimelineModel(input: {
       startRatio,
       endRatio,
       ghost: startRatio > GHOST_MIN_RATIO,
+      ghostStartRatio,
+      ghostEndRatio,
       events: projectedEvents,
       ...(parentID ? { parentID } : {}),
       ...(parentNode ? { parentName: parentNode.name } : {}),
@@ -513,6 +890,29 @@ export function buildTimelineModel(input: {
     return priority(left) - priority(right) || right.at - left.at || left.id.localeCompare(right.id)
   })
 
+  const overview: TimelineOverview = {
+    segments: segments.map((segment) => ({
+      index: segment.index,
+      startAt: segment.startAt,
+      endAt: segment.endAt,
+      durationMs: segment.durationMs,
+      startRatio: segment.overviewStartRatio,
+      endRatio: segment.overviewEndRatio,
+    })),
+    gaps: gaps.map((gap) => ({
+      index: gap.index,
+      startAt: gap.startAt,
+      endAt: gap.endAt,
+      omittedMs: gap.omittedMs,
+      startRatio: gap.overviewStartRatio,
+      endRatio: gap.overviewEndRatio,
+    })),
+    forkPositions: [...new Set(forkBranches.map((branch) => linearRatioOf(branch.startAt)))].sort(
+      (left, right) => left - right,
+    ),
+    returnPositions: receipts.map((receipt) => linearRatioOf(receipt.at)),
+  }
+
   const count = (predicate: (branch: TimelineBranch) => boolean): number => branches.filter(predicate).length
   return {
     rootID,
@@ -534,5 +934,19 @@ export function buildTimelineModel(input: {
     windowStart,
     windowEnd,
     ticks,
+    tickPositions,
+    tickMarks,
+    segments,
+    gaps,
+    overview,
+    activeDurationMs,
+    omittedDurationMs,
+    wallDurationMs,
+    inactivityGapMs,
+    gapWidthRatio,
+    nowRatio,
+    ratioOf,
+    activeElapsedOf,
+    linearRatioOf,
   }
 }
