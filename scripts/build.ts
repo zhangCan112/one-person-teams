@@ -1,14 +1,17 @@
-// `bun run build`：先查出官方托管服务的地址交给环境变量，再构建自有 Web UI（输出到 apps/app/dist）。
-//
-// 和 `bun dev`（scripts/dev.ts）同一个道理：Vite 加载配置文件时要用这个地址，构建脚本先查好，
-// 配置文件里就不必在构建时现查。
 import { fileURLToPath } from "node:url"
 import { ensureBundledPluginsOrExplain } from "./bundled-plugins"
 import { t } from "./cli-i18n"
-import { managedServiceUrl } from "./service-url"
+import { ensureManagedServiceUrl } from "./opencode-service"
 
-if (!process.env.OPENCODE_SERVER_URL) process.env.OPENCODE_SERVER_URL = managedServiceUrl()
-console.log(t(`官方托管服务：${process.env.OPENCODE_SERVER_URL}`, `Managed service: ${process.env.OPENCODE_SERVER_URL}`))
+let target: string
+try {
+  target = await ensureManagedServiceUrl()
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exit(1)
+}
+process.env.OPENCODE_SERVER_URL = target
+console.log(t(`官方托管服务：${target}`, `Managed service: ${target}`))
 
 // 自带的 GUI 插件包（如 staged-goals）会被打进 Web UI；构建前先确保它们的构建产物存在且是最新的。
 await ensureBundledPluginsOrExplain()

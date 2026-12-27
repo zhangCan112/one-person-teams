@@ -1,30 +1,21 @@
-// UI 托管进程：把构建出来的自有 Web UI 提供给浏览器，并把 OpenCode 的 API 请求转交给本机的官方托管服务。
-//
-//   bun run build           先查出官方托管服务的地址，再构建（scripts/build.ts）
-//   bun run host            只启动托管进程（需要先 `bun run build`）
-//   bun start               先构建，再启动托管进程
-//   bun start:lan           同上，但监听局域网（0.0.0.0）
-//
-// 环境变量：
-//   OPENCODE_SERVER_URL   官方托管服务的地址；不设时用 `opencode service status` 查
-//   UI_PORT               托管进程监听的端口，默认 5173
-//   UI_OPEN               设为 0 时不自动打开浏览器
-//   UI_HOST               监听的地址，默认 127.0.0.1（只有本机）；设为 0.0.0.0 时局域网里的设备也能访问，没有密码
-//
-// 它只通过官方公开的 HTTP API 和托管服务对话，不读官方的状态文件，也不替用户启停托管服务。
-
 import { existsSync, readFileSync } from "node:fs"
 import WebSocket from "ws"
 import { ensureBundledPluginsOrExplain } from "./bundled-plugins"
 import { t } from "./cli-i18n"
 import { isLoopback, lanAddresses, lanArgs, lanWarning, listenHost, loopback } from "./listen-address"
-import { managedServiceAuthorization, managedServiceUrl } from "./service-url"
+import { ensureManagedServiceUrl, managedServiceAuthorization } from "./opencode-service"
 import { storageUsage } from "../apps/app/storage-usage.ts"
 import { renderQr } from "./qr"
 
 const hostname = listenHost(process.env.UI_HOST, lanArgs())
 const port = Number(process.env.UI_PORT ?? 5173)
-const target = managedServiceUrl()
+let target: string
+try {
+  target = await ensureManagedServiceUrl()
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exit(1)
+}
 const authorization = managedServiceAuthorization()
 const dist = new URL("../apps/app/dist/", import.meta.url)
 
@@ -52,21 +43,7 @@ if (!existsSync(new URL("index.html", dist))) {
   process.exit(1)
 }
 
-// 托管服务没在跑时只提示，不替用户启动。任何 HTTP 响应（包括凭据不被接受时的 401）都算"在跑"。
-const reachable = await fetch(target + "/api/info", authorization ? { headers: { authorization } } : undefined)
-  .then((response) => response.status)
-  .catch((error) => {
-    console.error(
-      t(
-        `连不上官方托管服务 ${target}（${error.code ?? error.message}）。`,
-        `Cannot reach the managed service at ${target} (${error.code ?? error.message}).`,
-      ),
-    )
-    console.error(t("请先启动它：opencode service start", "Start it first: opencode service start"))
-    process.exit(1)
-  })
-
-console.log(t(`官方托管服务 ${target} 在运行（/api/info -> ${reachable}）`, `Managed service ${target} is up (/api/info -> ${reachable})`))
+console.log(t(`官方托管服务：${target}`, `Managed service: ${target}`))
 
 // 自带的服务端插件（两个模式）：装好、保持最新，再开始提供界面
 await ensureBundledPluginsOrExplain()

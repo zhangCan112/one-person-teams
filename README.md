@@ -9,7 +9,7 @@
 ### 前置条件
 
 - Bun 1.4.4（`packageManager` 字段锁定）
-- 本机装着官方 OpenCode，并且官方托管服务在运行：`opencode service start`
+- 本机装着官方 OpenCode（`opencode` 命令在 PATH 中）。启动命令会在托管服务没运行时自动执行 `opencode service start`
 
 ### 常用命令
 
@@ -21,7 +21,7 @@
 | `bun run host` | 只启动 UI 托管进程（需要先构建） |
 | `bun test` | 各包的单元测试 |
 
-UI 托管进程和开发服务器都通过 `opencode service status` 找官方托管服务；想指定地址时设环境变量 `OPENCODE_SERVER_URL`。
+UI 托管进程、开发服务器和构建脚本都通过 `opencode service status` 找官方托管服务；没在运行就执行 `opencode service start` 并等它就绪。启动失败时打印 `opencode service start` 的退出码和输出，然后退出。想指定地址时设环境变量 `OPENCODE_SERVER_URL`。
 
 ### 发布版（双击启动的 Node 服务）
 
@@ -36,7 +36,7 @@ bun run release
 使用这台机器只需要 Node 20+ 和已经安装好的官方 OpenCode（`opencode` 命令在 PATH 中），不需要安装项目依赖，也不需要 Bun：
 
 - 双击 `start.cmd`（Windows）或 `start.command`（macOS；如果外面拿到的副本丢了可执行位，先执行一次 `chmod +x start.command`）。
-- 启动器先用 `opencode service status` 查官方托管服务地址；没在运行就执行 `opencode service start` 并等它就绪，再启动本地 Web 服务并打开 <http://127.0.0.1:5173>。
+- 启动器先用 `opencode service status` 查官方托管服务地址；没在运行就执行 `opencode service start` 并等它就绪，再启动本地 Web 服务并打开 <http://127.0.0.1:5173>。启动失败时打印 `opencode service start` 的退出码和输出。
 - 只启动官方托管服务，不停止或重启已经在运行的服务；找不到 `opencode` 命令时提示先安装官方 OpenCode。
 - 自带的服务端插件在发布时已经预构建好，启动时只拷贝到全局插件目录，不再运行 `bun install`。
 - 支持环境变量 `OPENCODE_SERVER_URL`（直接指定官方托管服务地址）、`UI_PORT`（默认 5173）、`UI_HOST`（默认 127.0.0.1）、`UI_OPEN=0`（不自动打开浏览器）。
@@ -87,7 +87,7 @@ bun run registry remove
 
 **没有密码，只在可信的网络里这样做。** 任何能打开这个地址的人都能用这个界面驱动官方托管服务，包括执行命令。在公共 Wi-Fi 上不要打开。
 
-UI 托管进程和开发服务器都通过 `opencode service status` 找官方托管服务；想指定地址时设环境变量 `OPENCODE_SERVER_URL`。
+UI 托管进程和开发服务器都通过 `opencode service status` 找官方托管服务；没在运行就自动执行 `opencode service start`，失败时打印原因。想指定地址时设环境变量 `OPENCODE_SERVER_URL`。
 
 ### 结构
 

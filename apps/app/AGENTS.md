@@ -11,7 +11,7 @@
 - The app reaches the official OpenCode managed service through `/api`; the repository has no backend to start.
 - From the repository root, `bun dev` finds the managed service's address and starts the dev server at `http://127.0.0.1:3000`; `bun dev:lan` does the same on the LAN.
 - `bun start` from the repository root builds the UI and serves it at `http://127.0.0.1:5173`; `bun run host` from the repository root serves an existing build.
-- The dev server and the UI host take the managed service's address from `OPENCODE_SERVER_URL`, or ask `opencode service status` when it is not set.
+- The dev server and the UI host take the managed service's address from `OPENCODE_SERVER_URL`, or ask `opencode service status` when it is not set. When the service is not running, they start it with `opencode service start` and print the failure reason when that fails.
 - Open `http://127.0.0.1:3000` to verify UI changes.
 
 ## Insecure Origins (HTTP LAN)

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url"
 import WebSocket, { WebSocketServer } from "ws"
 import { t } from "../cli-i18n"
 import { storageUsage } from "../../apps/app/storage-usage.ts"
-import { ensureManagedServiceUrl, managedServiceAuthorization } from "./opencode-service"
+import { ensureManagedServiceUrl, managedServiceAuthorization } from "../opencode-service"
 
 const root = dirname(fileURLToPath(import.meta.url))
 const dist = resolve(root, "web")
